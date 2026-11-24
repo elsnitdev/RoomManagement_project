@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.RateLimiting;
 using RoomManagement.API.Authentication;
 using RoomManagement.API.Common;
 using RoomManagement.API.Contracts.Auth;
@@ -8,6 +9,8 @@ using RoomManagement.API.Contracts.Users;
 using RoomManagement.Business.DTOs.Users;
 using RoomManagement.Business.Exceptions;
 using RoomManagement.Business.Interfaces;
+using RoomManagement.Business.Services;
+using RoomManagement.Domain;
 using RoomManagement.Data;
 using System.Net;
 
@@ -96,12 +99,14 @@ public sealed class AuthController : ControllerBase
     /// - 422 Unprocessable Entity: Vi phạm quy tắc nghiệp vụ đăng ký.
     /// </returns>
     [HttpPost("register-landlord")]
+    [EnableRateLimiting("registration-email-verification")]
     [ProducesResponseType(typeof(ApiResponse<UserResponse>), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> RegisterLandlord(
         [FromBody] RegisterLandlordRequest request,
+        [FromServices] RegistrationEmailChallengeService verification,
         CancellationToken cancellationToken)
     {
         _logger.LogInformation("Nhận yêu cầu tự đăng ký chủ trọ từ UserName: '{UserName}', Email: '{Email}'",
@@ -123,7 +128,9 @@ public sealed class AuthController : ControllerBase
             };
 
             // 2. Gọi tầng Business để thực hiện nghiệp vụ đăng ký và lưu trữ
-            var createdUserDto = await _userService.RegisterLandlordAsync(registerDto, cancellationToken);
+            var createdUserDto = await verification.RegisterAsync(request.Email, UserRoles.Landlord,
+                request.ChallengeId!.Value, request.Code,
+                verifiedAt => _userService.RegisterLandlordAsync(registerDto, verifiedAt, cancellationToken), cancellationToken);
 
             // 3. Chuyển đổi kết quả sang UserResponse để trả về cho Client
             var response = UserResponse.FromDto(createdUserDto);
@@ -132,7 +139,7 @@ public sealed class AuthController : ControllerBase
             return StatusCode(StatusCodes.Status201Created, new
             {
                 data = response,
-                message = "Đăng ký tài khoản chủ trọ thành công. Tài khoản của bạn đang ở trạng thái chờ Quản trị viên (Admin) xét duyệt."
+                message = "Email đã xác minh. Hồ sơ chủ trọ đang chờ quản trị viên xét duyệt."
             });
         }
         catch (BusinessRuleException ex)
@@ -162,7 +169,7 @@ public sealed class AuthController : ControllerBase
                 ex.Message,
                 code: ex.Code ?? "DUPLICATE_DATA"));
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogError(ex, "Đã xảy ra lỗi không xác định khi đăng ký tài khoản chủ trọ.");
             return StatusCode(StatusCodes.Status500InternalServerError, ProblemDetailsHelper.Create(
@@ -171,6 +178,57 @@ public sealed class AuthController : ControllerBase
                 "Hệ thống gặp sự cố trong quá trình xử lý đăng ký. Vui lòng thử lại sau.",
                 code: "INTERNAL_SERVER_ERROR"));
         }
+    }
+
+    [HttpPost("registration-email/request")]
+    [EnableRateLimiting("registration-email-verification")]
+    public async Task<IActionResult> RequestRegistrationEmail(
+        RegistrationEmailChallengeRequest request, [FromServices] RegistrationEmailChallengeService verification,
+        CancellationToken ct)
+    {
+        var receipt = await verification.SendAsync(request.Email, request.Role, ct);
+        if (receipt is not null)
+            return Ok(new { data = receipt });
+
+        return StatusCode(StatusCodes.Status503ServiceUnavailable, ProblemDetailsHelper.Create(
+            StatusCodes.Status503ServiceUnavailable, "Chưa gửi được email",
+            "Không thể gửi mã xác minh lúc này. Vui lòng thử lại sau.", code: "EMAIL_OTP_DELIVERY_FAILED"));
+    }
+
+    // Continuation for accounts already pending under the previous registration flow.
+    [HttpPost("registration-email/resend")]
+    [HttpPost("landlord-email/resend")]
+    [EnableRateLimiting("registration-email-verification")]
+    public async Task<IActionResult> ResendRegistrationEmail(
+        RegistrationEmailVerificationRequest request, [FromServices] RegistrationEmailVerificationService verification,
+        CancellationToken ct)
+    {
+        if (await verification.ResendAsync(request.Email, request.Password, ct))
+            return NoContent();
+
+        return StatusCode(StatusCodes.Status503ServiceUnavailable, ProblemDetailsHelper.Create(
+            StatusCodes.Status503ServiceUnavailable, "Chưa gửi được email",
+            "Không thể gửi mã xác minh lúc này. Vui lòng thử lại sau.", code: "EMAIL_OTP_DELIVERY_FAILED"));
+    }
+
+    [HttpPost("registration-email/verify")]
+    [EnableRateLimiting("registration-email-verification")]
+    public async Task<IActionResult> VerifyRegistrationEmail(
+        ConfirmRegistrationEmailRequest request, [FromServices] RegistrationEmailVerificationService verification,
+        CancellationToken ct)
+    {
+        var role = await verification.VerifyAsync(request.Email, request.Password, request.Code, ct);
+        return Ok(new { data = new { role } });
+    }
+
+    [HttpPost("landlord-email/verify")]
+    [EnableRateLimiting("registration-email-verification")]
+    public async Task<IActionResult> VerifyLandlordEmail(
+        ConfirmRegistrationEmailRequest request, [FromServices] RegistrationEmailVerificationService verification,
+        CancellationToken ct)
+    {
+        await verification.VerifyAsync(request.Email, request.Password, request.Code, ct);
+        return NoContent();
     }
 
     /// <summary>
@@ -192,7 +250,7 @@ public sealed class AuthController : ControllerBase
         return StatusCode(StatusCodes.Status410Gone, ProblemDetailsHelper.Create(
             StatusCodes.Status410Gone,
             "Luồng đăng ký cũ đã ngừng sử dụng",
-            "Người thuê tự đăng ký trực tiếp qua /api/auth/register-tenant mà không cần mã chủ trọ hoặc OTP.",
+            "Người thuê đăng ký qua /api/auth/register-tenant và xác minh OTP qua email.",
             code: "TENANT_OTP_DEPRECATED"));
     }
 
@@ -203,14 +261,16 @@ public sealed class AuthController : ControllerBase
     public IActionResult VerifyTenantOtp() => CheckTenantRegistration();
 
     [HttpPost("register-tenant")]
+    [EnableRateLimiting("registration-email-verification")]
     public async Task<IActionResult> RegisterTenant(
         [FromBody] RegisterTenantRequest request,
         [FromServices] ITenantRegistrationService registration,
+        [FromServices] RegistrationEmailChallengeService verification,
         CancellationToken cancellationToken)
     {
         try
         {
-            var user = await registration.SelfRegisterAsync(new SelfRegisterTenantDto
+            var dto = new SelfRegisterTenantDto
             {
                 UserName = request.UserName,
                 FullName = request.FullName,
@@ -222,7 +282,10 @@ public sealed class AuthController : ControllerBase
                 Gender = request.Gender,
                 Password = request.Password,
                 ConfirmPassword = request.ConfirmPassword
-            }, cancellationToken);
+            };
+            var user = await verification.RegisterAsync(request.Email, UserRoles.Tenant,
+                request.ChallengeId!.Value, request.Code,
+                verifiedAt => registration.SelfRegisterAsync(dto, verifiedAt, cancellationToken), cancellationToken);
             return StatusCode(StatusCodes.Status201Created, new { data = UserResponse.FromDto(user) });
         }
         catch (AppValidationException ex)
@@ -234,4 +297,5 @@ public sealed class AuthController : ControllerBase
             return Conflict(ProblemDetailsHelper.Create(409, "Không thể đăng ký", ex.Message, code: ex.Code ?? "REGISTRATION_CONFLICT"));
         }
     }
+
 }

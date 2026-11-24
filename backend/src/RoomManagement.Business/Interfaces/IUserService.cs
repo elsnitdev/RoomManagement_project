@@ -22,7 +22,7 @@ public interface IUserService
     /// <param name="dto">Thông tin tài khoản và thông tin cá nhân (bắt buộc đầy đủ).</param>
     /// <param name="cancellationToken">Token hỗ trợ hủy tác vụ bất đồng bộ.</param>
     /// <returns>Thông tin tài khoản vừa đăng ký.</returns>
-    Task<UserDto> RegisterLandlordAsync(RegisterLandlordDto dto, CancellationToken cancellationToken = default);
+    Task<UserDto> RegisterLandlordAsync(RegisterLandlordDto dto, DateTime emailVerifiedAt, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Kiểm tra hồ sơ cá nhân của người dùng đã đủ các thông tin bắt buộc chưa.

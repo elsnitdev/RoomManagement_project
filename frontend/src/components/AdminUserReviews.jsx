@@ -115,6 +115,7 @@ export default function AdminUserReviews({
     { enabled: !!id, ttlMs: 0 },
   )
   const user = detail.data?.data
+  const needsEmailVerification = user?.requiresEmailVerification && !user.emailVerifiedAt
   const rows = list.data?.data || []
   const meta = list.data?.meta
 
@@ -490,6 +491,9 @@ export default function AdminUserReviews({
                     <div className="admin-review-field">
                       <span>Email</span>
                       <strong>{user.email || '—'}</strong>
+                      {user.requiresEmailVerification && (
+                        <small>{needsEmailVerification ? 'Email chưa xác minh' : 'Email đã xác minh'}</small>
+                      )}
                     </div>
                     <div className="admin-review-field">
                       <span>Số điện thoại</span>
@@ -552,7 +556,7 @@ export default function AdminUserReviews({
                                 ? 'admin-btn--reject'
                                 : 'admin-btn--edit'
                           }`}
-                          disabled={busy}
+                          disabled={busy || (value === 'approve' && needsEmailVerification)}
                           onClick={() => {
                             setAction(value)
                             setError('')
@@ -639,6 +643,7 @@ export default function AdminUserReviews({
                           }`}
                           disabled={
                             busy ||
+                            (action === 'approve' && needsEmailVerification) ||
                             (needsReason && !reason.trim()) ||
                             (action === 'verify' && !method.trim())
                           }

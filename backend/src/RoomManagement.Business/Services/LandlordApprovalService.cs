@@ -52,6 +52,8 @@ public sealed class LandlordApprovalService : ILandlordApprovalService
     {
         // BƯỚC 1: Lấy yêu cầu qua Store và đảm bảo nó vẫn đang ở trạng thái Pending
         var landlord = await GetPendingLandlordAsync(userId, cancellationToken);
+        if (landlord.RequiresEmailVerification && landlord.EmailVerifiedAt is null)
+            throw new AppConflictException("Chủ trọ cần xác minh email trước khi duyệt hồ sơ.", "EMAIL_VERIFICATION_REQUIRED");
 
         // BƯỚC 2: Cập nhật các trạng thái nghiệp vụ
         landlord.ApprovalStatus = ApprovalStatuses.Approved;

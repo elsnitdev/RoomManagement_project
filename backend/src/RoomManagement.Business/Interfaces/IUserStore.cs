@@ -14,6 +14,10 @@ public interface IUserStore
     /// <summary>Tìm tài khoản theo tên đăng nhập hoặc email đã chuẩn hóa.</summary>
     Task<AppUser?> FindByLoginAsync(string normalizedLogin, CancellationToken cancellationToken = default);
 
+    Task<AppUser?> FindByNormalizedEmailAsync(string normalizedEmail, CancellationToken cancellationToken);
+
+    Task<bool> TrySaveEmailVerificationAsync(CancellationToken cancellationToken);
+
     /// <summary>
     /// Kiểm tra xem tên đăng nhập (đã chuẩn hóa viết hoa) đã tồn tại trong hệ thống hay chưa.
     /// </summary>

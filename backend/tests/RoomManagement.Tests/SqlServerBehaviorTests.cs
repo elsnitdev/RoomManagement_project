@@ -99,7 +99,7 @@ public sealed class SqlServerBehaviorTests
             UserName = "new-landlord", Email = new string('a', 244) + "@example.com", Password = TestUserStore.Password,
             FullName = "Test Landlord", PhoneNumber = "0912345678", CitizenId = "012345678901",
             DateOfBirth = new DateOnly(1990, 1, 1), Address = "Test Address"
-        });
+        }, DateTime.UtcNow);
         context.ChangeTracker.Clear();
         var saved = await context.Users.SingleAsync(u => u.Id == result.Id);
         Assert.False(saved.IsActive);

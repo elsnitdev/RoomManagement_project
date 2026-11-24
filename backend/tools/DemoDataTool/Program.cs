@@ -502,7 +502,6 @@ await using (var tx = await db.Database.BeginTransactionAsync())
     await db.Services.Where(x => x.PropertyId != null && propertyIds.Contains(x.PropertyId.Value)).ExecuteDeleteAsync();
     await db.PropertyManagerAssignments.Where(x => propertyIds.Contains(x.PropertyId) || demoUserIds.Contains(x.ManagerUserId)).ExecuteDeleteAsync();
     await db.Properties.Where(x => propertyIds.Contains(x.Id)).ExecuteDeleteAsync();
-    await db.TenantPhoneChallenges.Where(x => demoUserIds.Contains(x.LandlordId)).ExecuteDeleteAsync();
     await db.TenantProfiles.Where(x => tenantProfileIds.Contains(x.Id)).ExecuteDeleteAsync();
     await db.Users.Where(x => demoUserIds.Contains(x.Id)).ExecuteDeleteAsync();
     await tx.CommitAsync();

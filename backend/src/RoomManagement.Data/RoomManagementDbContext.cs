@@ -49,7 +49,6 @@ public sealed class RoomManagementDbContext : DbContext
         }
     }
     public DbSet<PropertyManagerAssignment> PropertyManagerAssignments => Set<PropertyManagerAssignment>();
-    public DbSet<TenantPhoneChallenge> TenantPhoneChallenges => Set<TenantPhoneChallenge>();
 public DbSet<TenantProfile> TenantProfiles => Set<TenantProfile>();
 public DbSet<Property> Properties => Set<Property>();
 public DbSet<Room> Rooms => Set<Room>();

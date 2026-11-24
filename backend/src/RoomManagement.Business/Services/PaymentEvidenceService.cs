@@ -9,27 +9,37 @@ public sealed class PaymentEvidenceService(ICurrentLandlord current, ILandlordSt
     IPaymentEvidenceStore evidence, IObjectStorage storage)
 {
     public const long MaxFileBytes = 10 * 1024 * 1024;
+    public const int MaxImages = 4;
 
-    private async Task<string> AuthorizeAsync(Guid paymentId, CancellationToken ct)
+    private async Task<string> AuthorizeAsync(Guid paymentId, string? tenantUserId, bool upload, CancellationToken ct)
     {
+        if (tenantUserId is not null)
+        {
+            if (!string.IsNullOrWhiteSpace(tenantUserId) &&
+                await evidence.TenantOwnsPaymentAsync(paymentId, tenantUserId, ct))
+                return tenantUserId;
+            throw PaymentNotFound();
+        }
+
         var context = await OperatorAccessGuard.RequireOperatorAsync(current, landlords, ct);
         if (paymentId == Guid.Empty ||
             !await landlords.HasPaymentAccessAsync(context.ActorUserId, paymentId, ct) ||
-            !await evidence.OwnsConfirmedPaymentAsync(paymentId, context.OwnerLandlordUserId, ct))
-            throw new BusinessException(BusinessErrorType.NotFound, "PAYMENT_NOT_FOUND", "Không tìm thấy khoản thanh toán đã xác nhận.");
+            !await evidence.OwnsPaymentAsync(paymentId, context.OwnerLandlordUserId, upload, ct))
+            throw PaymentNotFound();
         return context.OwnerLandlordUserId;
     }
 
-    public async Task<IReadOnlyList<PaymentEvidence>> ListAsync(Guid paymentId, CancellationToken ct)
+    public async Task<IReadOnlyList<PaymentEvidence>> ListAsync(Guid paymentId, CancellationToken ct, string? tenantUserId = null)
     {
-        await AuthorizeAsync(paymentId, ct);
-        return await evidence.ListAsync(paymentId, ct);
+        await AuthorizeAsync(paymentId, tenantUserId, upload: false, ct);
+        var images = await evidence.ListAsync(paymentId, ct);
+        return tenantUserId is null ? images : images.Where(x => x.UploadedByUserId == tenantUserId).ToList();
     }
 
     public async Task<PaymentEvidence> UploadAsync(Guid paymentId, Guid imageId, string fileName,
-        long length, Stream stream, CancellationToken ct)
+        long length, Stream stream, CancellationToken ct, string? tenantUserId = null)
     {
-        var owner = await AuthorizeAsync(paymentId, ct);
+        var uploader = await AuthorizeAsync(paymentId, tenantUserId, upload: true, ct);
         if (imageId == Guid.Empty || length <= 0 || length > MaxFileBytes)
             throw new BusinessException(BusinessErrorType.Validation, "EVIDENCE_INVALID", "Ảnh phải có dung lượng từ 1 byte đến 10 MiB.");
         using var content = new MemoryStream();
@@ -51,40 +61,47 @@ public sealed class PaymentEvidenceService(ICurrentLandlord current, ILandlordSt
             throw new BusinessException(BusinessErrorType.Validation, "EVIDENCE_FORMAT_INVALID", "Chỉ hỗ trợ ảnh JPEG, PNG hoặc WebP.");
         var hash = Convert.ToHexString(SHA256.HashData(bytes));
         var existing = await evidence.GetAsync(imageId, ct);
-        if (existing is not null) return VerifyRetry(existing, paymentId, owner, hash);
+        if (existing is not null) return VerifyRetry(existing, paymentId, uploader, hash);
         var suffix = mime == "image/jpeg" ? "jpg" : mime == "image/png" ? "png" : "webp";
-        var blobName = $"landlords/{owner}/payments/{paymentId}/{Guid.NewGuid():N}.{suffix}";
+        var scope = tenantUserId is null ? "landlords" : "tenants";
+        var blobName = $"{scope}/{uploader}/payments/{paymentId}/{Guid.NewGuid():N}.{suffix}";
         var cleanName = Path.GetFileName(fileName.Replace('\\', '/'));
         if (string.IsNullOrWhiteSpace(cleanName)) cleanName = $"evidence.{suffix}";
         if (cleanName.Length > 255) cleanName = cleanName[..255];
         var image = new PaymentEvidence { Id = imageId, PaymentId = paymentId, BlobName = blobName,
             OriginalFileName = cleanName, ContentType = mime, SizeBytes = length, Sha256 = hash,
-            UploadedByUserId = owner, CreatedAt = DateTime.UtcNow };
+            UploadedByUserId = uploader, CreatedAt = DateTime.UtcNow };
         content.Position = 0;
-        await storage.UploadAsync(blobName, content, mime, ct);
         try
         {
+            await storage.UploadAsync(blobName, content, mime, ct);
             var result = await evidence.AddOrGetAsync(image, ct);
             if (result.BlobName != blobName)
             {
+                var retry = VerifyRetry(result, paymentId, uploader, hash);
                 try { await storage.DeleteAsync(blobName, CancellationToken.None); } catch { }
-                return VerifyRetry(result, paymentId, owner, hash);
+                return retry;
             }
             return result;
         }
         catch { try { await storage.DeleteAsync(blobName, CancellationToken.None); } catch { } throw; }
     }
 
-    public async Task<(PaymentEvidence Image, Stream Content)> OpenAsync(Guid paymentId, Guid imageId, CancellationToken ct)
+    public async Task<(PaymentEvidence Image, Stream Content)> OpenAsync(Guid paymentId, Guid imageId, CancellationToken ct,
+        string? tenantUserId = null)
     {
-        await AuthorizeAsync(paymentId, ct);
+        await AuthorizeAsync(paymentId, tenantUserId, upload: false, ct);
         var image = await evidence.GetAsync(imageId, ct);
-        if (image is null || image.PaymentId != paymentId)
+        if (image is null || image.PaymentId != paymentId ||
+            (tenantUserId is not null && image.UploadedByUserId != tenantUserId))
             throw new BusinessException(BusinessErrorType.NotFound, "EVIDENCE_NOT_FOUND", "Không tìm thấy ảnh bằng chứng.");
         return (image, await storage.OpenReadAsync(image.BlobName, ct));
     }
 
-    private static PaymentEvidence VerifyRetry(PaymentEvidence existing, Guid paymentId, string owner, string hash) =>
-        existing.PaymentId == paymentId && existing.UploadedByUserId == owner && existing.Sha256 == hash ? existing
+    private static BusinessException PaymentNotFound() =>
+        new(BusinessErrorType.NotFound, "PAYMENT_NOT_FOUND", "Không tìm thấy khoản thanh toán.");
+
+    private static PaymentEvidence VerifyRetry(PaymentEvidence existing, Guid paymentId, string uploader, string hash) =>
+        existing.PaymentId == paymentId && existing.UploadedByUserId == uploader && existing.Sha256 == hash ? existing
         : throw new BusinessException(BusinessErrorType.Conflict, "EVIDENCE_ID_CONFLICT", "Mã ảnh đã được sử dụng cho ảnh khác.");
 }

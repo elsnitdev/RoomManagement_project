@@ -1,7 +1,5 @@
 using System.Globalization;
 using System.Net;
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using RoomManagement.Data;
@@ -10,7 +8,7 @@ using RoomManagement.Domain.Entities;
 namespace RoomManagement.API.Infrastructure;
 
 public sealed class NotificationEmailWorker(
-    IServiceScopeFactory scopes, IHttpClientFactory clients, IConfiguration configuration,
+    IServiceScopeFactory scopes, SendGridEmailClient emailClient, IConfiguration configuration,
     ILogger<NotificationEmailWorker> logger) : BackgroundService
 {
     private static readonly string[] EmailTypes =
@@ -27,8 +25,7 @@ public sealed class NotificationEmailWorker(
         {
             try
             {
-                if (!string.IsNullOrWhiteSpace(configuration["SendGrid:ApiKey"]) &&
-                    !string.IsNullOrWhiteSpace(configuration["SendGrid:FromEmail"]))
+                if (emailClient.IsConfigured)
                     await ProcessBatch(stoppingToken);
             }
             catch (Exception) when (stoppingToken.IsCancellationRequested)
@@ -95,29 +92,8 @@ public sealed class NotificationEmailWorker(
                 var context = await BuildEmailContextAsync(db, notification, recipient?.Name, configuration["App:FrontendBaseUrl"], ct);
                 var htmlBody = NotificationEmailRenderer.BuildHtml(context);
 
-                using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.sendgrid.com/v3/mail/send");
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", configuration["SendGrid:ApiKey"]);
-                request.Content = JsonContent.Create(new
-                {
-                    personalizations = new[] { new
-                    {
-                        to = new[] { new { email } },
-                        custom_args = new { notification_id = id.ToString("N") }
-                    } },
-                    from = new
-                    {
-                        email = configuration["SendGrid:FromEmail"],
-                        name = configuration["SendGrid:FromName"] ?? "Nhà Trọ Xanh"
-                    },
-                    subject = notification.Title,
-                    content = new[]
-                    {
-                        new { type = "text/plain", value = notification.Message },
-                        new { type = "text/html", value = htmlBody }
-                    }
-                });
-                using var response = await clients.CreateClient("NotificationEmail").SendAsync(request, ct);
-                if (response.StatusCode == HttpStatusCode.Accepted)
+                var statusCode = await emailClient.SendAsync(email, notification.Title, notification.Message, ct, htmlBody, id);
+                if (statusCode == HttpStatusCode.Accepted)
                 {
                     await db.UserNotifications.Where(n => n.Id == id).ExecuteUpdateAsync(s => s
                         .SetProperty(n => n.EmailStatus, "Accepted")
@@ -128,10 +104,10 @@ public sealed class NotificationEmailWorker(
                 }
                 else
                 {
-                    var status = response.StatusCode == HttpStatusCode.TooManyRequests ? "Pending" :
-                        (int)response.StatusCode >= 500 ? "Unknown" : "Failed";
+                    var status = statusCode == HttpStatusCode.TooManyRequests ? "Pending" :
+                        (int)statusCode >= 500 ? "Unknown" : "Failed";
                     await Fail(db, id, email, notification.EmailAttempts, status,
-                        $"HTTP {(int)response.StatusCode}", ct);
+                        $"HTTP {(int)statusCode}", ct);
                 }
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)

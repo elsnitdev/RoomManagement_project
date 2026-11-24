@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Brand, Button, Field, Icon } from "./ui";
 import { useAuth } from "./contexts/AuthContext";
 import {
   changePassword,
   registerLandlord,
   registerTenant,
+  requestRegistrationEmailCode,
 } from "./services/api/authApi";
 
 function routeForRole(role) {
@@ -51,13 +52,34 @@ export default function Auth({ route, navigate }) {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [registrationName, setRegistrationName] = useState("");
+  const [verification, setVerification] = useState(null);
+  const [verificationClock, setVerificationClock] = useState(0);
+  const [emailCode, setEmailCode] = useState("");
+  const [verificationNotice, setVerificationNotice] = useState("");
+  const [loginNotice, setLoginNotice] = useState("");
   const { user, signIn, signOut, updateUser } = useAuth();
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const isRegister = route === "register";
   const isTenantRegister = route === "tenant-register";
   const isPending = route === "pending";
+  const isVerifyEmail = route === "verify-email";
   const isChangePassword = route === "change-password";
+  const verificationDeadline = verification?.expiresAt;
+  const secondsUntilResend = verification
+    ? Math.max(0, Math.ceil((verification.resendAvailableAt - verificationClock) / 1000))
+    : 0;
+  const codeExpired = verification != null && verificationClock >= verificationDeadline;
+
+  useEffect(() => {
+    if (!isVerifyEmail || verificationDeadline == null) return;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setVerificationClock(now);
+      if (now >= verificationDeadline) window.clearInterval(timer);
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [isVerifyEmail, verificationDeadline]);
 
   const updateLandlord = (key, value) =>
     setRegistration((current) => ({ ...current, [key]: value }));
@@ -67,6 +89,7 @@ export default function Auth({ route, navigate }) {
 
   async function submitLogin(event) {
     event.preventDefault();
+    setLoginNotice("");
     const userNameOrEmail = login.identity.trim();
     if (!userNameOrEmail || !login.password) {
       if (!userNameOrEmail && !login.password) {
@@ -106,84 +129,110 @@ export default function Auth({ route, navigate }) {
     }
   }
 
-  async function submitLandlordRegistration(event) {
+  async function submitRegistrationDetails(event, role) {
     event.preventDefault();
-    if (registration.password !== registration.confirmPassword) {
+    const form = role === "Landlord" ? registration : tenantReg;
+    if (form.password !== form.confirmPassword) {
       setError("Mật khẩu xác nhận chưa khớp.");
       return;
     }
     setError("");
     setIsSubmitting(true);
     try {
-      await registerLandlord({
-        userName: registration.userName.trim(),
-        email: registration.email.trim(),
-        password: registration.password,
-        confirmPassword: registration.confirmPassword,
-        fullName: registration.fullName.trim(),
-        phoneNumber: registration.phoneNumber.trim(),
-        citizenId: registration.citizenId.trim(),
-        dateOfBirth: registration.dateOfBirth,
-        address: registration.address.trim(),
-      });
-      setRegistrationName(registration.fullName.trim());
-      navigate("pending");
+      const email = form.email.trim();
+      const result = await requestRegistrationEmailCode({ email, role });
+      setEmailChallenge(email, role, result.data);
+      setLoginNotice("");
+      setVerificationNotice("");
+      navigate("verify-email");
     } catch (err) {
-      setError(err.message || "Không thể gửi hồ sơ đăng ký chủ trọ.");
+      setError(err.message || "Không thể gửi mã xác minh. Vui lòng thử lại.");
     } finally {
       setIsSubmitting(false);
     }
   }
 
-  async function submitTenantRegistration(event) {
+  function setEmailChallenge(email, role, receipt) {
+    const now = Date.now();
+    const serverTime = Date.parse(receipt.serverTime);
+    setVerification({
+      email,
+      role,
+      challengeId: receipt.challengeId,
+      resendAvailableAt: now + (Date.parse(receipt.resendAvailableAt) - serverTime),
+      expiresAt: now + (Date.parse(receipt.expiresAt) - serverTime),
+    });
+    setVerificationClock(now);
+    setEmailCode("");
+  }
+
+  function clearEmailVerification() {
+    setVerification(null);
+    setEmailCode("");
+    setVerificationNotice("");
+    setError("");
+  }
+
+  async function submitEmailVerification(event) {
     event.preventDefault();
-    if (tenantReg.password !== tenantReg.confirmPassword) {
-      setError("Mật khẩu xác nhận chưa khớp.");
+    if (Date.now() >= verification.expiresAt) {
+      setVerificationClock(Date.now());
       return;
     }
     setError("");
+    setVerificationNotice("");
     setIsSubmitting(true);
-    let accountCreated = false;
-    const loginIdentity = tenantReg.userName.trim() || tenantReg.phoneNumber.trim();
-
     try {
-      await registerTenant({
-        userName: tenantReg.userName.trim() || null,
-        fullName: tenantReg.fullName.trim(),
-        phoneNumber: tenantReg.phoneNumber.trim(),
-        citizenId: tenantReg.citizenId.trim(),
-        dateOfBirth: tenantReg.dateOfBirth,
-        gender: tenantReg.gender || null,
-        email: tenantReg.email.trim() || null,
-        address: tenantReg.address.trim(),
-        password: tenantReg.password,
-        confirmPassword: tenantReg.confirmPassword,
+      const { email, role, challengeId } = verification;
+      const landlord = role === "Landlord";
+      const form = landlord ? registration : tenantReg;
+      if (form.email.trim() !== email) {
+        clearEmailVerification();
+        navigate(landlord ? "register" : "tenant-register");
+        setError("Email đã thay đổi. Vui lòng gửi mã đến địa chỉ mới.");
+        return;
+      }
+      const register = landlord ? registerLandlord : registerTenant;
+      await register({
+        ...form,
+        email: form.email.trim(),
+        userName: form.userName.trim() || null,
+        fullName: form.fullName.trim(),
+        phoneNumber: form.phoneNumber.trim(),
+        citizenId: form.citizenId.trim(),
+        address: form.address.trim(),
+        challengeId,
+        code: emailCode,
       });
-      accountCreated = true;
-
-      const result = await signIn({
-        userNameOrEmail: loginIdentity,
-        password: tenantReg.password,
-      });
-      const target = routeForRole(result.user?.role);
-      if (target) {
-        navigate(target);
+      clearEmailVerification();
+      if (landlord) {
+        setRegistrationName(form.fullName.trim());
+        setRegistration((current) => ({ ...current, password: "", confirmPassword: "" }));
+        navigate("pending");
       } else {
-        setError("Tài khoản đã được tạo nhưng vai trò trả về không hợp lệ.");
+        setTenantReg((current) => ({ ...current, password: "", confirmPassword: "" }));
+        setLogin({ identity: email, password: "" });
+        setLoginNotice("Tạo tài khoản thành công. Bạn có thể đăng nhập.");
+        navigate("login");
       }
     } catch (err) {
-      if (accountCreated) {
-        setLogin({
-          identity: loginIdentity,
-          password: "",
-        });
-        navigate("login");
-        setError(
-          "Tài khoản đã được tạo. Vui lòng đăng nhập bằng số điện thoại hoặc tên đăng nhập vừa đặt.",
-        );
-      } else {
-        setError(err.message || "Không thể tạo tài khoản. Vui lòng kiểm tra lại thông tin.");
-      }
+      setError(err.message || "Không thể xác minh email. Vui lòng thử lại.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  async function resendEmailCode() {
+    setError("");
+    setVerificationNotice("");
+    setIsSubmitting(true);
+    try {
+      const { email, role } = verification;
+      const result = await requestRegistrationEmailCode({ email, role });
+      setEmailChallenge(email, role, result.data);
+      setVerificationNotice("Đã gửi mã mới. Vui lòng kiểm tra hộp thư của bạn.");
+    } catch (err) {
+      setError(err.message || "Không thể gửi mã mới. Vui lòng thử lại.");
     } finally {
       setIsSubmitting(false);
     }
@@ -205,10 +254,14 @@ export default function Auth({ route, navigate }) {
       });
       const updatedUser = response?.data || { mustChangePassword: false };
       updateUser({ ...updatedUser, mustChangePassword: false });
-      const target = routeForRole(updatedUser.role || user?.role) || "landlord/overview";
+      const target =
+        routeForRole(updatedUser.role || user?.role) || "landlord/overview";
       navigate(target);
     } catch (err) {
-      setError(err.message || "Không thể đổi mật khẩu. Vui lòng kiểm tra lại mật khẩu tạm.");
+      setError(
+        err.message ||
+          "Không thể đổi mật khẩu. Vui lòng kiểm tra lại mật khẩu tạm.",
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -231,27 +284,9 @@ export default function Auth({ route, navigate }) {
               <em>nhẹ nhàng hơn mỗi ngày.</em>
             </h1>
             <p>
-              Theo dõi phòng, người thuê, hợp đồng và dòng tiền trong một giao diện rõ
-              ràng, dễ dùng.
+              Theo dõi phòng, người thuê, hợp đồng và dòng tiền trong một giao
+              diện rõ ràng, dễ dùng.
             </p>
-          </div>
-          <div className="visual-house" aria-hidden="true">
-            <div className="visual-orbit visual-orbit--one" />
-            <div className="visual-orbit visual-orbit--two" />
-            <div className="house-roof" />
-            <div className="house-body">
-              <span />
-              <span />
-              <span />
-              <span />
-              <i />
-            </div>
-            <div className="house-float house-float--one">
-              <Icon name="check" size={15} /> Xác nhận hợp đồng minh bạch
-            </div>
-            <div className="house-float house-float--two">
-              <Icon name="trend" size={16} /> Phân quyền khu trọ rõ ràng
-            </div>
           </div>
           <span className="visual-foot">
             Đơn giản để bắt đầu. Thuận tiện để phát triển.
@@ -268,7 +303,8 @@ export default function Auth({ route, navigate }) {
             <span className="eyebrow">BẢO MẬT LẦN ĐĂNG NHẬP ĐẦU</span>
             <h2>Đổi mật khẩu tạm</h2>
             <p className="auth-subtitle">
-              Tài khoản Quản lý khu trọ cần đổi sang mật khẩu tự chọn trước khi truy cập các chức năng nghiệp vụ.
+              Tài khoản Quản lý khu trọ cần đổi sang mật khẩu tự chọn trước khi
+              truy cập các chức năng nghiệp vụ.
             </p>
             <form onSubmit={submitChangePassword}>
               <Field label="Mật khẩu tạm hiện tại" required>
@@ -278,7 +314,10 @@ export default function Auth({ route, navigate }) {
                   autoComplete="current-password"
                   value={passwordForm.currentPassword}
                   onChange={(e) =>
-                    setPasswordForm((c) => ({ ...c, currentPassword: e.target.value }))
+                    setPasswordForm((c) => ({
+                      ...c,
+                      currentPassword: e.target.value,
+                    }))
                   }
                   placeholder="Nhập mật khẩu tạm được chủ trọ cấp"
                 />
@@ -291,7 +330,10 @@ export default function Auth({ route, navigate }) {
                   autoComplete="new-password"
                   value={passwordForm.newPassword}
                   onChange={(e) =>
-                    setPasswordForm((c) => ({ ...c, newPassword: e.target.value }))
+                    setPasswordForm((c) => ({
+                      ...c,
+                      newPassword: e.target.value,
+                    }))
                   }
                   placeholder="Ít nhất 6 ký tự"
                 />
@@ -304,7 +346,10 @@ export default function Auth({ route, navigate }) {
                   autoComplete="new-password"
                   value={passwordForm.confirmPassword}
                   onChange={(e) =>
-                    setPasswordForm((c) => ({ ...c, confirmPassword: e.target.value }))
+                    setPasswordForm((c) => ({
+                      ...c,
+                      confirmPassword: e.target.value,
+                    }))
                   }
                   placeholder="Nhập lại mật khẩu mới"
                 />
@@ -319,7 +364,9 @@ export default function Auth({ route, navigate }) {
                 type="submit"
                 disabled={isSubmitting}
               >
-                {isSubmitting ? "Đang cập nhật..." : "Lưu mật khẩu mới và tiếp tục"}
+                {isSubmitting
+                  ? "Đang cập nhật..."
+                  : "Lưu mật khẩu mới và tiếp tục"}
               </button>
             </form>
             <p className="auth-register">
@@ -335,6 +382,56 @@ export default function Auth({ route, navigate }) {
               </button>
             </p>
           </div>
+        ) : isVerifyEmail && verification ? (
+          <div className="auth-card">
+            <h2>Xác minh email</h2>
+            <p className="auth-subtitle auth-verification-instructions">
+              Nhập mã 6 chữ số đã gửi đến <strong>{verification.email}</strong>.
+            </p>
+            <form onSubmit={submitEmailVerification}>
+              <Field label="Mã xác minh" required>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="[0-9]{3}-[0-9]{3}"
+                  title="Mã xác minh gồm 6 chữ số, ví dụ 333-333"
+                  placeholder="000-000"
+                  className="auth-verification-code"
+                  value={emailCode.length > 3 ? `${emailCode.slice(0, 3)}-${emailCode.slice(3)}` : emailCode}
+                  onChange={(event) => setEmailCode(event.target.value.replace(/[^0-9]/g, "").slice(0, 6))}
+                  disabled={isSubmitting || codeExpired}
+                  required
+                />
+              </Field>
+              {verificationNotice && <p role="status">{verificationNotice}</p>}
+              {codeExpired && <p role="status">Mã đã hết hạn. Vui lòng gửi lại mã.</p>}
+              {error && <p className="form-error" role="alert">{error}</p>}
+              <button className="button button--primary full-width auth-submit" type="submit" disabled={isSubmitting || codeExpired}>
+                {isSubmitting ? "Đang xử lý..." : "Xác minh và tạo tài khoản"}
+              </button>
+            </form>
+            <div className="auth-register auth-verification-actions">
+              <button type="button" onClick={resendEmailCode} disabled={isSubmitting || secondsUntilResend > 0}>
+                {secondsUntilResend > 0 ? `Gửi lại mã (${secondsUntilResend}s)` : "Gửi lại mã"}
+              </button>
+              <button type="button" disabled={isSubmitting} onClick={() => {
+                const registrationRoute = verification.role === "Landlord" ? "register" : "tenant-register";
+                clearEmailVerification();
+                navigate(registrationRoute);
+              }}>
+                Sửa email
+              </button>
+            </div>
+          </div>
+        ) : isVerifyEmail ? (
+          <div className="auth-card">
+            <h2>Tiếp tục đăng ký</h2>
+            <p className="auth-subtitle">Điền thông tin đăng ký để nhận mã xác minh email.</p>
+            <Button className="full-width" onClick={() => navigate("login")}>
+              Về trang đăng nhập
+            </Button>
+          </div>
         ) : isPending ? (
           <div className="auth-card pending-card">
             <span className="pending-symbol">
@@ -343,7 +440,9 @@ export default function Auth({ route, navigate }) {
             <span className="eyebrow">ĐĂNG KÝ THÀNH CÔNG</span>
             <h2>Hồ sơ đang chờ duyệt</h2>
             <p>
-              Chào {registrationName || "bạn"}, hồ sơ đăng ký chủ trọ đã được gửi thành công. Sau khi quản trị viên phê duyệt, bạn có thể đăng nhập để quản lý khu trọ.
+              Chào {registrationName || "bạn"}, email đăng ký chủ trọ đã được
+              xác minh. Sau khi quản trị viên phê duyệt, bạn có thể đăng
+              nhập để quản lý khu trọ.
             </p>
             <Button
               className="full-width"
@@ -368,16 +467,19 @@ export default function Auth({ route, navigate }) {
             <span className="eyebrow">DÀNH CHO NGƯỜI THUÊ</span>
             <h2>Tự đăng ký tài khoản người thuê</h2>
             <p className="auth-subtitle">
-              Tạo tài khoản độc lập bằng SĐT và CCCD của bạn. Không cần mã chủ trọ; dùng chung khi thuê nhiều nơi.
+              Tạo tài khoản người thuê và xác minh email để đăng nhập.
             </p>
             <div className="notice" role="status">
               <Icon name="alert" size={18} />
               <span>
-                Thông tin SĐT và CCCD tự khai sẽ ở trạng thái <strong>Chưa xác minh</strong> cho đến khi hệ thống bổ sung bước xác thực. Bạn vẫn có thể nhận và xác nhận đề nghị hợp đồng.
+                Sau khi xác minh email, bạn có thể đăng nhập và nhận đề nghị hợp đồng.
+                Thông tin SĐT và CCCD tự khai có trạng thái <strong>Chưa xác minh</strong>.
               </span>
             </div>
-            <form onSubmit={submitTenantRegistration}>
-              <div className="form-section-title">Thông tin định danh & liên hệ</div>
+            <form onSubmit={(event) => submitRegistrationDetails(event, "Tenant")}>
+              <div className="form-section-title">
+                Thông tin định danh & liên hệ
+              </div>
               <div className="form-grid">
                 <Field label="Họ và tên" required>
                   <input
@@ -396,7 +498,9 @@ export default function Auth({ route, navigate }) {
                     pattern="0[0-9]{9}"
                     maxLength={10}
                     value={tenantReg.phoneNumber}
-                    onChange={(e) => updateTenant("phoneNumber", e.target.value)}
+                    onChange={(e) =>
+                      updateTenant("phoneNumber", e.target.value)
+                    }
                     placeholder="0912345678"
                   />
                 </Field>
@@ -417,7 +521,9 @@ export default function Auth({ route, navigate }) {
                     required
                     type="date"
                     value={tenantReg.dateOfBirth}
-                    onChange={(e) => updateTenant("dateOfBirth", e.target.value)}
+                    onChange={(e) =>
+                      updateTenant("dateOfBirth", e.target.value)
+                    }
                   />
                 </Field>
                 <Field label="Giới tính">
@@ -431,13 +537,15 @@ export default function Auth({ route, navigate }) {
                     <option value="Other">Khác</option>
                   </select>
                 </Field>
-                <Field label="Email">
+                <Field label="Email" required>
                   <input
+                    required
                     type="email"
                     autoComplete="email"
+                    maxLength={256}
                     value={tenantReg.email}
                     onChange={(e) => updateTenant("email", e.target.value)}
-                    placeholder="ban@email.com (không bắt buộc)"
+                    placeholder="ban@email.com"
                   />
                 </Field>
                 <Field label="Địa chỉ thường trú" required wide>
@@ -451,7 +559,9 @@ export default function Auth({ route, navigate }) {
                 </Field>
               </div>
 
-              <div className="form-section-title section-gap">Tài khoản đăng nhập</div>
+              <div className="form-section-title section-gap">
+                Tài khoản đăng nhập
+              </div>
               <div className="form-grid">
                 <Field label="Tên đăng nhập (không bắt buộc)" wide>
                   <input
@@ -481,7 +591,9 @@ export default function Auth({ route, navigate }) {
                     autoComplete="new-password"
                     minLength={6}
                     value={tenantReg.confirmPassword}
-                    onChange={(e) => updateTenant("confirmPassword", e.target.value)}
+                    onChange={(e) =>
+                      updateTenant("confirmPassword", e.target.value)
+                    }
                     placeholder="Nhập lại mật khẩu"
                   />
                 </Field>
@@ -497,7 +609,9 @@ export default function Auth({ route, navigate }) {
                 type="submit"
                 disabled={isSubmitting}
               >
-                {isSubmitting ? "Đang tạo tài khoản..." : "Tạo tài khoản người thuê"}
+                {isSubmitting
+                  ? "Đang gửi mã..."
+                  : "Gửi mã xác minh"}
               </button>
             </form>
           </div>
@@ -516,9 +630,9 @@ export default function Auth({ route, navigate }) {
             <span className="eyebrow">BẮT ĐẦU CÙNG NHÀ TRỌ XANH</span>
             <h2>Đăng ký chủ trọ</h2>
             <p className="auth-subtitle">
-              Điền thông tin để gửi hồ sơ xét duyệt.
+              Điền thông tin và xác minh email để gửi hồ sơ xét duyệt.
             </p>
-            <form onSubmit={submitLandlordRegistration}>
+            <form onSubmit={(event) => submitRegistrationDetails(event, "Landlord")}>
               <div className="form-section-title">Thông tin tài khoản</div>
               <div className="form-grid">
                 <Field label="Tên đăng nhập" required>
@@ -559,7 +673,9 @@ export default function Auth({ route, navigate }) {
                     type="password"
                     autoComplete="new-password"
                     value={registration.confirmPassword}
-                    onChange={(e) => updateLandlord("confirmPassword", e.target.value)}
+                    onChange={(e) =>
+                      updateLandlord("confirmPassword", e.target.value)
+                    }
                     placeholder="Nhập lại mật khẩu"
                   />
                 </Field>
@@ -583,7 +699,9 @@ export default function Auth({ route, navigate }) {
                     inputMode="tel"
                     autoComplete="tel"
                     value={registration.phoneNumber}
-                    onChange={(e) => updateLandlord("phoneNumber", e.target.value)}
+                    onChange={(e) =>
+                      updateLandlord("phoneNumber", e.target.value)
+                    }
                     placeholder="09xx xxx xxx"
                   />
                 </Field>
@@ -594,7 +712,9 @@ export default function Auth({ route, navigate }) {
                     pattern="[0-9]{12}"
                     title="CCCD gồm 12 chữ số"
                     value={registration.citizenId}
-                    onChange={(e) => updateLandlord("citizenId", e.target.value)}
+                    onChange={(e) =>
+                      updateLandlord("citizenId", e.target.value)
+                    }
                     placeholder="12 chữ số"
                   />
                 </Field>
@@ -603,7 +723,9 @@ export default function Auth({ route, navigate }) {
                     required
                     type="date"
                     value={registration.dateOfBirth}
-                    onChange={(e) => updateLandlord("dateOfBirth", e.target.value)}
+                    onChange={(e) =>
+                      updateLandlord("dateOfBirth", e.target.value)
+                    }
                   />
                 </Field>
                 <Field label="Địa chỉ thường trú" required wide>
@@ -626,10 +748,16 @@ export default function Auth({ route, navigate }) {
                 type="submit"
                 disabled={isSubmitting}
               >
-                {isSubmitting ? "Đang gửi hồ sơ..." : <>Gửi hồ sơ đăng ký <Icon name="arrow" size={17} /></>}
+                {isSubmitting ? (
+                  "Đang gửi mã..."
+                ) : (
+                  <>
+                    Gửi mã xác minh <Icon name="arrow" size={17} />
+                  </>
+                )}
               </button>
               <p className="form-footnote">
-                Sau khi gửi, hồ sơ cần được quản trị viên phê duyệt.
+                Hồ sơ cần xác minh email trước khi quản trị viên xét duyệt.
               </p>
             </form>
           </div>
@@ -640,6 +768,7 @@ export default function Auth({ route, navigate }) {
             <p className="auth-subtitle">
               Dành cho Chủ trọ, Quản lý khu trọ, Người thuê và Quản trị viên.
             </p>
+            {loginNotice && <p role="status">{loginNotice}</p>}
             <form onSubmit={submitLogin}>
               <Field label="Số điện thoại, tên đăng nhập hoặc email" required>
                 <input

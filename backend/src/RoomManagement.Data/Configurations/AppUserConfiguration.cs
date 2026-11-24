@@ -19,6 +19,7 @@ public sealed class AppUserConfiguration : IEntityTypeConfiguration<AppUser>
         });
         builder.HasKey(e => e.Id).HasName("PK_Users");
         builder.Property(e => e.ReviewVersion).IsRowVersion();
+        builder.Property(e => e.EmailOtpHash).HasMaxLength(256).IsUnicode(false);
         builder.Property(e => e.Id).HasColumnType("nvarchar(450)").IsRequired().ValueGeneratedNever();
         builder.Property(e => e.UserName).HasColumnType("nvarchar(256)").IsRequired();
         builder.Property(e => e.NormalizedUserName).HasColumnType("nvarchar(256)").IsRequired();

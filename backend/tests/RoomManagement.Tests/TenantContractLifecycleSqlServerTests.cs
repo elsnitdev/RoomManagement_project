@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using RoomManagement.Business.Interfaces;
 using RoomManagement.Data;
 using RoomManagement.Domain;
 using RoomManagement.Domain.Entities;
@@ -20,6 +21,7 @@ public sealed class TenantContractLifecycleSqlServerTests
     public async Task Full_two_party_offer_lookup_multi_landlord_and_termination_notification_flow()
     {
         await using var db = await SqlServerDatabase.CreateAsync();
+        var otp = new TestRegistrationOtpSender();
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
             b.UseEnvironment("Testing");
@@ -34,18 +36,21 @@ public sealed class TenantContractLifecycleSqlServerTests
                     ["Jwt:SigningKey"] = ApiFactory.SigningKey,
                     ["Jwt:AccessTokenMinutes"] = "15"
                 }));
+            b.ConfigureServices(services => services.AddSingleton<IEmailOtpSender>(otp));
         });
 
         using var client = factory.CreateClient();
 
-        // 1. Tenant self-registers without LandlordCode or OTP
-        var regResp = await client.PostAsJsonAsync("/api/auth/register-tenant", new
+        // 1. Tenant self-registers and verifies their email.
+        const string email = "tenant-lifecycle@example.test";
+        var regResp = await otp.RegisterTenantAsync(client, email, new
         {
             fullName = "Phạm Minh Tuấn",
             phoneNumber = "0987654321",
             citizenId = "079200055566",
             dateOfBirth = "1997-03-10",
             address = "Quận 7, TP.HCM",
+            email,
             password = "Password123!",
             confirmPassword = "Password123!"
         });

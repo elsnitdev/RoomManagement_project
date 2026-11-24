@@ -20,6 +20,23 @@ public sealed class UserStore : IUserStore
         _dbContext = dbContext;
     }
 
+    public Task<AppUser?> FindByNormalizedEmailAsync(string normalizedEmail, CancellationToken cancellationToken) =>
+        _dbContext.Users.SingleOrDefaultAsync(u => u.NormalizedEmail == normalizedEmail, cancellationToken);
+
+    public async Task<bool> TrySaveEmailVerificationAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Users.ReviewVersion prevents concurrent verification, resends, and email edits from overwriting each other.
+            return false;
+        }
+    }
+
     /// <summary>
     /// Kiểm tra xem tên đăng nhập (đã chuẩn hóa) đã tồn tại trong DB hay chưa.
     /// </summary>

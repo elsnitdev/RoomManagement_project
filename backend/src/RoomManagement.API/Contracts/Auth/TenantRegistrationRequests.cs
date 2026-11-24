@@ -26,7 +26,7 @@ public class CheckTenantRegistrationRequestBase
     public string LandlordCode { get; init; } = string.Empty;
 }
 
-public sealed class RegisterTenantRequest
+public sealed class RegisterTenantRequest : VerifiedRegistrationRequest
 {
     public string? UserName { get; init; }
     [Required]
@@ -39,7 +39,10 @@ public sealed class RegisterTenantRequest
     public DateOnly? DateOfBirth { get; init; }
     [Required]
     public string Address { get; init; } = string.Empty;
-    public string? Email { get; init; }
+    [Required(ErrorMessage = "Vui lòng nhập email.")]
+    [EmailAddress(ErrorMessage = "Địa chỉ email không hợp lệ.")]
+    [StringLength(256)]
+    public string Email { get; init; } = string.Empty;
     public string? Gender { get; init; }
     [Required]
     public string Password { get; init; } = string.Empty;

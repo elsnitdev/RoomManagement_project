@@ -78,6 +78,9 @@ internal sealed class TestUserStore : IUserStore, ILandlordApprovalStore, ILandl
         Task.FromResult(Users.Values.Any(u => u.NormalizedUserName == normalizedUserName));
     public Task<bool> ExistsByNormalizedEmailAsync(string normalizedEmail, CancellationToken cancellationToken = default) =>
         Task.FromResult(Users.Values.Any(u => u.NormalizedEmail == normalizedEmail));
+    public Task<AppUser?> FindByNormalizedEmailAsync(string normalizedEmail, CancellationToken cancellationToken) =>
+        Task.FromResult(Users.Values.SingleOrDefault(u => u.NormalizedEmail == normalizedEmail));
+    public Task<bool> TrySaveEmailVerificationAsync(CancellationToken cancellationToken) => Task.FromResult(true);
     public Task<bool> ExistsByCitizenIdAsync(string citizenId, string? excludeUserId = null, CancellationToken cancellationToken = default) =>
         Task.FromResult(Users.Values.Any(u => u.CitizenId == citizenId && u.Id != excludeUserId));
     public Task AddAsync(AppUser user, CancellationToken cancellationToken = default)

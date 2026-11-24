@@ -5,6 +5,7 @@ const id = value => encodeURIComponent(value)
 const property = propertyId => `/api/properties/${id(propertyId)}`
 const room = (propertyId, roomId) => `${property(propertyId)}/rooms/${id(roomId)}`
 const meterImport = propertyId => `${property(propertyId)}/meter-reading-import`
+const evidencePath = (paymentId, tenant) => `/api/${tenant ? 'me/' : ''}payments/${id(paymentId)}/evidence`
 const params = values => {
   const query = new URLSearchParams()
   Object.entries(values).forEach(([key, value]) => {
@@ -90,13 +91,13 @@ export const billingApi = {
   recordReceived: (invoiceId, body) => apiRequest(`/api/invoices/${id(invoiceId)}/payments/received`, { method: 'POST', body }).then(data),
   overpaymentRefunds: (invoiceId, signal) => apiRequest(`/api/invoices/${id(invoiceId)}/overpayment-refunds`, { signal }).then(data),
   recordOverpaymentRefund: (invoiceId, body) => apiRequest(`/api/invoices/${id(invoiceId)}/overpayment-refunds`, { method: 'POST', body }).then(data),
-  paymentEvidence: (paymentId, signal) => apiRequest(`/api/payments/${id(paymentId)}/evidence`, { signal }).then(data),
-  uploadPaymentEvidence: async (paymentId, selection, timeoutMs = 20000) => {
+  paymentEvidence: (paymentId, signal, tenant = false) => apiRequest(evidencePath(paymentId, tenant), { signal }).then(data),
+  uploadPaymentEvidence: async (paymentId, selection, timeoutMs = 20000, tenant = false) => {
     const body = new FormData()
     body.append('imageId', selection.id)
     body.append('file', selection.file)
     return data(await uploadWithTimeout(signal =>
-      apiRequest(`/api/payments/${id(paymentId)}/evidence`, { method: 'POST', body, signal }), timeoutMs))
+      apiRequest(evidencePath(paymentId, tenant), { method: 'POST', body, signal }), timeoutMs))
   },
-  paymentEvidenceContent: (paymentId, imageId, signal) => apiRequest(`/api/payments/${id(paymentId)}/evidence/${id(imageId)}/content`, { signal, responseType: 'blob' }),
+  paymentEvidenceContent: (paymentId, imageId, signal, tenant = false) => apiRequest(`${evidencePath(paymentId, tenant)}/${id(imageId)}/content`, { signal, responseType: 'blob' }),
 }

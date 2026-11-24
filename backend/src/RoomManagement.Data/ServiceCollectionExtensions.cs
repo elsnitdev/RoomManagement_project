@@ -23,7 +23,7 @@ public static class ServiceCollectionExtensions
     services.AddScoped<ILandlordApprovalStore, LandlordApprovalStore>();
     services.AddScoped<ITenantProfileStore, TenantProfileStore>();
     services.AddScoped<ITenantRegistrationStore, TenantRegistrationStore>();
-    services.AddScoped<ISmsOtpSender, SmsOtpSender>();
+    services.AddScoped<IRegistrationEmailChallengeStore, RegistrationEmailChallengeStore>();
 
     // Lấy thông tin admin từ appsettings
     services.Configure<Seeders.InitialAdminOptions>(configuration.GetSection(Seeders.InitialAdminOptions.SectionName));

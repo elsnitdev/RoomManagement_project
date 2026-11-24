@@ -16,6 +16,10 @@ export function registerLandlord(data) {
   })
 }
 
+export function requestRegistrationEmailCode(data) {
+  return apiRequest('/api/auth/registration-email/request', { method: 'POST', body: data, auth: false })
+}
+
 export function registerTenant(data) {
   return apiRequest('/api/auth/register-tenant', {
     method: 'POST',

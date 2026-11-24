@@ -9,6 +9,11 @@ public sealed class AppUser
     public string NormalizedUserName { get; set; } = null!;
     public string? Email { get; set; }
     public string? NormalizedEmail { get; set; }
+    public bool RequiresEmailVerification { get; set; }
+    public DateTime? EmailVerifiedAt { get; set; }
+    public string? EmailOtpHash { get; set; }
+    public DateTime? EmailOtpIssuedAt { get; set; }
+    public int EmailOtpAttempts { get; set; }
     public string PasswordHash { get; set; } = null!;
     public string Role { get; set; } = null!;
     public bool IsActive { get; set; }

@@ -26,6 +26,7 @@ public sealed class FinalSettlementFinanceApiTests
     {
         var startOffsetDays = 2;
         await using var database = await SqlServerDatabase.CreateAsync();
+        var otp = new TestRegistrationOtpSender();
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Testing");
@@ -45,6 +46,7 @@ public sealed class FinalSettlementFinanceApiTests
                 services.RemoveAll<Microsoft.Extensions.Hosting.IHostedService>();
                 services.RemoveAll<IObjectStorage>();
                 services.AddSingleton<IObjectStorage, TestStorage>();
+                services.AddSingleton<IEmailOtpSender>(otp);
             });
         });
         using var client = factory.CreateClient();
@@ -65,9 +67,11 @@ public sealed class FinalSettlementFinanceApiTests
         };
         foreach (var tenant in tenantAccounts)
         {
-            var response = await client.PostAsJsonAsync("/api/auth/register-tenant", new
+            var email = $"{tenant.Phone}@example.test";
+            var response = await otp.RegisterTenantAsync(client, email, new
             {
                 fullName = tenant.Name, phoneNumber = tenant.Phone, citizenId = tenant.Citizen,
+                email,
                 dateOfBirth = "1997-03-10", address = "TP.HCM", password = "Password123!",
                 confirmPassword = "Password123!"
             });

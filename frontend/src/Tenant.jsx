@@ -8,14 +8,23 @@ import {
   CheckCheck,
   CircleHelp,
   ClipboardList,
+  Clock,
   Copy,
+  Eye,
   FileText,
+  Filter,
   Home,
   MapPin,
+  PenLine,
   ReceiptText,
+  RotateCcw,
+  Search,
   Send,
+  ShieldAlert,
   UserRound,
   Wrench,
+  X,
+  Zap,
 } from "lucide-react";
 import { initialUsers } from "./mockData";
 import {
@@ -419,6 +428,45 @@ const tenantStatusMap = {
   Closed: { label: "Đã đóng", tone: "danger" },
 };
 
+const REQUEST_PRESETS = [
+  {
+    id: "repair",
+    label: "Sửa chữa thiết bị / CSVC",
+    description: "Đèn, quạt, máy lạnh, vòi nước, khóa cửa...",
+    icon: Wrench,
+    defaultTitle: "Sửa chữa thiết bị / Cơ sở vật chất",
+    placeholder:
+      "Ví dụ: Máy lạnh phòng 202 bị chảy nước và quạt kêu to, vòi sen bị rò... Vui lòng kiểm tra và hỗ trợ sửa chữa.",
+  },
+  {
+    id: "utility",
+    label: "Điện nước & Dịch vụ",
+    description: "Chỉ số điện/nước, mạng WiFi, rác, thẻ xe...",
+    icon: Zap,
+    defaultTitle: "Hỗ trợ điện nước & Dịch vụ mạng",
+    placeholder:
+      "Ví dụ: Áp lực nước sinh hoạt yếu, mạng WiFi phòng chập chờn, muốn đối soát lại chỉ số điện nước tháng này...",
+  },
+  {
+    id: "security",
+    label: "Tiếng ồn & An ninh",
+    description: "Tiếng ồn đêm, vệ sinh, trật tự lối đi...",
+    icon: ShieldAlert,
+    defaultTitle: "Phản ánh tiếng ồn & Trật tự an ninh",
+    placeholder:
+      "Ví dụ: Phòng bên cạnh thường xuyên gây ồn sau 23h, rác hành lang chưa được thu gom, cửa khóa cổng khó mở...",
+  },
+  {
+    id: "other",
+    label: "Yêu cầu khác",
+    description: "Tự do nhập tiêu đề theo nhu cầu riêng",
+    icon: PenLine,
+    defaultTitle: "",
+    placeholder:
+      "Mô tả chi tiết nội dung yêu cầu, đề xuất hoặc thắc mắc của bạn gửi tới chủ trọ...",
+  },
+];
+
 const formatDateTime = (value) => {
   if (!value) return "";
   try {
@@ -434,8 +482,116 @@ const formatDateTime = (value) => {
   }
 };
 
+function TenantRequestDetailModal({ request, onClose }) {
+  if (!request) return null;
+  const st = tenantStatusMap[request.status] || {
+    label: request.status,
+    tone: "neutral",
+  };
+
+  return (
+    <div
+      className="tn-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="tn-req-detail-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="tn-modal tn-req-detail-modal">
+        <header className="tn-modal-head">
+          <div className="tn-modal-head__info">
+            <span className="tn-card-kicker">CHI TIẾT YÊU CẦU</span>
+            <h2 id="tn-req-detail-title">{request.title}</h2>
+          </div>
+          <button
+            type="button"
+            className="tn-modal-close"
+            onClick={onClose}
+            aria-label="Đóng"
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+        </header>
+
+        <div className="tn-modal-body">
+          <div className="tn-req-detail-meta-grid">
+            <div className="tn-req-detail-meta-item">
+              <small>Trạng thái xử lý</small>
+              <StateTag label={st.label} tone={st.tone} />
+            </div>
+            <div className="tn-req-detail-meta-item">
+              <small>Tiếp nhận từ chủ trọ</small>
+              <span
+                className={`tn-req-read-pill ${request.landlordIsRead ? "is-read" : "is-unread"}`}
+              >
+                {request.landlordIsRead ? (
+                  <>
+                    <CheckCheck size={14} aria-hidden="true" />
+                    <span>
+                      Đã xem
+                      {request.landlordReadAt
+                        ? ` (${formatDateTime(request.landlordReadAt)})`
+                        : ""}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Eye size={14} aria-hidden="true" />
+                    <span>Chủ trọ chưa xem</span>
+                  </>
+                )}
+              </span>
+            </div>
+            <div className="tn-req-detail-meta-item">
+              <small>Khu trọ & phòng</small>
+              <strong>
+                <Building2 size={14} aria-hidden="true" />
+                {request.propertyName} · Phòng {request.roomNumber}
+              </strong>
+            </div>
+            <div className="tn-req-detail-meta-item">
+              <small>Thời gian gửi</small>
+              <span>
+                <Clock size={14} aria-hidden="true" />
+                {formatDateTime(request.createdAt)}
+              </span>
+            </div>
+          </div>
+
+          <div className="tn-req-detail-content-box">
+            <label>Nội dung yêu cầu</label>
+            <p>{request.content}</p>
+          </div>
+
+          <div className="tn-req-detail-help">
+            <CircleHelp size={16} aria-hidden="true" />
+            <p>
+              Chủ trọ sẽ nhận được thông báo về yêu cầu này và tiến hành kiểm
+              tra, phản hồi hoặc hỗ trợ bạn trong thời gian sớm nhất.
+            </p>
+          </div>
+        </div>
+
+        <footer className="tn-modal-foot">
+          <button
+            type="button"
+            className="tn-action tn-action--secondary"
+            onClick={onClose}
+          >
+            Đóng
+          </button>
+        </footer>
+      </div>
+    </div>
+  );
+}
+
 function RequestsPage({ notify }) {
-  const [title, setTitle] = useState("");
+  const [selectedPreset, setSelectedPreset] = useState("repair");
+  const [title, setTitle] = useState(REQUEST_PRESETS[0].defaultTitle);
+  const [isCustomTitle, setIsCustomTitle] = useState(false);
   const [content, setContent] = useState("");
   const [selectedContractId, setSelectedContractId] = useState("");
   const [activeStays, setActiveStays] = useState([]);
@@ -445,6 +601,8 @@ function RequestsPage({ notify }) {
   const [error, setError] = useState("");
   const [listError, setListError] = useState("");
   const [filter, setFilter] = useState("all");
+  const [propertyFilter, setPropertyFilter] = useState("all");
+  const [searchQuery, setSearchQuery] = useState("");
   const [selectedRequest, setSelectedRequest] = useState(null);
 
   const loadData = async (signal) => {
@@ -478,12 +636,72 @@ function RequestsPage({ notify }) {
     return () => controller.abort();
   }, []);
 
-  const filtered = requests.filter((req) => {
-    if (filter === "all") return true;
-    if (filter === "open")
-      return req.status === "Open" || req.status === "InProgress";
-    return req.status === "Resolved" || req.status === "Closed";
-  });
+  function handleSelectPreset(preset) {
+    setSelectedPreset(preset.id);
+    setError("");
+    if (preset.id === "other") {
+      setIsCustomTitle(true);
+      if (
+        REQUEST_PRESETS.some(
+          (p) => p.id !== "other" && p.defaultTitle === title,
+        )
+      ) {
+        setTitle("");
+      }
+    } else {
+      setIsCustomTitle(false);
+      setTitle(preset.defaultTitle);
+    }
+  }
+
+  const currentPreset =
+    REQUEST_PRESETS.find((p) => p.id === selectedPreset) || REQUEST_PRESETS[0];
+
+  // Property options for filter
+  const propertyOptions = useMemo(() => {
+    const map = new Map();
+    activeStays.forEach((s) => {
+      if (s.propertyName) map.set(s.propertyName, s.propertyName);
+    });
+    requests.forEach((r) => {
+      if (r.propertyName) map.set(r.propertyName, r.propertyName);
+    });
+    return Array.from(map.values());
+  }, [activeStays, requests]);
+
+  const filtered = useMemo(() => {
+    return requests.filter((req) => {
+      // 1. Status filter
+      if (
+        filter === "open" &&
+        !(req.status === "Open" || req.status === "InProgress")
+      ) {
+        return false;
+      }
+      if (
+        filter === "done" &&
+        !(req.status === "Resolved" || req.status === "Closed")
+      ) {
+        return false;
+      }
+      // 2. Property filter
+      if (propertyFilter !== "all" && req.propertyName !== propertyFilter) {
+        return false;
+      }
+      // 3. Search query
+      if (searchQuery.trim()) {
+        const q = searchQuery.trim().toLowerCase();
+        const matchTitle = (req.title || "").toLowerCase().includes(q);
+        const matchContent = (req.content || "").toLowerCase().includes(q);
+        const matchProp = (req.propertyName || "").toLowerCase().includes(q);
+        const matchRoom = (req.roomNumber || "").toLowerCase().includes(q);
+        if (!matchTitle && !matchContent && !matchProp && !matchRoom) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [requests, filter, propertyFilter, searchQuery]);
 
   async function submit(event) {
     event.preventDefault();
@@ -493,15 +711,15 @@ function RequestsPage({ notify }) {
       (stay) => stay.contractId === selectedContractId,
     );
     if (activeStays.length > 1 && !selectedContractId) {
-      setError("Vui lòng chọn hợp đồng/phòng bạn muốn gửi yêu cầu.");
+      setError("Vui lòng chọn khu trọ/phòng bạn muốn gửi yêu cầu.");
       return;
     }
     if (!cleanTitle) {
-      setError("Tiêu đề không được để trống.");
+      setError("Tiêu đề yêu cầu không được để trống.");
       return;
     }
     if (!cleanContent) {
-      setError("Nội dung không được để trống.");
+      setError("Nội dung chi tiết không được để trống.");
       return;
     }
     setSubmitting(true);
@@ -514,7 +732,9 @@ function RequestsPage({ notify }) {
         content: cleanContent,
       });
       setRequests((current) => [created, ...current]);
-      setTitle("");
+      setSelectedPreset("repair");
+      setTitle(REQUEST_PRESETS[0].defaultTitle);
+      setIsCustomTitle(false);
       setContent("");
       setSelectedRequest(created);
       notify?.("Đã gửi yêu cầu tới chủ trọ thành công.");
@@ -538,137 +758,371 @@ function RequestsPage({ notify }) {
     }
   }
 
+  const openCount = requests.filter(
+    (i) => i.status === "Open" || i.status === "InProgress",
+  ).length;
+  const doneCount = requests.filter(
+    (i) => i.status === "Resolved" || i.status === "Closed",
+  ).length;
+  const readCount = requests.filter((i) => i.landlordIsRead).length;
+
   return (
     <>
       <Header page="requests" />
+
+      {/* Stats summary bar */}
+      <section
+        className="tn-req-stats"
+        aria-label="Thống kê yêu cầu người thuê"
+      >
+        <div className="tn-req-stat-card">
+          <div className="tn-req-stat-card__icon tn-req-stat-card__icon--primary">
+            <ClipboardList size={18} aria-hidden="true" />
+          </div>
+          <div className="tn-req-stat-card__content">
+            <span>Tổng yêu cầu đã gửi</span>
+            <strong>{requests.length}</strong>
+          </div>
+        </div>
+        <div className="tn-req-stat-card">
+          <div className="tn-req-stat-card__icon tn-req-stat-card__icon--warning">
+            <Clock size={18} aria-hidden="true" />
+          </div>
+          <div className="tn-req-stat-card__content">
+            <span>Đang xử lý</span>
+            <strong>{openCount}</strong>
+          </div>
+        </div>
+        <div className="tn-req-stat-card">
+          <div className="tn-req-stat-card__icon tn-req-stat-card__icon--success">
+            <CheckCheck size={18} aria-hidden="true" />
+          </div>
+          <div className="tn-req-stat-card__content">
+            <span>Chủ trọ đã xem</span>
+            <strong>{readCount}</strong>
+          </div>
+        </div>
+        <div className="tn-req-stat-card">
+          <div className="tn-req-stat-card__icon tn-req-stat-card__icon--neutral">
+            <Check size={18} aria-hidden="true" />
+          </div>
+          <div className="tn-req-stat-card__content">
+            <span>Đã hoàn thành</span>
+            <strong>{doneCount}</strong>
+          </div>
+        </div>
+      </section>
+
       <div className="tn-request-layout">
-        <section className="tn-card tn-request-form">
+        {/* Cột trái: Form tạo yêu cầu */}
+        <section className="tn-card tn-request-form-card">
           <div className="tn-section-head">
             <div>
-              <span>GỬI TỚI CHỦ TRỌ</span>
+              <span className="tn-card-kicker">GỬI TỚI CHỦ TRỌ</span>
               <h2>Tạo yêu cầu mới</h2>
             </div>
-            <Wrench size={19} aria-hidden="true" />
+            <div className="tn-req-head-badge">
+              <Wrench size={16} aria-hidden="true" />
+            </div>
           </div>
           <p className="tn-small-note">
-            Nhập tiêu đề và nội dung chi tiết. Bạn có thể theo dõi chủ trọ đã
-            xem yêu cầu hay chưa và tiến độ xử lý trực tiếp tại đây.
+            Chọn chủ trọ / phòng áp dụng, phân loại yêu cầu và điền chi tiết tình
+            trạng để chủ trọ hỗ trợ bạn nhanh nhất.
           </p>
-          <form onSubmit={submit} noValidate>
-            {activeStays.length > 1 && (
-              <label>
-                Khu trọ / phòng áp dụng
-                <select
-                  value={selectedContractId}
-                  onChange={(e) => {
-                    setSelectedContractId(e.target.value);
+
+          <form onSubmit={submit} noValidate className="tn-req-form">
+            {/* Thanh chủ trọ / phòng áp dụng */}
+            <div className="tn-req-form-group">
+              {activeStays.length === 0 ? (
+                <div className="tn-req-stay-box tn-req-stay-box--empty">
+                  <AlertCircle size={18} aria-hidden="true" />
+                  <div>
+                    <strong>Chưa có hợp đồng thuê hoạt động</strong>
+                    <p>
+                      Bạn cần có phòng đang thuê để gửi yêu cầu hỗ trợ tới chủ
+                      trọ.
+                    </p>
+                  </div>
+                </div>
+              ) : activeStays.length === 1 ? (
+                <div className="tn-req-stay-box tn-req-stay-box--single">
+                  <Building2
+                    size={20}
+                    className="tn-req-stay-box__icon"
+                    aria-hidden="true"
+                  />
+                  <div className="tn-req-stay-box__info">
+                    <small>CHỦ TRỌ TIẾP NHẬN YÊU CẦU</small>
+                    <strong>
+                      {activeStays[0].propertyName} · Phòng{" "}
+                      {activeStays[0].roomNumber}
+                    </strong>
+                    <p>
+                      Yêu cầu sẽ được chuyển trực tiếp tới chủ trọ quản lý khu
+                      này.
+                    </p>
+                  </div>
+                  <span className="tn-req-stay-box__badge">Đang thuê</span>
+                </div>
+              ) : (
+                <label className="tn-req-label">
+                  <span>
+                    Khu trọ & phòng áp dụng{" "}
+                    <span className="tn-req-required">*</span>
+                  </span>
+                  <select
+                    value={selectedContractId}
+                    onChange={(e) => {
+                      setSelectedContractId(e.target.value);
+                      setError("");
+                    }}
+                    required
+                  >
+                    <option value="">
+                      -- Chọn khu trọ & phòng bạn muốn gửi yêu cầu --
+                    </option>
+                    {activeStays.map((stay) => (
+                      <option key={stay.contractId} value={stay.contractId}>
+                        {stay.propertyName} — Phòng {stay.roomNumber}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+
+            {/* Selection loại yêu cầu chung (3 loại chung + Khác) */}
+            <div className="tn-req-form-group">
+              <label className="tn-req-label">
+                <span>
+                  Phân loại yêu cầu <span className="tn-req-required">*</span>
+                </span>
+              </label>
+              <div
+                className="tn-req-presets-grid"
+                role="radiogroup"
+                aria-label="Phân loại yêu cầu"
+              >
+                {REQUEST_PRESETS.map((preset) => {
+                  const Icon = preset.icon;
+                  const isActive = selectedPreset === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={isActive}
+                      className={`tn-req-preset-btn ${isActive ? "is-active" : ""}`}
+                      onClick={() => handleSelectPreset(preset)}
+                    >
+                      <span className="tn-req-preset-btn__icon">
+                        <Icon size={16} aria-hidden="true" />
+                      </span>
+                      <div className="tn-req-preset-btn__text">
+                        <strong>{preset.label}</strong>
+                        <small>{preset.description}</small>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Tiêu đề yêu cầu: hiển thị input khi chọn "Khác" hoặc khi người dùng muốn sửa */}
+            <div className="tn-req-form-group">
+              {isCustomTitle || selectedPreset === "other" ? (
+                <label className="tn-req-label">
+                  <div className="tn-req-label-row">
+                    <span>
+                      Tiêu đề yêu cầu <span className="tn-req-required">*</span>
+                    </span>
+                    {selectedPreset !== "other" && (
+                      <button
+                        type="button"
+                        className="tn-req-label-link"
+                        onClick={() => {
+                          setIsCustomTitle(false);
+                          setTitle(currentPreset.defaultTitle);
+                        }}
+                      >
+                        Dùng tiêu đề mẫu
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    value={title}
+                    onChange={(event) => {
+                      setTitle(event.target.value);
+                      setError("");
+                    }}
+                    maxLength={250}
+                    placeholder={
+                      selectedPreset === "other"
+                        ? "Ví dụ: Đăng ký thêm xe máy, xin cấp lại chìa khóa..."
+                        : "Nhập tiêu đề yêu cầu..."
+                    }
+                    required
+                    autoFocus={selectedPreset === "other"}
+                  />
+                </label>
+              ) : (
+                <div className="tn-req-title-preview">
+                  <div className="tn-req-title-preview__content">
+                    <small>Tiêu đề áp dụng</small>
+                    <strong>{title}</strong>
+                  </div>
+                  <button
+                    type="button"
+                    className="tn-req-title-preview__edit-btn"
+                    onClick={() => setIsCustomTitle(true)}
+                    title="Chỉnh sửa chi tiết tiêu đề nếu muốn"
+                  >
+                    <PenLine size={13} aria-hidden="true" />
+                    <span>Sửa tiêu đề</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Nội dung chi tiết */}
+            <div className="tn-req-form-group">
+              <label className="tn-req-label">
+                <div className="tn-req-label-row">
+                  <span>
+                    Nội dung chi tiết <span className="tn-req-required">*</span>
+                  </span>
+                  <small className="tn-req-char-count">
+                    {content.length}/4000
+                  </small>
+                </div>
+                <textarea
+                  value={content}
+                  onChange={(event) => {
+                    setContent(event.target.value);
                     setError("");
                   }}
+                  maxLength={4000}
+                  rows={5}
+                  placeholder={currentPreset.placeholder}
                   required
-                >
-                  <option value="">-- Chọn khu trọ / phòng --</option>
-                  {activeStays.map((stay) => (
-                    <option key={stay.contractId} value={stay.contractId}>
-                      {stay.propertyName} (Phòng {stay.roomNumber})
-                    </option>
-                  ))}
-                </select>
+                />
               </label>
-            )}
-            <label>
-              Tiêu đề yêu cầu
-              <input
-                value={title}
-                onChange={(event) => {
-                  setTitle(event.target.value);
-                  setError("");
-                }}
-                maxLength={250}
-                placeholder="Ví dụ: Đèn hành lang hoặc máy lạnh cần kiểm tra"
-                required
-              />
-            </label>
-            <label>
-              Nội dung chi tiết
-              <textarea
-                value={content}
-                onChange={(event) => {
-                  setContent(event.target.value);
-                  setError("");
-                }}
-                maxLength={4000}
-                rows={5}
-                placeholder="Mô tả rõ tình trạng, vị trí phòng và thời gian thuận tiện để chủ trọ hỗ trợ..."
-                required
-              />
-            </label>
+            </div>
+
             {error && (
               <p className="tn-form-error" role="alert">
                 <AlertCircle size={15} aria-hidden="true" />
                 {error}
               </p>
             )}
-            <button className="tn-submit" type="submit" disabled={submitting}>
-              <Send size={16} aria-hidden="true" />
-              {submitting ? "Đang gửi..." : "Gửi yêu cầu"}
+
+            <button
+              className="tn-submit tn-req-submit-btn"
+              type="submit"
+              disabled={submitting}
+            >
+              <Send size={15} aria-hidden="true" />
+              {submitting ? "Đang gửi yêu cầu..." : "Gửi yêu cầu tới chủ trọ"}
             </button>
           </form>
         </section>
 
-        <section className="tn-card tn-request-history">
+        {/* Cột phải: Danh sách yêu cầu đã gửi & bộ lọc */}
+        <section className="tn-card tn-request-history-card">
           <div className="tn-section-head">
             <div>
-              <span>THEO DÕI TRẠNG THÁI</span>
+              <span className="tn-card-kicker">THEO DÕI TRẠNG THÁI</span>
               <h2>Yêu cầu đã gửi</h2>
             </div>
-            <small>{requests.length} yêu cầu</small>
+            <span className="tn-req-count-badge">
+              {filtered.length} / {requests.length} yêu cầu
+            </span>
           </div>
-          <div className="tn-filter-bar" role="group" aria-label="Lọc yêu cầu">
-            <button
-              type="button"
-              className={filter === "all" ? "is-active" : ""}
-              onClick={() => setFilter("all")}
-              aria-pressed={filter === "all"}
+
+          {/* Thanh phân bổ tìm kiếm & bộ lọc */}
+          <div
+            className="tn-req-toolbar"
+            role="search"
+            aria-label="Tìm kiếm và lọc yêu cầu"
+          >
+            <div className="tn-req-search-box">
+              <Search
+                size={14}
+                className="tn-req-search-icon"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Tìm tiêu đề, nội dung, phòng..."
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  className="tn-req-search-clear"
+                  onClick={() => setSearchQuery("")}
+                  aria-label="Xóa từ khóa tìm kiếm"
+                >
+                  <X size={12} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+
+            {propertyOptions.length > 1 && (
+              <div className="tn-req-prop-filter">
+                <select
+                  value={propertyFilter}
+                  onChange={(e) => setPropertyFilter(e.target.value)}
+                  aria-label="Lọc theo khu trọ"
+                >
+                  <option value="all">Tất cả khu trọ</option>
+                  {propertyOptions.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div
+              className="tn-filter-bar tn-req-status-filter"
+              role="group"
+              aria-label="Lọc theo trạng thái"
             >
-              Tất cả <span>{requests.length}</span>
-            </button>
-            <button
-              type="button"
-              className={filter === "open" ? "is-active" : ""}
-              onClick={() => setFilter("open")}
-              aria-pressed={filter === "open"}
-            >
-              Đang xử lý{" "}
-              <span>
-                {
-                  requests.filter(
-                    (i) => i.status === "Open" || i.status === "InProgress",
-                  ).length
-                }
-              </span>
-            </button>
-            <button
-              type="button"
-              className={filter === "done" ? "is-active" : ""}
-              onClick={() => setFilter("done")}
-              aria-pressed={filter === "done"}
-            >
-              Đã kết thúc{" "}
-              <span>
-                {
-                  requests.filter(
-                    (i) => i.status === "Resolved" || i.status === "Closed",
-                  ).length
-                }
-              </span>
-            </button>
+              <button
+                type="button"
+                className={filter === "all" ? "is-active" : ""}
+                onClick={() => setFilter("all")}
+                aria-pressed={filter === "all"}
+              >
+                Tất cả <span>{requests.length}</span>
+              </button>
+              <button
+                type="button"
+                className={filter === "open" ? "is-active" : ""}
+                onClick={() => setFilter("open")}
+                aria-pressed={filter === "open"}
+              >
+                Đang xử lý <span>{openCount}</span>
+              </button>
+              <button
+                type="button"
+                className={filter === "done" ? "is-active" : ""}
+                onClick={() => setFilter("done")}
+                aria-pressed={filter === "done"}
+              >
+                Đã xong <span>{doneCount}</span>
+              </button>
+            </div>
           </div>
 
           {loading ? (
             <Empty
               icon={ClipboardList}
-              title="Đang tải yêu cầu..."
-              description="Vui lòng đợi giây lát."
+              title="Đang tải danh sách yêu cầu..."
+              description="Vui lòng đợi giây lát trong khi hệ thống đồng bộ dữ liệu."
             />
           ) : listError ? (
             <Empty
@@ -677,7 +1131,7 @@ function RequestsPage({ notify }) {
               description={listError}
             />
           ) : filtered.length ? (
-            <ul>
+            <div className="tn-req-card-list">
               {filtered.map((request) => {
                 const st = tenantStatusMap[request.status] || {
                   label: request.status,
@@ -685,56 +1139,116 @@ function RequestsPage({ notify }) {
                 };
                 const isSelected = selectedRequest?.id === request.id;
                 return (
-                  <li
+                  <article
                     key={request.id}
-                    style={{
-                      cursor: "pointer",
-                      background: isSelected ? "#f4f8ff" : undefined,
-                      paddingLeft: isSelected ? "10px" : undefined,
-                      paddingRight: isSelected ? "10px" : undefined,
-                      borderRadius: "8px",
-                    }}
+                    className={`tn-req-item-card tn-req-item-card--${st.tone} ${isSelected ? "is-selected" : ""}`}
                     onClick={() => inspectRequest(request)}
+                    tabIndex={0}
+                    role="button"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        inspectRequest(request);
+                      }
+                    }}
                   >
-                    <div style={{ flex: 1 }}>
-                      <strong>{request.title}</strong>
-                      <small>
-                        {request.propertyName} · Phòng {request.roomNumber} ·
-                        Gửi lúc {formatDateTime(request.createdAt)}
-                      </small>
-                      <p>{request.content}</p>
-                      <div
-                        style={{
-                          display: "flex",
-                          gap: "8px",
-                          flexWrap: "wrap",
-                          marginTop: "8px",
-                        }}
-                      >
-                        <StateTag
-                          label={
-                            request.landlordIsRead
-                              ? `Chủ trọ đã xem${request.landlordReadAt ? ` lúc ${formatDateTime(request.landlordReadAt)}` : ""}`
-                              : "Chủ trọ chưa xem"
-                          }
-                          tone={request.landlordIsRead ? "success" : "neutral"}
-                        />
+                    <div className="tn-req-item-card__head">
+                      <div className="tn-req-item-card__title-group">
+                        <strong className="tn-req-item-card__title">
+                          {request.title}
+                        </strong>
+                        <div className="tn-req-item-card__meta-chips">
+                          <span className="tn-req-chip">
+                            <Building2 size={12} aria-hidden="true" />
+                            {request.propertyName} · Phòng {request.roomNumber}
+                          </span>
+                          <span className="tn-req-chip">
+                            <Clock size={12} aria-hidden="true" />
+                            {formatDateTime(request.createdAt)}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="tn-req-item-card__tags">
                         <StateTag label={st.label} tone={st.tone} />
                       </div>
                     </div>
-                  </li>
+
+                    <p className="tn-req-item-card__snippet">
+                      {request.content}
+                    </p>
+
+                    <div className="tn-req-item-card__footer">
+                      <span
+                        className={`tn-req-read-pill ${request.landlordIsRead ? "is-read" : "is-unread"}`}
+                      >
+                        {request.landlordIsRead ? (
+                          <>
+                            <CheckCheck size={13} aria-hidden="true" />
+                            <span>
+                              Chủ trọ đã xem
+                              {request.landlordReadAt
+                                ? ` (${formatDateTime(request.landlordReadAt)})`
+                                : ""}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <Eye size={13} aria-hidden="true" />
+                            <span>Chủ trọ chưa xem</span>
+                          </>
+                        )}
+                      </span>
+                      <span className="tn-req-item-card__detail-hint">
+                        Xem chi tiết →
+                      </span>
+                    </div>
+                  </article>
                 );
               })}
-            </ul>
+            </div>
           ) : (
-            <Empty
-              icon={ClipboardList}
-              title="Chưa có yêu cầu nào"
-              description="Khi bạn gửi yêu cầu hỗ trợ tới chủ trọ, danh sách và trạng thái xem sẽ hiển thị tại đây."
-            />
+            <div className="tn-req-empty-wrap">
+              <Empty
+                icon={ClipboardList}
+                title={
+                  searchQuery || propertyFilter !== "all" || filter !== "all"
+                    ? "Không tìm thấy yêu cầu phù hợp"
+                    : "Chưa có yêu cầu nào"
+                }
+                description={
+                  searchQuery || propertyFilter !== "all" || filter !== "all"
+                    ? "Hãy thử tìm kiếm bằng từ khóa khác hoặc đặt lại bộ lọc."
+                    : "Khi bạn gửi yêu cầu hỗ trợ tới chủ trọ, toàn bộ tiến độ và trạng thái phản hồi sẽ hiển thị tại đây."
+                }
+              />
+              {(searchQuery ||
+                propertyFilter !== "all" ||
+                filter !== "all") && (
+                <button
+                  type="button"
+                  className="tn-action tn-action--secondary tn-req-reset-btn"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setPropertyFilter("all");
+                    setFilter("all");
+                  }}
+                >
+                  <RotateCcw size={14} aria-hidden="true" />
+                  <span>Đặt lại bộ lọc</span>
+                </button>
+              )}
+            </div>
           )}
         </section>
       </div>
+
+      {/* Modal chi tiết yêu cầu khi click vào item */}
+      {selectedRequest && (
+        <TenantRequestDetailModal
+          request={selectedRequest}
+          onClose={() => setSelectedRequest(null)}
+        />
+      )}
     </>
   );
 }

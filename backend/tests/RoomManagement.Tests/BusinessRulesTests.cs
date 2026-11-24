@@ -24,7 +24,7 @@ public sealed class BusinessRulesTests
         await Assert.ThrowsAsync<AppValidationException>(() => service.RegisterLandlordAsync(new RegisterLandlordDto
         {
             UserName = "valid-user", Email = email, Password = TestUserStore.Password
-        }));
+        }, DateTime.UtcNow));
         Assert.Empty(store.Users);
     }
 

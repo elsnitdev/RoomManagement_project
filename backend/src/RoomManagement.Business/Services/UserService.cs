@@ -149,7 +149,7 @@ public sealed class UserService : IUserService
     /// </summary>
     /// <exception cref="AppValidationException">Thiếu thông tin bắt buộc hoặc sai định dạng.</exception>
     /// <exception cref="AppConflictException">Trùng tên đăng nhập, email hoặc số CCCD.</exception>
-    public async Task<UserDto> RegisterLandlordAsync(RegisterLandlordDto dto, CancellationToken cancellationToken = default)
+    public async Task<UserDto> RegisterLandlordAsync(RegisterLandlordDto dto, DateTime emailVerifiedAt, CancellationToken cancellationToken = default)
     {
         // BƯỚC 1: Kiểm tra tên đăng nhập và mật khẩu
         ValidateCredentials(dto.UserName, dto.Password);
@@ -163,6 +163,8 @@ public sealed class UserService : IUserService
             NormalizedUserName = Normalize(dto.UserName)!,
             Email = TrimOrNull(dto.Email),
             NormalizedEmail = Normalize(dto.Email),
+            RequiresEmailVerification = true,
+            EmailVerifiedAt = emailVerifiedAt,
             Role = UserRoles.Landlord,                  // Vai trò mong muốn là chủ trọ...
             LandlordCode = LandlordCodes.New(),
             ApprovalStatus = ApprovalStatuses.Pending,  // ...nhưng phải chờ Admin duyệt
@@ -302,6 +304,9 @@ public sealed class UserService : IUserService
             throw new AppNotFoundException($"Không tìm thấy người dùng có Id '{targetUserId}'.");
         if (user.Role == UserRoles.Admin)
             throw new BusinessRuleException("Không thể khóa tài khoản Admin.", "CANNOT_LOCK_ADMIN");
+        if (user.Role == UserRoles.Tenant && user.RequiresEmailVerification &&
+            user.ApprovalStatus == ApprovalStatuses.Pending)
+            throw new BusinessRuleException("Người thuê cần hoàn tất xác minh email trước khi đổi trạng thái khóa.", "EMAIL_VERIFICATION_REQUIRED");
 
         user.IsActive = !isLocked;
         await _userStore.SaveChangesAsync(cancellationToken);
@@ -327,6 +332,10 @@ public sealed class UserService : IUserService
                 await EnsureEmailAvailableAsync(nextEmail, normalizedEmail, cancellationToken);
                 user.Email = nextEmail;
                 user.NormalizedEmail = normalizedEmail;
+                user.EmailVerifiedAt = null;
+                user.EmailOtpHash = null;
+                user.EmailOtpIssuedAt = null;
+                user.EmailOtpAttempts = 0;
             }
         }
 

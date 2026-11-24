@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using RoomManagement.API.Authentication;
@@ -45,10 +46,6 @@ if (builder.Environment.IsDevelopment())
 }
 
 builder.Services.AddRoomManagementData(builder.Configuration);
-if (builder.Environment.IsDevelopment())
-{
-  builder.Services.AddScoped<RoomManagement.Business.Interfaces.ISmsOtpSender, RoomManagement.Data.DevelopmentSmsOtpSender>();
-}
 builder.Services.AddRoomManagementBusiness();
 builder.Services.AddRoomManagementAuthentication(builder.Configuration);
 builder.Services.AddHttpContextAccessor();
@@ -73,7 +70,16 @@ builder.Services.AddScoped<PaymentEvidenceService>();
 builder.Services.AddScoped<SettlementRefundEvidenceService>();
 builder.Services.AddHostedService<ContractExpiryWorker>();
 builder.Services.AddHttpClient("NotificationEmail", client => client.Timeout = TimeSpan.FromSeconds(15));
+builder.Services.AddSingleton<SendGridEmailClient>();
+builder.Services.AddScoped<IEmailOtpSender, SendGridOtpSender>();
 builder.Services.AddHostedService<NotificationEmailWorker>();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("registration-email-verification", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 25, Window = TimeSpan.FromMinutes(5) }));
+});
 
 builder.Services.AddControllers(options =>
 {
@@ -146,6 +152,7 @@ catch (Exception ex)
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();

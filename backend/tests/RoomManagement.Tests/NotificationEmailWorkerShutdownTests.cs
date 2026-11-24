@@ -16,8 +16,9 @@ public sealed class NotificationEmailWorkerShutdownTests
             ["SendGrid:ApiKey"] = "test-only",
             ["SendGrid:FromEmail"] = "test@example.test"
         }).Build();
-        using var worker = new NotificationEmailWorker(scopes, new UnusedHttpClientFactory(),
-            configuration, NullLogger<NotificationEmailWorker>.Instance);
+        var emailClient = new SendGridEmailClient(new UnusedHttpClientFactory(), configuration);
+        using var worker = new NotificationEmailWorker(scopes, emailClient, configuration,
+            NullLogger<NotificationEmailWorker>.Instance);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 
         await worker.StartAsync(timeout.Token);

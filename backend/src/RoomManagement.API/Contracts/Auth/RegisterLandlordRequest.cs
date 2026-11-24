@@ -7,7 +7,7 @@ namespace RoomManagement.API.Contracts.Auth;
 /// Gồm thông tin tài khoản và thông tin cá nhân, tất cả đều bắt buộc.
 /// Data Annotations giúp chặn sớm dữ liệu sai ngay tại tầng API (trả về 400 tự động).
 /// </summary>
-public sealed class RegisterLandlordRequest
+public sealed class RegisterLandlordRequest : VerifiedRegistrationRequest
 {
     // ----- Thông tin tài khoản -----
 

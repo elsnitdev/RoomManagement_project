@@ -32,7 +32,7 @@ export default function InvoicePaymentHistory({ invoiceId }) {
         <span>{payment.submittedByName || 'Chủ trọ / người thuê'} · {payment.method === 'Cash' ? 'Tiền mặt' : 'Chuyển khoản'}</span>
         <small>{payment.verifiedAt ? `Xác nhận: ${formatVietnamDate(payment.verifiedAt, true)}` : payment.paidAt ? `Ngày khai: ${formatVietnamDate(payment.paidAt)}` : 'Chưa có thời gian'}{payment.transactionCode ? ` · Mã ${payment.transactionCode}` : ''}</small>
         {payment.reviewReason && <small>Lý do: {payment.reviewReason}</small>}
-        {payment.status === 'Success' && <EvidenceManager paymentId={payment.id} initialOpen />}
+        <EvidenceManager paymentId={payment.id} initialOpen={payment.status === 'Success'} readOnly={payment.status !== 'Success'} />
       </li>)}</ul> : <p className="bill-empty">Chưa có khoản thanh toán.</p>}
   </section>
 }

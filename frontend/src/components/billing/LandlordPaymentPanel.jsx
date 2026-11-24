@@ -25,6 +25,7 @@ function ReviewPayment({ payment, amountDue, busy, onReview }) {
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
   const [selection, setSelection] = useState(null);
+  const [evidenceLimitReached, setEvidenceLimitReached] = useState(false);
   function submit(event) {
     event.preventDefault();
     decide("Success");
@@ -52,7 +53,7 @@ function ReviewPayment({ payment, amountDue, busy, onReview }) {
       status,
       status === "Success" ? Number(amount) : null,
       reason.trim(),
-      status === "Success" ? selection : null,
+      status === "Success" && !evidenceLimitReached ? selection : null,
     );
   }
   return (
@@ -69,6 +70,7 @@ function ReviewPayment({ payment, amountDue, busy, onReview }) {
         <small>Mã giao dịch: {payment.transactionCode}</small>
       )}
       {payment.note && <small>Ghi chú: {payment.note}</small>}
+      <EvidenceManager paymentId={payment.id} initialOpen readOnly onLimitChange={setEvidenceLimitReached} />
       <form className="bill-form bill-payment-form" onSubmit={submit}>
         <label>
           Số tiền thực nhận *
@@ -89,14 +91,16 @@ function ReviewPayment({ payment, amountDue, busy, onReview }) {
             placeholder="Ví dụ: Đã đối chiếu sao kê"
           />
         </label>
-        <EvidenceSelector
-          selection={selection}
-          onChange={setSelection}
-          disabled={busy}
-        />
-        <p className="bill-hint bill-field--wide">
-          Ảnh được lưu khi xác nhận thực nhận; nếu từ chối, ảnh không được lưu.
-        </p>
+        {evidenceLimitReached ? (
+          <p className="bill-hint bill-field--wide">Giao dịch đã có đủ 4 ảnh minh chứng.</p>
+        ) : (
+          <>
+            <EvidenceSelector selection={selection} onChange={setSelection} disabled={busy} />
+            <p className="bill-hint bill-field--wide">
+              Ảnh bổ sung được lưu khi xác nhận thực nhận.
+            </p>
+          </>
+        )}
         {error && (
           <p className="bill-error bill-field--wide" role="alert">
             {error}
@@ -470,9 +474,7 @@ export default function LandlordPaymentPanel({
                   {item.transactionCode && ` · Mã ${item.transactionCode}`}
                 </small>
                 {item.reviewReason && <small>Lý do: {item.reviewReason}</small>}
-                {item.status === "Success" && (
-                  <EvidenceManager paymentId={item.id} />
-                )}
+                <EvidenceManager paymentId={item.id} readOnly={item.status !== "Success"} />
               </li>
             ))}
           </ul>

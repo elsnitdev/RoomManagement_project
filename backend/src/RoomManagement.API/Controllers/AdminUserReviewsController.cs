@@ -69,7 +69,8 @@ public sealed class AdminUserReviewsController(RoomManagementDbContext db) : Con
         var user = await Eligible.AsNoTracking().Where(u => u.Id == id)
             .Select(u => new { u.Id, u.UserName, u.FullName, u.Role, u.Email, u.PhoneNumber, u.CitizenId,
                 u.DateOfBirth, u.Address, u.ApprovalStatus, u.IdentityVerificationStatus, u.IsActive,
-                u.ReviewedAt, u.IdentityVerifiedAt, u.RejectionReason, u.ReviewVersion })
+                u.ReviewedAt, u.IdentityVerifiedAt, u.RequiresEmailVerification, u.EmailVerifiedAt,
+                u.RejectionReason, u.ReviewVersion })
             .SingleOrDefaultAsync(ct);
         return user is null ? NotFound() : Ok(new { data = user });
     }
@@ -119,6 +120,8 @@ public sealed class AdminUserReviewsController(RoomManagementDbContext db) : Con
             if (user.Role != UserRoles.Landlord) return NotFound();
             if (from != ApprovalStatuses.Pending) return ReviewConflict();
             bool approved = request.Action == "approve";
+            if (approved && user.RequiresEmailVerification && user.EmailVerifiedAt is null)
+                return Problem(statusCode: 409, detail: "Chủ trọ cần xác minh email trước khi duyệt hồ sơ.");
             to = approved ? ApprovalStatuses.Approved : ApprovalStatuses.Rejected;
             user.ApprovalStatus = to;
             user.IsActive = approved;

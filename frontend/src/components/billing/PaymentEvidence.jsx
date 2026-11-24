@@ -1,9 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { Trash2, ZoomIn } from "lucide-react";
 import { billingApi } from "../../services/api/billingApi";
 import ImageLightbox from "../common/ImageLightbox";
 
 const maxSize = 10 * 1024 * 1024;
+const maxImages = 4;
+const acceptedTypes = ["image/jpeg", "image/png", "image/webp"];
+const formatHint = "JPEG, PNG hoặc WebP · tối đa 10 MiB mỗi ảnh.";
+
+function isValidImage(file) {
+  return file.size > 0 && file.size <= maxSize && acceptedTypes.includes(file.type);
+}
 
 function formatFileSize(bytes) {
   if (!Number.isFinite(bytes) || bytes <= 0) return "";
@@ -11,37 +18,50 @@ function formatFileSize(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export function EvidenceSelector({ selection, onChange, disabled }) {
-  const [error, setError] = useState("");
+function EvidencePreview({ file, onRemove, disabled }) {
   const [preview, setPreview] = useState("");
-  const input = useRef(null);
 
   useEffect(() => {
-    if (!selection) {
-      setPreview("");
-      if (input.current) input.current.value = "";
-      return;
-    }
-    const url = URL.createObjectURL(selection.file);
+    const url = URL.createObjectURL(file);
     setPreview(url);
     return () => URL.revokeObjectURL(url);
-  }, [selection]);
+  }, [file]);
+
+  return (
+    <div className="bill-evidence-preview">
+      {preview && <img src={preview} alt="" />}
+      <div className="bill-evidence-preview__meta">
+        <strong title={file.name}>{file.name}</strong>
+        <span>{formatFileSize(file.size)}</span>
+      </div>
+      <button
+        type="button"
+        className="bill-evidence-preview__remove"
+        aria-label={`Bỏ ảnh ${file.name}`}
+        disabled={disabled}
+        onClick={onRemove}
+      >
+        <Trash2 size={14} aria-hidden="true" />
+        Bỏ ảnh
+      </button>
+    </div>
+  );
+}
+
+export function EvidenceSelector({ selection, onChange, disabled }) {
+  const [error, setError] = useState("");
 
   function choose(event) {
     const file = event.target.files?.[0];
+    event.target.value = "";
     setError("");
     if (!file) {
       onChange(null);
       return;
     }
-    if (
-      file.size <= 0 ||
-      file.size > maxSize ||
-      !["image/jpeg", "image/png", "image/webp"].includes(file.type)
-    ) {
+    if (!isValidImage(file)) {
       setError("Chọn ảnh JPEG, PNG hoặc WebP, dung lượng tối đa 10 MiB.");
       onChange(null);
-      event.target.value = "";
       return;
     }
     onChange({ file, id: crypto.randomUUID() });
@@ -52,9 +72,8 @@ export function EvidenceSelector({ selection, onChange, disabled }) {
       <label>
         Ảnh bằng chứng (không bắt buộc)
         <input
-          ref={input}
           type="file"
-          accept="image/jpeg,image/png,image/webp"
+          accept={acceptedTypes.join(",")}
           disabled={disabled}
           onChange={choose}
         />
@@ -65,29 +84,63 @@ export function EvidenceSelector({ selection, onChange, disabled }) {
           {error}
         </p>
       )}
-      {selection && preview && (
-        <div className="bill-evidence-preview">
-          <img src={preview} alt="Xem trước ảnh bằng chứng" />
-          <div className="bill-evidence-preview__meta">
-            <strong title={selection.file.name}>{selection.file.name}</strong>
-            <span>{formatFileSize(selection.file.size)}</span>
-          </div>
-          <button
-            type="button"
-            className="bill-evidence-preview__remove"
-            disabled={disabled}
-            onClick={() => onChange(null)}
-          >
-            <Trash2 size={14} aria-hidden="true" />
-            Bỏ ảnh
-          </button>
-        </div>
+      {selection && (
+        <EvidencePreview file={selection.file} disabled={disabled} onRemove={() => onChange(null)} />
       )}
     </div>
   );
 }
 
-function EvidenceImage({ paymentId, image, onOpen, onUrlReady }) {
+export function TenantEvidenceSelector({ selections, onChange, disabled }) {
+  const [error, setError] = useState("");
+  const hintId = useId();
+
+  function choose(event) {
+    const files = Array.from(event.target.files);
+    event.target.value = "";
+    const valid = files.filter(isValidImage);
+    const remaining = maxImages - selections.length;
+    setError([
+      files.length > valid.length && "Có tệp sai định dạng hoặc dung lượng.",
+      valid.length > remaining && "Chỉ thêm ảnh trong giới hạn 4 ảnh mỗi giao dịch.",
+    ].filter(Boolean).join(" "));
+    const added = valid.slice(0, remaining).map((file) => ({ file, id: crypto.randomUUID() }));
+    onChange([...selections, ...added]);
+  }
+
+  return (
+    <div className="bill-evidence-selector bill-field--wide">
+      <label>
+        Ảnh minh chứng (không bắt buộc)
+        <input
+          type="file"
+          accept={acceptedTypes.join(",")}
+          multiple
+          aria-describedby={hintId}
+          disabled={disabled || selections.length >= maxImages}
+          onChange={choose}
+        />
+      </label>
+      <small id={hintId} aria-live="polite">
+        {selections.length}/{maxImages} ảnh · {formatHint} Chủ trọ có thể xem ảnh.
+      </small>
+      {error && <p className="bill-error" role="alert">{error}</p>}
+      {selections.map((selection) => (
+        <EvidencePreview
+          key={selection.id}
+          file={selection.file}
+          disabled={disabled}
+          onRemove={() => {
+            setError("");
+            onChange(selections.filter((item) => item.id !== selection.id));
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
+function EvidenceImage({ paymentId, image, onOpen, onUrlReady, tenant }) {
   const [url, setUrl] = useState("");
   const [error, setError] = useState(false);
 
@@ -95,7 +148,7 @@ function EvidenceImage({ paymentId, image, onOpen, onUrlReady }) {
     const controller = new AbortController();
     let objectUrl = "";
     billingApi
-      .paymentEvidenceContent(paymentId, image.id, controller.signal)
+      .paymentEvidenceContent(paymentId, image.id, controller.signal, tenant)
       .then((blob) => {
         if (!controller.signal.aborted) {
           objectUrl = URL.createObjectURL(blob);
@@ -111,7 +164,7 @@ function EvidenceImage({ paymentId, image, onOpen, onUrlReady }) {
       if (objectUrl) URL.revokeObjectURL(objectUrl);
       onUrlReady?.(image.id, "");
     };
-  }, [paymentId, image.id, onUrlReady]);
+  }, [paymentId, image.id, onUrlReady, tenant]);
 
   return (
     <li className="bill-evidence-card">
@@ -145,7 +198,7 @@ function EvidenceImage({ paymentId, image, onOpen, onUrlReady }) {
   );
 }
 
-export function EvidenceManager({ paymentId, initialOpen = false }) {
+export function EvidenceManager({ paymentId, initialOpen = false, readOnly = false, tenant = false, onLimitChange }) {
   const [open, setOpen] = useState(initialOpen);
   const [images, setImages] = useState([]);
   const [urls, setUrls] = useState({});
@@ -154,6 +207,7 @@ export function EvidenceManager({ paymentId, initialOpen = false }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
+  const [loading, setLoading] = useState(false);
 
   const handleUrlReady = useMemo(
     () => (imageId, objectUrl) => {
@@ -184,16 +238,23 @@ export function EvidenceManager({ paymentId, initialOpen = false }) {
     if (!open) return;
     const controller = new AbortController();
     setError("");
+    setLoading(true);
     billingApi
-      .paymentEvidence(paymentId, controller.signal)
+      .paymentEvidence(paymentId, controller.signal, tenant)
       .then((rows) => {
-        if (!controller.signal.aborted) setImages(rows || []);
+        if (controller.signal.aborted) return;
+        const entries = rows || [];
+        setImages(entries);
+        onLimitChange?.(entries.length >= maxImages);
       })
       .catch((cause) => {
         if (cause.name !== "AbortError") setError(cause.message);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [open, paymentId, revision]);
+  }, [open, paymentId, revision, tenant, onLimitChange]);
 
   const lightboxItems = useMemo(
     () =>
@@ -236,11 +297,14 @@ export function EvidenceManager({ paymentId, initialOpen = false }) {
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
-        {open ? "Ẩn ảnh bằng chứng" : "Xem / bổ sung ảnh bằng chứng"}
+        {open ? "Ẩn ảnh minh chứng" : readOnly ? "Xem ảnh minh chứng" : "Xem / bổ sung ảnh minh chứng"}
       </button>
       {open && (
         <div>
-          <p className="bill-hint">Ảnh chỉ hiển thị cho chủ trọ của hóa đơn.</p>
+          {loading && <p className="bill-hint" role="status">Đang tải danh sách ảnh…</p>}
+          {readOnly && !loading && !error && images.length === 0 && (
+            <p className="bill-hint">Chưa có ảnh minh chứng.</p>
+          )}
           {images.length > 0 && (
             <ul className="bill-evidence-gallery">
               {images.map((image) => (
@@ -250,15 +314,11 @@ export function EvidenceManager({ paymentId, initialOpen = false }) {
                   image={image}
                   onOpen={openLightbox}
                   onUrlReady={handleUrlReady}
+                  tenant={tenant}
                 />
               ))}
             </ul>
           )}
-          <EvidenceSelector
-            selection={selection}
-            onChange={setSelection}
-            disabled={busy}
-          />
           {error && (
             <p className="bill-error" role="alert">
               {error}{" "}
@@ -271,14 +331,21 @@ export function EvidenceManager({ paymentId, initialOpen = false }) {
               </button>
             </p>
           )}
-          <button
-            type="button"
-            className="bill-button bill-button--secondary"
-            disabled={!selection || busy}
-            onClick={upload}
-          >
-            {busy ? "Đang tải ảnh…" : "Thêm ảnh"}
-          </button>
+          {!readOnly && (images.length >= maxImages ? (
+            <p className="bill-hint">Giao dịch đã có {images.length} ảnh minh chứng.</p>
+          ) : (
+            <>
+              <EvidenceSelector selection={selection} onChange={setSelection} disabled={busy} />
+              <button
+                type="button"
+                className="bill-button bill-button--secondary"
+                disabled={!selection || busy}
+                onClick={upload}
+              >
+                {busy ? "Đang tải ảnh…" : "Thêm ảnh"}
+              </button>
+            </>
+          ))}
           <ImageLightbox
             items={lightboxItems}
             index={lightboxIndex}

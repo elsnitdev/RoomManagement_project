@@ -18,8 +18,11 @@ export function setAccessToken(token) {
 }
 
 function errorMessage(data, status) {
-  if (status === 503 && data?.code === 'SMS_NOT_CONFIGURED') {
-    return 'Chưa cấu hình dịch vụ SMS nên chưa thể xác minh số điện thoại. Vui lòng liên hệ quản trị viên.'
+  if (status === 503 && data?.code === 'EMAIL_OTP_DELIVERY_FAILED') {
+    return data.detail || 'Không thể gửi mã xác minh lúc này. Vui lòng thử lại sau.'
+  }
+  if (status === 429) {
+    return 'Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau.'
   }
   if (status === 502 || status === 503 || status === 504) {
     return 'Máy chủ chưa sẵn sàng. Vui lòng thử lại sau.'

@@ -28,6 +28,7 @@ import {
   InvoiceTenants,
 } from "./LandlordBilling";
 import { InvoiceAdjustmentHistory } from "./InvoiceEditing";
+import { EvidenceManager, TenantEvidenceSelector } from "./PaymentEvidence";
 import "../../styles/billing-live.css";
 
 const PAGE_SIZE = 10;
@@ -106,6 +107,8 @@ export default function TenantBilling({ initialInvoiceId = "" }) {
   const [payments, setPayments] = useState([]);
   const [account, setAccount] = useState(null);
   const [form, setForm] = useState(newPayment);
+  const [evidence, setEvidence] = useState(null);
+  const [failedEvidence, setFailedEvidence] = useState({});
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -134,6 +137,13 @@ export default function TenantBilling({ initialInvoiceId = "" }) {
   const copyTimerRef = useRef(null);
 
   useEffect(() => () => clearTimeout(copyTimerRef.current), []);
+
+  useEffect(() => {
+    if (!busy) return;
+    const warn = (event) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [busy]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -318,15 +328,17 @@ export default function TenantBilling({ initialInvoiceId = "" }) {
   }, [search, statusFilter, typeFilter, yearFilter]);
 
   useEffect(() => {
-    if (!filteredInvoices.length) return;
+    if (busy || !filteredInvoices.length) return;
     if (!filteredInvoices.some((item) => item.id === selectedId)) {
       setSelectedId(filteredInvoices[0].id);
     }
-  }, [filteredInvoices, selectedId]);
+  }, [busy, filteredInvoices, selectedId]);
 
   function chooseInvoice(id) {
+    if (busy) return;
     setSelectedId(id);
     setForm(newPayment());
+    setEvidence(null);
     setSuccess("");
     setSubmitError("");
     setActiveTab("detail");
@@ -370,6 +382,7 @@ export default function TenantBilling({ initialInvoiceId = "" }) {
   }
 
   function update(field, value) {
+    if (busy) return;
     setForm((current) => ({
       ...current,
       [field]: value,
@@ -377,8 +390,37 @@ export default function TenantBilling({ initialInvoiceId = "" }) {
     }));
   }
 
+  const selectedImages = evidence?.invoiceId === selectedId ? evidence.images : [];
+
+  async function uploadEvidence(paymentId, images) {
+    const results = await Promise.allSettled(
+      images.map((image) => billingApi.uploadPaymentEvidence(paymentId, image, undefined, true)),
+    );
+    const remaining = images.filter((_, index) => results[index].status === "rejected");
+    const error = results.find((result) => result.status === "rejected")?.reason?.message;
+    setFailedEvidence((current) => {
+      const next = { ...current };
+      if (remaining.length) next[paymentId] = { images: remaining, error };
+      else delete next[paymentId];
+      return next;
+    });
+    return remaining.length;
+  }
+
+  async function retryEvidence(paymentId) {
+    if (busy || !failedEvidence[paymentId]) return;
+    setBusy(true);
+    try {
+      await uploadEvidence(paymentId, failedEvidence[paymentId].images);
+      setRevision((value) => value + 1);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function submit(event) {
     event.preventDefault();
+    if (busy) return;
     setSubmitError("");
     setSuccess("");
     const amount = Number(form.amount);
@@ -400,7 +442,7 @@ export default function TenantBilling({ initialInvoiceId = "" }) {
       return;
     setBusy(true);
     try {
-      await billingApi.submitPayment(selectedId, {
+      const payment = await billingApi.submitPayment(selectedId, {
         ...form,
         amount: Number(form.amount),
         paidAt: paymentDateToIso(form.paidAt),
@@ -410,10 +452,12 @@ export default function TenantBilling({ initialInvoiceId = "" }) {
             : null,
         note: form.note.trim() || null,
       });
-      setSuccess(
-        "Đã gửi thông tin thanh toán. Chủ trọ sẽ kiểm tra và xác nhận.",
-      );
+      const failedCount = selectedImages.length ? await uploadEvidence(payment.id, selectedImages) : 0;
+      setSuccess(failedCount
+        ? "Đã gửi khai báo thanh toán. Hãy thử tải lại ảnh lỗi trong lịch sử thanh toán."
+        : "Đã gửi thông tin thanh toán. Chủ trọ sẽ kiểm tra và xác nhận.");
       setForm(newPayment());
+      setEvidence(null);
       setRevision((value) => value + 1);
       setActiveTab("history");
     } catch (cause) {
@@ -1156,6 +1200,12 @@ export default function TenantBilling({ initialInvoiceId = "" }) {
                                 }
                               />
                             </label>
+                            <TenantEvidenceSelector
+                              key={selectedId}
+                              selections={selectedImages}
+                              onChange={(images) => setEvidence({ invoiceId: selectedId, images })}
+                              disabled={busy}
+                            />
                             {submitError && (
                               <p
                                 className="bill-error bill-field--wide"
@@ -1256,6 +1306,23 @@ export default function TenantBilling({ initialInvoiceId = "" }) {
                             {item.note && <small>Ghi chú: {item.note}</small>}
                             {item.reviewReason && (
                               <small>Lý do duyệt: {item.reviewReason}</small>
+                            )}
+                            <EvidenceManager paymentId={item.id} tenant readOnly />
+                            {failedEvidence[item.id] && (
+                              <div>
+                                <p className="bill-error" role="alert">
+                                  Chưa tải được {failedEvidence[item.id].images.length} ảnh.
+                                  {" "}{failedEvidence[item.id].error}
+                                </p>
+                                <button
+                                  type="button"
+                                  className="bill-button bill-button--secondary bill-btn-compact"
+                                  disabled={busy}
+                                  onClick={() => retryEvidence(item.id)}
+                                >
+                                  {busy ? "Đang tải ảnh…" : "Thử tải lại ảnh"}
+                                </button>
+                              </div>
                             )}
                           </li>
                         ))}

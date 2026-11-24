@@ -49,6 +49,57 @@ public sealed class TenantPaymentTests
     }
 
     [SqlServerFact]
+    public async Task Pending_payment_evidence_is_scoped_to_submitter_and_limited_under_concurrent_uploads()
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        var invoiceId = await SeedAsync(database);
+        const string submitter = "deposit-tenant-a";
+        var ct = CancellationToken.None;
+        await using var context = database.CreateContext();
+        var payment = await new PaymentService(new PaymentStore(context)).DeclareTenantAsync(invoiceId, submitter,
+            new DeclareTenantPaymentInput(100_000m, PaymentMethod.BankTransfer,
+                DateTimeOffset.UtcNow.AddMinutes(-5), null, null, Guid.NewGuid()), ct);
+        var store = new PaymentEvidenceStore(context);
+        Assert.True(await store.TenantOwnsPaymentAsync(payment.Id, submitter, ct));
+        Assert.False(await store.TenantOwnsPaymentAsync(payment.Id, "deposit-tenant-b", ct));
+        Assert.True(await store.OwnsPaymentAsync(payment.Id, "deposit-owner", confirmedOnly: false, ct));
+        Assert.False(await store.OwnsPaymentAsync(payment.Id, "deposit-owner", confirmedOnly: true, ct));
+
+        var firstId = Guid.NewGuid();
+        Assert.True(await SaveAsync(firstId));
+        var added = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => SaveAsync(Guid.NewGuid())));
+        Assert.Equal(3, added.Count(saved => saved));
+        Assert.True(await SaveAsync(firstId));
+        Assert.Equal(4, (await store.ListAsync(payment.Id, ct)).Count);
+
+        async Task<bool> SaveAsync(Guid imageId)
+        {
+            await using var uploadContext = database.CreateContext();
+            var uploads = new PaymentEvidenceStore(uploadContext);
+            try
+            {
+                await uploads.AddOrGetAsync(new PaymentEvidence
+                {
+                    Id = imageId,
+                    PaymentId = payment.Id,
+                    UploadedByUserId = submitter,
+                    BlobName = $"test/{Guid.NewGuid():N}.png",
+                    OriginalFileName = "test.png",
+                    ContentType = "image/png",
+                    Sha256 = new string('0', 64),
+                    SizeBytes = 1,
+                    CreatedAt = DateTime.UtcNow
+                }, ct);
+                return true;
+            }
+            catch (BusinessException ex) when (ex.Code == "EVIDENCE_LIMIT")
+            {
+                return false;
+            }
+        }
+    }
+
+    [SqlServerFact]
     public async Task Cash_claim_is_pending_and_paid_invoice_rejects_new_claim()
     {
         await using var database = await SqlServerDatabase.CreateAsync();

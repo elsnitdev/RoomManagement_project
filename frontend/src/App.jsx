@@ -207,9 +207,11 @@ export default function App() {
                 ? "Đăng ký chủ trọ"
                 : route === "tenant-register"
                   ? "Đăng ký người thuê"
-                  : route === "change-password"
-                    ? "Đổi mật khẩu tạm"
-                    : "Đăng nhập");
+                  : route === "verify-email"
+                    ? "Xác minh email"
+                    : route === "change-password"
+                      ? "Đổi mật khẩu tạm"
+                      : "Đăng nhập");
     document.title = `${route.startsWith("tenant/room") ? "Chỗ ở của tôi" : title} | Nhà Trọ Xanh`;
   }, [route]);
   useEffect(() => {

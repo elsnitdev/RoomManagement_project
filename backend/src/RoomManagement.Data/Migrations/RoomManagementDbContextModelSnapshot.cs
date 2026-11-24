@@ -123,6 +123,20 @@ namespace RoomManagement.Data.Migrations
                     b.Property<string>("Email")
                         .HasColumnType("nvarchar(256)");
 
+                    b.Property<int>("EmailOtpAttempts")
+                        .HasColumnType("int");
+
+                    b.Property<string>("EmailOtpHash")
+                        .HasMaxLength(256)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(256)");
+
+                    b.Property<DateTime?>("EmailOtpIssuedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("EmailVerifiedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("FullName")
                         .HasColumnType("nvarchar(150)");
 
@@ -167,6 +181,9 @@ namespace RoomManagement.Data.Migrations
 
                     b.Property<string>("RejectionReason")
                         .HasColumnType("nvarchar(500)");
+
+                    b.Property<bool>("RequiresEmailVerification")
+                        .HasColumnType("bit");
 
                     b.Property<byte[]>("ReviewVersion")
                         .IsConcurrencyToken()
@@ -294,14 +311,14 @@ namespace RoomManagement.Data.Migrations
                     b.Property<string>("Note")
                         .HasColumnType("nvarchar(1000)");
 
-                    b.Property<Guid?>("OfferRulesVersionId")
-                        .HasColumnType("uniqueidentifier");
-
                     b.Property<DateTime?>("OfferResponseDeadline")
                         .HasColumnType("datetime2");
 
                     b.Property<DateTime?>("OfferResponseTimedOutAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("OfferRulesVersionId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTime?>("OfferSentAt")
                         .HasColumnType("datetime2(0)");
@@ -1602,6 +1619,50 @@ namespace RoomManagement.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("RoomManagement.Domain.Entities.RegistrationEmailChallenge", b =>
+                {
+                    b.Property<string>("NormalizedEmail")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("Role")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("int");
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(256)");
+
+                    b.Property<DateTime?>("ConsumedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsSent")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime>("IssuedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<byte[]>("Version")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("NormalizedEmail", "Role");
+
+                    b.HasIndex("IssuedAt");
+
+                    b.ToTable("RegistrationEmailChallenges", "dbo");
+                });
+
             modelBuilder.Entity("RoomManagement.Domain.Entities.Request", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2061,54 +2122,6 @@ namespace RoomManagement.Data.Migrations
                         .HasDatabaseName("IX_TenantLookupAudits_Actor_CreatedAt");
 
                     b.ToTable("TenantLookupAudits", "dbo");
-                });
-
-            modelBuilder.Entity("RoomManagement.Domain.Entities.TenantPhoneChallenge", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<int>("Attempts")
-                        .HasColumnType("int");
-
-                    b.Property<string>("CodeHash")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<DateTime?>("ConsumedAt")
-                        .HasColumnType("datetime2");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("datetime2");
-
-                    b.Property<DateTime>("ExpiresAt")
-                        .HasColumnType("datetime2");
-
-                    b.Property<string>("LandlordId")
-                        .IsRequired()
-                        .HasMaxLength(450)
-                        .HasColumnType("nvarchar(450)");
-
-                    b.Property<string>("PhoneNumber")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)");
-
-                    b.Property<byte[]>("RowVersion")
-                        .IsConcurrencyToken()
-                        .IsRequired()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("rowversion");
-
-                    b.Property<DateTime?>("VerifiedAt")
-                        .HasColumnType("datetime2");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("LandlordId", "PhoneNumber", "CreatedAt");
-
-                    b.ToTable("TenantPhoneChallenges", "dbo");
                 });
 
             modelBuilder.Entity("RoomManagement.Domain.Entities.TenantProfile", b =>
@@ -2903,15 +2916,6 @@ namespace RoomManagement.Data.Migrations
                         .WithMany()
                         .HasForeignKey("PropertyId")
                         .OnDelete(DeleteBehavior.NoAction);
-                });
-
-            modelBuilder.Entity("RoomManagement.Domain.Entities.TenantPhoneChallenge", b =>
-                {
-                    b.HasOne("RoomManagement.Domain.Entities.AppUser", null)
-                        .WithMany()
-                        .HasForeignKey("LandlordId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
                 });
 
             modelBuilder.Entity("RoomManagement.Domain.Entities.TenantProfile", b =>
