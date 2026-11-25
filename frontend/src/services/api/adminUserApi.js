@@ -26,11 +26,14 @@ export async function rejectLandlord(id, reason) {
   return result
 }
 
-export function createUser(data) {
-  return apiRequest('/api/admin/users', {
+export async function createUser(data) {
+  const result = await apiRequest('/api/admin/users', {
     method: 'POST',
     body: data,
   })
+  invalidateApiCache('admin:users')
+  invalidateApiCache('admin:overview')
+  return result
 }
 
 export function listUsers({ role = '', keyword = '', isActive = null, page = 1, pageSize = 10 } = {}, options = {}) {
@@ -47,18 +50,21 @@ export function listUsers({ role = '', keyword = '', isActive = null, page = 1, 
 export async function lockUser(id) {
   const result = await apiRequest(`/api/admin/users/${encodeURIComponent(id)}/lock`, { method: 'POST' })
   invalidateApiCache('admin:users')
+  invalidateApiCache('admin:overview')
   return result
 }
 
 export async function unlockUser(id) {
   const result = await apiRequest(`/api/admin/users/${encodeURIComponent(id)}/unlock`, { method: 'POST' })
   invalidateApiCache('admin:users')
+  invalidateApiCache('admin:overview')
   return result
 }
 
 export async function deleteUser(id) {
   const result = await apiRequest(`/api/admin/users/${encodeURIComponent(id)}`, { method: 'DELETE' })
   invalidateApiCache('admin:users')
+  invalidateApiCache('admin:overview')
   return result
 }
 

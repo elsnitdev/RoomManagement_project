@@ -28,7 +28,6 @@ import {
   RefreshCw,
   Search,
   Shield,
-  ShieldCheck,
   Trash2,
   Unlock,
   UserCheck,
@@ -66,7 +65,7 @@ export default function Admin({
   });
   const [userRoleFilter, setUserRoleFilter] = useState("");
   const [userActiveFilter, setUserActiveFilter] = useState("");
-  const [userVerifyFilter, setUserVerifyFilter] = useState("");
+  const [lockTargetUser, setLockTargetUser] = useState(null);
   const [userPage, setUserPage] = useState(1);
   const [userPageSize, setUserPageSize] = useState(10);
   const [userKeyword, setUserKeyword] = useState("");
@@ -118,27 +117,24 @@ export default function Admin({
       }),
     { enabled: page === "users" },
   );
-  const apiUsers = Array.isArray(adminUsersRes?.data) ? adminUsersRes.data : [];
+  const apiUsers = useMemo(() => {
+    if (!Array.isArray(adminUsersRes?.data)) return [];
+    return adminUsersRes.data.filter((u) => u.role !== "Admin");
+  }, [adminUsersRes]);
   const adminUsersMeta = adminUsersRes?.meta;
   const filteredUsers = useMemo(() => {
     return apiUsers.filter((u) => {
       if (userActiveFilter === "active" && !u.isActive) return false;
       if (userActiveFilter === "locked" && u.isActive) return false;
-      if (userVerifyFilter) {
-        if (u.role !== "Tenant") return false;
-        const status = u.identityVerificationStatus || "Unverified";
-        if (status !== userVerifyFilter) return false;
-      }
       return true;
     });
-  }, [apiUsers, userActiveFilter, userVerifyFilter]);
+  }, [apiUsers, userActiveFilter]);
   const hasActiveFilters = Boolean(
-    userRoleFilter || userActiveFilter || userVerifyFilter || userKeyword.trim()
+    userRoleFilter || userActiveFilter || userKeyword.trim()
   );
   function resetUserFilters() {
     setUserRoleFilter("");
     setUserActiveFilter("");
-    setUserVerifyFilter("");
     setUserKeyword("");
     setUserPage(1);
   }
@@ -230,7 +226,17 @@ export default function Admin({
     }
   };
 
-  async function handleToggleUserLock(u) {
+  function openLockConfirm(u) {
+    setLockTargetUser(u);
+  }
+
+  function closeLockConfirm() {
+    if (!userBusy) setLockTargetUser(null);
+  }
+
+  async function confirmToggleUserLock() {
+    if (!lockTargetUser) return;
+    const u = lockTargetUser;
     setUserBusy(true);
     try {
       if (u.isActive) {
@@ -240,6 +246,7 @@ export default function Admin({
         await unlockAdminUser(u.id);
         notify(`Đã mở khóa tài khoản ${u.userName}.`);
       }
+      setLockTargetUser(null);
       reloadAdminUsers();
     } catch (err) {
       notify(err.message || "Không thể cập nhật trạng thái tài khoản.");
@@ -445,20 +452,6 @@ export default function Admin({
                 <option value="locked">Đã khóa</option>
               </select>
             </div>
-            <div className="admin-filter-group">
-              <label htmlFor="admin-user-verify-filter">Xác minh danh tính</label>
-              <select
-                id="admin-user-verify-filter"
-                className="admin-filter-select"
-                value={userVerifyFilter}
-                onChange={(e) => { setUserVerifyFilter(e.target.value); setUserPage(1); }}
-              >
-                <option value="">Tất cả</option>
-                <option value="Verified">Đã xác minh</option>
-                <option value="Pending">Chờ duyệt</option>
-                <option value="Unverified">Chưa xác minh</option>
-              </select>
-            </div>
             {hasActiveFilters && (
               <button
                 type="button"
@@ -492,7 +485,6 @@ export default function Admin({
                     <th>Người dùng</th>
                     <th>Liên hệ</th>
                     <th>Vai trò</th>
-                    <th>Xác minh</th>
                     <th>Trạng thái</th>
                     <th>Ngày tham gia</th>
                     <th style={{ textAlign: "right" }}>Thao tác</th>
@@ -569,44 +561,8 @@ export default function Admin({
                             <Shield size={12} /> Quản lý
                           </span>
                         )}
-                        {u.role === "Admin" && (
-                          <span className="admin-badge admin-badge--role-admin">
-                            <Shield size={12} /> Quản trị
-                          </span>
-                        )}
-                        {!["Landlord", "Tenant", "Manager", "Admin"].includes(u.role) && (
+                        {!["Landlord", "Tenant", "Manager"].includes(u.role) && (
                           <span className="admin-badge admin-badge--unverified">{u.role}</span>
-                        )}
-                      </td>
-
-                      <td>
-                        {u.role === "Tenant" ? (
-                          u.identityVerificationStatus === "Verified" ? (
-                            <span
-                              className="admin-badge admin-badge--verified"
-                              title="Căn cước công dân đã được xác thực"
-                            >
-                              <CheckCircle2 size={12} /> Đã xác minh
-                            </span>
-                          ) : u.identityVerificationStatus === "Pending" ? (
-                            <span
-                              className="admin-badge admin-badge--pending"
-                              title="Đang chờ xác minh danh tính"
-                            >
-                              <Clock size={12} /> Chờ duyệt
-                            </span>
-                          ) : (
-                            <span
-                              className="admin-badge admin-badge--unverified"
-                              title="Chưa nộp thông tin định danh"
-                            >
-                              <AlertCircle size={12} /> Chưa xác minh
-                            </span>
-                          )
-                        ) : (
-                          <span className="muted-copy" style={{ fontSize: 12 }}>
-                            —
-                          </span>
                         )}
                       </td>
 
@@ -633,47 +589,41 @@ export default function Admin({
                       </td>
 
                       <td>
-                        {u.role !== "Admin" ? (
-                          <div className="admin-actions-group">
-                            <button
-                              type="button"
-                              className="admin-btn admin-btn--edit"
-                              title="Chỉnh sửa thông tin người dùng"
-                              onClick={() => openEditUser(u)}
-                              disabled={userBusy}
-                            >
-                              <Edit3 size={13} />
-                              <span>Sửa</span>
-                            </button>
+                        <div className="admin-actions-group">
+                          <button
+                            type="button"
+                            className="admin-btn admin-btn--edit"
+                            title="Chỉnh sửa thông tin người dùng"
+                            onClick={() => openEditUser(u)}
+                            disabled={userBusy}
+                          >
+                            <Edit3 size={13} />
+                            <span>Sửa</span>
+                          </button>
 
-                            <button
-                              type="button"
-                              className={`admin-btn ${
-                                u.isActive ? "admin-btn--lock" : "admin-btn--unlock"
-                              }`}
-                              title={u.isActive ? "Khóa tài khoản" : "Mở khóa tài khoản"}
-                              onClick={() => handleToggleUserLock(u)}
-                              disabled={userBusy}
-                            >
-                              {u.isActive ? <Lock size={13} /> : <Unlock size={13} />}
-                              <span>{u.isActive ? "Khóa" : "Mở"}</span>
-                            </button>
+                          <button
+                            type="button"
+                            className={`admin-btn ${
+                              u.isActive ? "admin-btn--lock" : "admin-btn--unlock"
+                            }`}
+                            title={u.isActive ? "Khóa tài khoản" : "Mở khóa tài khoản"}
+                            onClick={() => openLockConfirm(u)}
+                            disabled={userBusy}
+                          >
+                            {u.isActive ? <Lock size={13} /> : <Unlock size={13} />}
+                            <span>{u.isActive ? "Khóa tài khoản" : "Mở khóa"}</span>
+                          </button>
 
-                            <button
-                              type="button"
-                              className="admin-btn admin-btn--delete"
-                              title="Xóa / vô hiệu hóa tài khoản"
-                              onClick={() => handleDeleteUser(u)}
-                              disabled={userBusy}
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </div>
-                        ) : (
-                          <span className="muted-copy" style={{ fontSize: 11.5 }}>
-                            Tài khoản Admin
-                          </span>
-                        )}
+                          <button
+                            type="button"
+                            className="admin-btn admin-btn--delete"
+                            title="Xóa / vô hiệu hóa tài khoản"
+                            onClick={() => handleDeleteUser(u)}
+                            disabled={userBusy}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -884,11 +834,6 @@ export default function Admin({
                       />
                     </div>
 
-                    {["Tenant", "Landlord"].includes(editingUser.role) && (
-                      <Button type="button" onClick={() => navigate("admin/identity/" + editingUser.id)}>
-                        Mở xác minh danh tính
-                      </Button>
-                    )}
                   </div>
 
                   <div className="admin-modal-note">
@@ -1054,6 +999,92 @@ export default function Admin({
                   </button>
                 </div>
               </form>
+            </div>
+          </div>
+        )}
+
+        {/* 6. Lock / Unlock Account Confirmation Modal */}
+        {lockTargetUser && (
+          <div
+            className="admin-modal-backdrop"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !userBusy) closeLockConfirm();
+            }}
+          >
+            <div
+              className="admin-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="modal-lock-title"
+              style={{ maxWidth: 480 }}
+            >
+              <div className="admin-modal__header">
+                <div className="admin-modal__title-wrap">
+                  <div className="admin-modal__icon">
+                    {lockTargetUser.isActive ? <Lock size={20} /> : <Unlock size={20} />}
+                  </div>
+                  <div>
+                    <h2 id="modal-lock-title">
+                      {lockTargetUser.isActive ? "Xác nhận khóa tài khoản" : "Xác nhận mở khóa tài khoản"}
+                    </h2>
+                    <p>
+                      Tài khoản: <strong>@{lockTargetUser.userName}</strong>
+                      {lockTargetUser.fullName ? ` • ${lockTargetUser.fullName}` : ""}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="admin-modal__close"
+                  aria-label="Đóng cửa sổ"
+                  onClick={closeLockConfirm}
+                  disabled={userBusy}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="admin-modal__body">
+                {lockTargetUser.isActive ? (
+                  <p style={{ margin: 0, lineHeight: 1.6, color: "#334155" }}>
+                    Tài khoản <strong>{lockTargetUser.fullName || lockTargetUser.userName}</strong> sẽ bị khóa ngay lập tức và không thể đăng nhập hay sử dụng hệ thống cho đến khi được quản trị viên mở khóa.
+                    {lockTargetUser.role === "Landlord"
+                      ? " Các tài khoản quản lý trực thuộc chủ trọ này cũng sẽ tạm thời không thể đăng nhập."
+                      : ""}
+                  </p>
+                ) : (
+                  <p style={{ margin: 0, lineHeight: 1.6, color: "#334155" }}>
+                    Tài khoản <strong>{lockTargetUser.fullName || lockTargetUser.userName}</strong> sẽ được mở khóa và có thể đăng nhập lại vào hệ thống bình thường.
+                  </p>
+                )}
+              </div>
+
+              <div className="admin-modal__footer">
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  onClick={closeLockConfirm}
+                  disabled={userBusy}
+                >
+                  Hủy bỏ
+                </button>
+                <button
+                  type="button"
+                  className={`admin-btn ${lockTargetUser.isActive ? "admin-btn--lock" : "admin-btn--unlock"}`}
+                  onClick={confirmToggleUserLock}
+                  disabled={userBusy}
+                  style={{ minHeight: 38, padding: "0 16px" }}
+                >
+                  {lockTargetUser.isActive ? <Lock size={14} /> : <Unlock size={14} />}
+                  <span>
+                    {userBusy
+                      ? "Đang xử lý..."
+                      : lockTargetUser.isActive
+                        ? "Xác nhận khóa"
+                        : "Xác nhận mở khóa"}
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -1277,12 +1308,6 @@ export default function Admin({
               <strong>{overview ? overview.lockedUsers : "—"}</strong>
             </div>
             <div className="admin-ov-summary-row">
-              <span>Xác minh danh tính chờ duyệt</span>
-              <strong>
-                {overview ? overview.pendingIdentityVerifications : "—"}
-              </strong>
-            </div>
-            <div className="admin-ov-summary-row">
               <span>Phòng đang bảo trì</span>
               <strong>{overview ? overview.maintenanceRooms : "—"}</strong>
             </div>
@@ -1296,15 +1321,6 @@ export default function Admin({
             >
               <Users size={16} />
               <span>Quản lý tài khoản</span>
-              <ArrowRight size={14} />
-            </button>
-            <button
-              type="button"
-              className="admin-ov-quick-btn"
-              onClick={() => navigate("admin/identity")}
-            >
-              <ShieldCheck size={16} />
-              <span>Xác minh danh tính</span>
               <ArrowRight size={14} />
             </button>
           </div>

@@ -393,6 +393,7 @@ function RequestsPage({ notify }) {
   const [filter, setFilter] = useState("all");
   const [propertyFilter, setPropertyFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [historyPage, setHistoryPage] = useState(1);
   const [selectedRequest, setSelectedRequest] = useState(null);
 
   const loadData = async (signal) => {
@@ -493,6 +494,20 @@ function RequestsPage({ notify }) {
     });
   }, [requests, filter, propertyFilter, searchQuery]);
 
+  const historyPageSize = 5;
+  const historyPageCount = Math.max(1, Math.ceil(filtered.length / historyPageSize));
+  const currentHistoryPage = Math.min(historyPage, historyPageCount);
+  const historyStart = (currentHistoryPage - 1) * historyPageSize;
+  const visibleRequests = filtered.slice(historyStart, historyStart + historyPageSize);
+
+  useEffect(() => {
+    setHistoryPage(1);
+  }, [filter, propertyFilter, searchQuery]);
+
+  useEffect(() => {
+    setHistoryPage((current) => Math.min(current, historyPageCount));
+  }, [historyPageCount]);
+
   async function submit(event) {
     event.preventDefault();
     const cleanTitle = title.trim();
@@ -522,6 +537,7 @@ function RequestsPage({ notify }) {
         content: cleanContent,
       });
       setRequests((current) => [created, ...current]);
+      setHistoryPage(1);
       setSelectedPreset("repair");
       setTitle(REQUEST_PRESETS[0].defaultTitle);
       setIsCustomTitle(false);
@@ -616,8 +632,8 @@ function RequestsPage({ notify }) {
             </div>
           </div>
           <p className="tn-small-note">
-            Chọn chủ trọ / phòng áp dụng, phân loại yêu cầu và điền chi tiết tình
-            trạng để chủ trọ hỗ trợ bạn nhanh nhất.
+            Chọn chủ trọ / phòng áp dụng, phân loại yêu cầu và điền chi tiết
+            tình trạng để chủ trọ hỗ trợ bạn nhanh nhất.
           </p>
 
           <form onSubmit={submit} noValidate className="tn-req-form">
@@ -660,23 +676,25 @@ function RequestsPage({ notify }) {
                     Khu trọ & phòng áp dụng{" "}
                     <span className="tn-req-required">*</span>
                   </span>
-                  <select
-                    value={selectedContractId}
-                    onChange={(e) => {
-                      setSelectedContractId(e.target.value);
-                      setError("");
-                    }}
-                    required
-                  >
-                    <option value="">
-                      -- Chọn khu trọ & phòng bạn muốn gửi yêu cầu --
-                    </option>
-                    {activeStays.map((stay) => (
-                      <option key={stay.contractId} value={stay.contractId}>
-                        {stay.propertyName} — Phòng {stay.roomNumber}
+                  <div className="tb-title-filters">
+                    <select
+                      value={selectedContractId}
+                      onChange={(e) => {
+                        setSelectedContractId(e.target.value);
+                        setError("");
+                      }}
+                      required
+                    >
+                      <option value="">
+                        -- Chọn khu trọ & phòng bạn muốn gửi yêu cầu --
                       </option>
-                    ))}
-                  </select>
+                      {activeStays.map((stay) => (
+                        <option key={stay.contractId} value={stay.contractId}>
+                          {stay.propertyName} — Phòng {stay.roomNumber}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </label>
               )}
             </div>
@@ -786,6 +804,7 @@ function RequestsPage({ notify }) {
                   </small>
                 </div>
                 <textarea
+                  className="nt-textarea"
                   value={content}
                   onChange={(event) => {
                     setContent(event.target.value);
@@ -922,7 +941,7 @@ function RequestsPage({ notify }) {
             />
           ) : filtered.length ? (
             <div className="tn-req-card-list">
-              {filtered.map((request) => {
+              {visibleRequests.map((request) => {
                 const st = tenantStatusMap[request.status] || {
                   label: request.status,
                   tone: "neutral",
@@ -995,6 +1014,24 @@ function RequestsPage({ notify }) {
                   </article>
                 );
               })}
+              {historyPageCount > 1 && (
+                <nav className="tn-req-pagination" aria-label="Phân trang yêu cầu đã gửi">
+                  <span aria-live="polite">
+                    {historyStart + 1}–{Math.min(historyStart + historyPageSize, filtered.length)} / {filtered.length} yêu cầu
+                  </span>
+                  <div>
+                    <button type="button" disabled={currentHistoryPage === 1}
+                      onClick={() => setHistoryPage(currentHistoryPage - 1)}>
+                      Trước
+                    </button>
+                    <span>Trang {currentHistoryPage} / {historyPageCount}</span>
+                    <button type="button" disabled={currentHistoryPage === historyPageCount}
+                      onClick={() => setHistoryPage(currentHistoryPage + 1)}>
+                      Sau
+                    </button>
+                  </div>
+                </nav>
+              )}
             </div>
           ) : (
             <div className="tn-req-empty-wrap">

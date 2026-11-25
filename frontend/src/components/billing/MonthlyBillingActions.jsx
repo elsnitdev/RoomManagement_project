@@ -5,7 +5,14 @@ const money = (value) => new Intl.NumberFormat("vi-VN", {
   style: "currency", currency: "VND", maximumFractionDigits: 2,
 }).format(value);
 
-export default function MonthlyBillingActions({ propertyId, month, work, loading, onChanged }) {
+export default function MonthlyBillingActions({
+  propertyId,
+  month,
+  work,
+  loading,
+  onChanged,
+  onOpenInvoice,
+}) {
   const [busy, setBusy] = useState(false);
   const [reviews, setReviews] = useState({});
   const [selected, setSelected] = useState([]);
@@ -95,69 +102,208 @@ export default function MonthlyBillingActions({ propertyId, month, work, loading
       </div>
       {error && <p className="bill-error" role="alert">{error}</p>}
       {report && (
-        <div role="status">
-          <p>{report.summary}</p>
-          {!!report.issues.length && <ul>{report.issues.map((item) => (
-            <li key={item.id}>{item.room ? `Phòng ${item.room} · ` : ""}{item.message}</li>
-          ))}</ul>}
+        <div className="bill-draft-report" role="status">
+          <p className="bill-draft-report__summary">{report.summary}</p>
+          {!!report.issues.length && (
+            <ul className="bill-draft-report__issues">
+              {report.issues.map((item) => (
+                <li key={item.id}>
+                  {item.room ? <strong>Phòng {item.room}: </strong> : null}
+                  {item.message}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
       {!!drafts.length && (
-        <details className="bill-secondary-work">
-          <summary>{drafts.length} hóa đơn nháp chờ duyệt</summary>
-          <div className="bill-actions">
-            {reviewed.length < drafts.length && (
-              <button type="button" className="bill-button bill-button--secondary" disabled={busy}
-                onClick={loadReviews}>Tải các khoản tiền để duyệt</button>
+        <details className="bill-secondary-work bill-draft-review">
+          <summary className="bill-draft-review__summary">
+            <span>{drafts.length} hóa đơn nháp chờ duyệt</span>
+            {approved.length > 0 && (
+              <span className="bill-pill-badge">
+                Đã chọn {approved.length}/{drafts.length}
+              </span>
             )}
-            {!!reviewed.length && (
-              <button type="button" className="bill-button bill-button--secondary" disabled={busy}
-                onClick={() => setSelected(reviewed.slice(0, 100).map(({ invoiceId }) => invoiceId))}>
-                {reviewed.length > 100 ? "Chọn 100 hóa đơn đã tải đầu tiên" : "Chọn mọi hóa đơn đã tải"}
+          </summary>
+
+          <div className="bill-draft-review__body">
+            <div className="bill-actions bill-draft-review__toolbar">
+              {reviewed.length < drafts.length && (
+                <button
+                  type="button"
+                  className="bill-button bill-button--secondary bill-btn-compact"
+                  disabled={busy}
+                  onClick={loadReviews}
+                >
+                  Tải các khoản tiền để duyệt
+                </button>
+              )}
+              {!!reviewed.length && (
+                <button
+                  type="button"
+                  className="bill-button bill-button--secondary bill-btn-compact"
+                  disabled={busy}
+                  onClick={() =>
+                    setSelected(
+                      approved.length === Math.min(reviewed.length, 100)
+                        ? []
+                        : reviewed.slice(0, 100).map(({ invoiceId }) => invoiceId),
+                    )
+                  }
+                >
+                  {approved.length === Math.min(reviewed.length, 100)
+                    ? "Bỏ chọn tất cả"
+                    : reviewed.length > 100
+                      ? "Chọn 100 hóa đơn đầu tiên"
+                      : "Chọn tất cả đã tải"}
+                </button>
+              )}
+            </div>
+
+            <ul className="bill-action-list bill-draft-list">
+              {drafts.map(({ invoiceId, roomNumber, contractCode }) => {
+                const review = reviews[invoiceId];
+                const isSelected = selected.includes(invoiceId);
+                return (
+                  <li
+                    key={invoiceId}
+                    className={`bill-card bill-draft-card${isSelected ? " is-selected" : ""}${onOpenInvoice ? " bill-draft-card--clickable" : ""}`}
+                    onClick={(event) => {
+                      if (!onOpenInvoice) return;
+                      if (event.target.closest("button, input, label, a")) return;
+                      onOpenInvoice(invoiceId);
+                    }}
+                  >
+                    <div className="bill-draft-card__head">
+                      <div className="bill-draft-card__title">
+                        {onOpenInvoice ? (
+                          <button
+                            type="button"
+                            className="bill-draft-card__title-btn"
+                            onClick={() => onOpenInvoice(invoiceId)}
+                            title={`Mở chi tiết hóa đơn phòng ${roomNumber}`}
+                          >
+                            Phòng {roomNumber}
+                          </button>
+                        ) : (
+                          <strong>Phòng {roomNumber}</strong>
+                        )}
+                        {contractCode && (
+                          <span className="bill-draft-card__code">
+                            {contractCode}
+                          </span>
+                        )}
+                      </div>
+                      {review ? (
+                        <div className="bill-draft-card__summary">
+                          <strong className="bill-amount-tabular">
+                            {money(review.summary.baseTotal)}
+                          </strong>
+                          <small>Hạn {review.summary.dueDate}</small>
+                        </div>
+                      ) : (
+                        <div className="bill-draft-card__head-actions">
+                          <button
+                            type="button"
+                            className="bill-button bill-button--ghost bill-btn-compact"
+                            disabled={busy}
+                            onClick={() =>
+                              run(
+                                () => billingApi.invoice(invoiceId),
+                                (detail) => {
+                                  if (!detail.reviewVersion) {
+                                    setError(
+                                      "Hóa đơn đã đổi trạng thái. Danh sách đang được cập nhật.",
+                                    );
+                                    onChanged();
+                                    return;
+                                  }
+                                  setReviews((current) => ({
+                                    ...current,
+                                    [invoiceId]: detail,
+                                  }));
+                                },
+                              )
+                            }
+                          >
+                            Xem các khoản tiền
+                          </button>
+                          {onOpenInvoice && (
+                            <button
+                              type="button"
+                              className="bill-draft-card__open-link"
+                              onClick={() => onOpenInvoice(invoiceId)}
+                            >
+                              Mở hóa đơn →
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {review && (
+                      <>
+                        <ul className="bill-draft-card__items">
+                          {review.items.map((item) => (
+                            <li key={item.id}>
+                              <span>{item.description}</span>
+                              <strong className="bill-amount-tabular">
+                                {money(item.amount)}
+                              </strong>
+                            </li>
+                          ))}
+                        </ul>
+
+                        <div className="bill-draft-card__foot">
+                          <label className="bill-draft-card__check">
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              disabled={
+                                busy || (!isSelected && approved.length >= 100)
+                              }
+                              onChange={(event) =>
+                                setSelected(
+                                  event.target.checked
+                                    ? [...selected, invoiceId]
+                                    : selected.filter((id) => id !== invoiceId),
+                                )
+                              }
+                            />
+                            <span>Chọn phát hành hóa đơn phòng {roomNumber}</span>
+                          </label>
+                          {onOpenInvoice && (
+                            <button
+                              type="button"
+                              className="bill-draft-card__open-link"
+                              onClick={() => onOpenInvoice(invoiceId)}
+                            >
+                              Mở hóa đơn →
+                            </button>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+
+            <div className="bill-draft-review__footer">
+              <span className="bill-draft-review__count">
+                Đã chọn <strong>{approved.length}</strong> / {drafts.length} hóa đơn nháp
+              </span>
+              <button
+                type="button"
+                className="bill-button bill-button--primary"
+                disabled={busy || loading || !approved.length}
+                onClick={issue}
+              >
+                Phát hành {approved.length || ""} hóa đơn đã chọn
               </button>
-            )}
+            </div>
           </div>
-          <ul className="bill-action-list">
-            {drafts.map(({ invoiceId, roomNumber, contractCode }) => {
-              const review = reviews[invoiceId];
-              return (
-                <li key={invoiceId} className="bill-card">
-                  <strong>Phòng {roomNumber} · {contractCode}</strong>
-                  {review ? (
-                    <>
-                      <p>Tổng {money(review.summary.baseTotal)} · Hạn {review.summary.dueDate}</p>
-                      <ul>{review.items.map((item) => (
-                        <li key={item.id}>{item.description} · {money(item.amount)}</li>
-                      ))}</ul>
-                      <label>
-                        <input type="checkbox" checked={selected.includes(invoiceId)}
-                          disabled={busy || (!selected.includes(invoiceId) && approved.length >= 100)}
-                          onChange={(event) => setSelected(event.target.checked
-                            ? [...selected, invoiceId] : selected.filter((id) => id !== invoiceId))} />
-                        Chọn hóa đơn phòng {roomNumber}
-                      </label>
-                    </>
-                  ) : (
-                    <button type="button" className="bill-button bill-button--ghost" disabled={busy}
-                      onClick={() => run(() => billingApi.invoice(invoiceId), (detail) => {
-                        if (!detail.reviewVersion) {
-                          setError("Hóa đơn đã đổi trạng thái. Danh sách đang được cập nhật.");
-                          onChanged();
-                          return;
-                        }
-                        setReviews((current) => ({ ...current, [invoiceId]: detail }));
-                      })}>
-                      Xem các khoản tiền
-                    </button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-          <button type="button" className="bill-button bill-button--primary"
-            disabled={busy || loading || !approved.length} onClick={issue}>
-            Phát hành {approved.length || ""} hóa đơn đã chọn
-          </button>
         </details>
       )}
     </div>

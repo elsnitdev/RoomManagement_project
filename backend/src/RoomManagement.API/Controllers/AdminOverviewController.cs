@@ -17,7 +17,7 @@ public sealed class AdminOverviewController(RoomManagementDbContext db) : Contro
     [HttpGet]
     public async Task<IActionResult> GetOverview(CancellationToken ct)
     {
-        var activeUsersQuery = db.Users.AsNoTracking().Where(u => u.DeletedAt == null);
+        var activeUsersQuery = db.Users.AsNoTracking().Where(u => u.DeletedAt == null && u.Role != UserRoles.Admin);
 
         var userStats = await activeUsersQuery
             .GroupBy(u => 1)

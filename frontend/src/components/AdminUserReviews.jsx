@@ -516,12 +516,6 @@ export default function AdminUserReviews({
                       <strong>{labels[user.approvalStatus] || '—'}</strong>
                     </div>
                     <div className="admin-review-field">
-                      <span>Xác minh danh tính</span>
-                      <strong>
-                        {labels[user.identityVerificationStatus] || '—'}
-                      </strong>
-                    </div>
-                    <div className="admin-review-field">
                       <span>Quyền đăng nhập</span>
                       <strong>
                         {user.isActive && user.approvalStatus === 'Approved'
@@ -568,19 +562,6 @@ export default function AdminUserReviews({
                         </button>
                       )
                     })}
-                    {approval && (
-                      <button
-                        type="button"
-                        className="admin-btn admin-btn--edit"
-                        disabled={busy}
-                        onClick={() => {
-                          select(null)
-                          openIdentity(id)
-                        }}
-                      >
-                        Mở xác minh danh tính
-                      </button>
-                    )}
                   </div>
 
                   {actions.includes(action) && (

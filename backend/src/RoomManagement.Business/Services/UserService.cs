@@ -288,8 +288,15 @@ public sealed class UserService : IUserService
     public async Task<(IReadOnlyList<UserDto> Items, int TotalCount)> ListUsersByAdminAsync(
         string? role, string? keyword, bool? isActive, int page, int pageSize, CancellationToken cancellationToken = default)
     {
+        if (string.Equals(role?.Trim(), UserRoles.Admin, StringComparison.OrdinalIgnoreCase))
+            return (Array.Empty<UserDto>(), 0);
+
         var (items, totalCount) = await _userStore.ListUsersAsync(role, keyword, isActive, page, pageSize, cancellationToken);
-        return (items.Select(u => u.ToUserDto()).ToList(), totalCount);
+        var nonAdminItems = items
+            .Where(u => !string.Equals(u.Role, UserRoles.Admin, StringComparison.OrdinalIgnoreCase))
+            .Select(u => u.ToUserDto())
+            .ToList();
+        return (nonAdminItems, totalCount);
     }
 
     public async Task<UserDto> SetUserLockByAdminAsync(

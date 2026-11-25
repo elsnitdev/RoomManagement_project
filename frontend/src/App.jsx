@@ -52,7 +52,6 @@ const adminNavGroups = [
     items: [
       { id: "overview", label: "Tổng quan", icon: LayoutDashboard },
       { id: "approvals", label: "Duyệt chủ trọ", icon: Users },
-      { id: "identity", label: "Xác minh danh tính", icon: UserCog },
       { id: "users", label: "Tài khoản", icon: UserCog },
       { id: "notifications", label: "Thông báo", icon: Bell },
     ],
@@ -120,7 +119,6 @@ const tenantNavGroups = [
 const titleMap = {
   overview: "Tổng quan",
   approvals: "Duyệt chủ trọ",
-  identity: "Xác minh danh tính",
   users: "Tài khoản người dùng",
   properties: "Khu trọ",
   managers: "Quản lý nhân sự",
@@ -221,6 +219,9 @@ export default function App() {
     }
     if (canAccess && routeRole === "admin" && rawPage === "services") {
       window.location.hash = "/admin/overview";
+    }
+    if (canAccess && routeRole === "admin" && rawPage === "identity") {
+      window.location.hash = "/admin/users";
     }
   }, [canAccess, routeRole, rawPage]);
   useEffect(() => () => clearTimeout(toastTimer.current), []);
@@ -425,11 +426,11 @@ export default function App() {
               onNavigate={navigate}
               onReadChange={refreshUnreadNotifications}
             />
-            {user?.role === "Landlord" && user?.landlordCode && (
+            {/* {user?.role === "Landlord" && user?.landlordCode && (
               <span className="topbar-code-chip">
                 Mã chủ trọ: <strong>{user.landlordCode}</strong>
               </span>
-            )}
+            )} */}
             {page !== "properties" &&
               page !== "billing" &&
               page !== "services" &&
@@ -491,17 +492,12 @@ export default function App() {
             />
           ) : page === "profile" ? (
             <Profile role={activeRole} notify={notify} />
-          ) : activeRole === "admin" &&
-            (page === "approvals" || page === "identity") ? (
+          ) : activeRole === "admin" && page === "approvals" ? (
             <AdminUserReviews
               key={page + (roomId || "")}
-              initialId={page === "identity" ? roomId : undefined}
-              kind={page === "approvals" ? "approval" : "identity"}
+              kind="approval"
               notify={notify}
               onChange={reviewSummary.reload}
-              openIdentity={(id) =>
-                navigate("admin/identity/" + encodeURIComponent(id))
-              }
             />
           ) : activeRole === "admin" ? (
             <Admin

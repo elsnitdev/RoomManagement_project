@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Data.SqlClient;
 using RoomManagement.Business.Exceptions;
 using RoomManagement.Business.Interfaces;
+using RoomManagement.Domain;
 using RoomManagement.Domain.Entities;
 using RoomManagement.Domain.Enums;
 
@@ -160,7 +161,9 @@ public sealed class UserStore : IUserStore
         var validPage = page > 0 ? page : 1;
         var validPageSize = pageSize is > 0 and <= 100 ? pageSize : 20;
 
-        var query = _dbContext.Users.AsNoTracking().Where(u => u.DeletedAt == null);
+        var query = _dbContext.Users
+            .AsNoTracking()
+            .Where(u => u.DeletedAt == null && u.Role != UserRoles.Admin);
         if (!string.IsNullOrWhiteSpace(role))
             query = query.Where(u => u.Role == role.Trim());
         if (isActive.HasValue)
@@ -172,7 +175,8 @@ public sealed class UserStore : IUserStore
                 u.UserName.Contains(term) ||
                 (u.FullName != null && u.FullName.Contains(term)) ||
                 (u.PhoneNumber != null && u.PhoneNumber.Contains(term)) ||
-                (u.Email != null && u.Email.Contains(term)));
+                (u.Email != null && u.Email.Contains(term)) ||
+                (u.CitizenId != null && u.CitizenId.Contains(term)));
         }
 
         var total = await query.CountAsync(cancellationToken);

@@ -358,6 +358,7 @@ export default function BillingPriorityBoard({
               work={work}
               loading={worklistLoading}
               onChanged={onBillingChanged}
+              onOpenInvoice={onOpenInvoice}
             />
           </div>
         </section>

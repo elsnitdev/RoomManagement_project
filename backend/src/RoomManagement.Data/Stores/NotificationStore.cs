@@ -313,12 +313,20 @@ public sealed class NotificationStore : INotificationStore
             return ([], total);
 
         var eventKeys = pageGroups.Select(g => g.EventKey).ToArray();
-        var samples = await _db.UserNotifications.AsNoTracking()
+        // Select a scalar key per event before joining back to its sample.
+        // Composing a projection after GroupBy(...).First() fails in EF's SQL translator.
+        var pageNotifications = _db.UserNotifications.AsNoTracking()
             .Where(n => n.ActorUserId == actorUserId &&
                         n.EventKey != null &&
-                        eventKeys.Contains(n.EventKey))
+                        eventKeys.Contains(n.EventKey));
+        var sampleKeys = pageNotifications
             .GroupBy(n => n.EventKey!)
-            .Select(g => g.OrderBy(x => x.UserId).First())
+            .Select(g => new { EventKey = g.Key, UserId = g.Min(n => n.UserId) });
+        var samples = await pageNotifications
+            .Join(sampleKeys,
+                n => new { n.EventKey, n.UserId },
+                key => new { EventKey = (string?)key.EventKey, UserId = key.UserId! },
+                (n, key) => n)
             .Select(x => new
             {
                 x.EventKey,
