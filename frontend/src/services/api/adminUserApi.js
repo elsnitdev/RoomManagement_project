@@ -3,6 +3,10 @@ import { invalidateApiCache } from '../apiCache'
 
 const pendingPath = id => `/api/admin/users/pending-landlords/${encodeURIComponent(id)}`
 
+export function getAdminOverview(options = {}) {
+  return apiRequest('/api/admin/overview', options)
+}
+
 export function getPendingLandlords(options = {}) {
   return apiRequest('/api/admin/users/pending-landlords', options)
 }
@@ -29,10 +33,11 @@ export function createUser(data) {
   })
 }
 
-export function listUsers({ role = '', keyword = '', page = 1, pageSize = 20 } = {}, options = {}) {
+export function listUsers({ role = '', keyword = '', isActive = null, page = 1, pageSize = 10 } = {}, options = {}) {
   const params = new URLSearchParams()
   if (role) params.set('role', role)
   if (keyword && keyword.trim()) params.set('keyword', keyword.trim())
+  if (typeof isActive === 'boolean') params.set('isActive', String(isActive))
   if (page) params.set('page', String(page))
   if (pageSize) params.set('pageSize', String(pageSize))
   const qs = params.toString()

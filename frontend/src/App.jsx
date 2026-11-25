@@ -36,19 +36,9 @@ import LandlordBilling from "./components/billing/LandlordBilling";
 import LandlordContracts from "./components/contracts/LandlordContracts";
 import { PropertyRules } from "./components/contracts/ContractRules";
 import TenantBilling from "./components/billing/TenantBilling";
-import AdminServices from "./components/billing/AdminServices";
 import NotificationCenter from "./components/NotificationCenter";
 import NotificationBellDropdown from "./components/NotificationBellDropdown";
 import { notificationApi } from "./services/api/notificationApi";
-import {
-  contracts,
-  invoices as initialInvoices,
-  invoiceHistory,
-  initialProperties,
-  initialRequests,
-  initialRooms,
-  initialUsers,
-} from "./mockData";
 import { Brand } from "./ui";
 import "./App.css";
 
@@ -62,7 +52,6 @@ const adminNavGroups = [
       { id: "approvals", label: "Duyệt chủ trọ", icon: Users },
       { id: "identity", label: "Xác minh danh tính", icon: UserCog },
       { id: "users", label: "Tài khoản", icon: UserCog },
-      { id: "services", label: "Dịch vụ", icon: FileText },
       { id: "notifications", label: "Thông báo", icon: Bell },
     ],
   },
@@ -131,7 +120,6 @@ const titleMap = {
   approvals: "Duyệt chủ trọ",
   identity: "Xác minh danh tính",
   users: "Tài khoản người dùng",
-  services: "Danh mục dịch vụ",
   properties: "Khu trọ",
   managers: "Quản lý nhân sự",
   rooms: "Danh sách phòng",
@@ -155,11 +143,6 @@ export default function App() {
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const reviewSummary = useApiQuery("admin:reviews:summary", () => apiRequest("/api/admin/user-reviews/summary"),
     { enabled: isAuthenticated && user?.role === "Admin", ttlMs: 0 });
-  const [users, setUsers] = useState(initialUsers);
-  const [properties, setProperties] = useState(initialProperties);
-  const [rooms, setRooms] = useState(initialRooms);
-  const [requests, setRequests] = useState(initialRequests);
-  const [invoices, setInvoices] = useState(initialInvoices);
   const [selectedProperty, setSelectedProperty] = useState("all");
   const toastTimer = useRef(null);
   const [routeRole, rawPage, roomId, propertySection, roomAction] =
@@ -230,6 +213,9 @@ export default function App() {
       (rawPage === "rooms" || rawPage === "room")
     ) {
       window.location.hash = "/landlord/properties";
+    }
+    if (canAccess && routeRole === "admin" && rawPage === "services") {
+      window.location.hash = "/admin/overview";
     }
   }, [canAccess, routeRole, rawPage]);
   useEffect(() => () => clearTimeout(toastTimer.current), []);
@@ -489,18 +475,9 @@ export default function App() {
               updateUser={updateUser}
               navigate={navigate}
               notify={notify}
-              rooms={rooms}
-              properties={properties}
-              contracts={contracts}
-              invoices={[]}
-              invoiceHistory={[]}
-              requests={requests}
-              setRequests={setRequests}
             />
           ) : page === "profile" ? (
             <Profile role={activeRole} notify={notify} />
-          ) : activeRole === "admin" && page === "services" ? (
-            <AdminServices />
           ) : activeRole === "admin" && (page === "approvals" || page === "identity") ? (
             <AdminUserReviews key={page + (roomId || "")} initialId={page === "identity" ? roomId : undefined} kind={page === "approvals" ? "approval" : "identity"}
               notify={notify} onChange={reviewSummary.reload}
@@ -509,8 +486,6 @@ export default function App() {
             <Admin
               page={page}
               reviewSummary={reviewSummary.data?.data}
-              users={users}
-              setUsers={setUsers}
               navigate={navigate}
               notify={notify}
             />
@@ -586,15 +561,6 @@ export default function App() {
             <Landlord
               page={page}
               roomId={roomId}
-              contractId={page === "contracts" ? propertySection : undefined}
-              properties={properties}
-              setProperties={setProperties}
-              rooms={rooms}
-              setRooms={setRooms}
-              requests={requests}
-              setRequests={setRequests}
-              invoices={[]}
-              setInvoices={setInvoices}
               selectedProperty={selectedProperty}
               setSelectedProperty={setSelectedProperty}
               navigate={navigate}

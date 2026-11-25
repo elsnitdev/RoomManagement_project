@@ -46,8 +46,6 @@ export const billingApi = {
     apiRequest(`${meterImport(propertyId)}/validate`, { method: 'POST', body, signal }).then(data),
   meterImportCommit: (propertyId, body, signal) =>
     apiRequest(`${meterImport(propertyId)}/commit`, { method: 'POST', body, signal }).then(data),
-  services: (signal) => apiRequest('/api/services', { signal }).then(data),
-  createService: (body) => apiRequest('/api/services', { method: 'POST', body }).then(data),
   propertyServices: (propertyId, signal) => apiRequest(`${property(propertyId)}/services`, { signal }).then(data),
   createPropertyService: (propertyId, body) => apiRequest(`${property(propertyId)}/services`, { method: 'POST', body }).then(data),
   updateService: (propertyId, serviceId, body) => apiRequest(`${property(propertyId)}/services/${id(serviceId)}`, { method: 'PUT', body }).then(data),

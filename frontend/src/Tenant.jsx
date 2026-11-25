@@ -9,14 +9,10 @@ import {
   CircleHelp,
   ClipboardList,
   Clock,
-  Copy,
   Eye,
-  FileText,
-  Filter,
   Home,
   MapPin,
   PenLine,
-  ReceiptText,
   RotateCcw,
   Search,
   Send,
@@ -26,12 +22,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { initialUsers } from "./mockData";
-import {
-  tenantMockInvoiceItems,
-  tenantMockNotices,
-  tenantMockProfiles,
-} from "./tenantMockData";
+import { tenantRoomDemo } from "./mockData";
 import { requestApi } from "./services/api/requestApi";
 import { getMyProfile, updateMyProfile } from "./services/api/userApi";
 import TenantContracts from "./components/contracts/TenantContracts";
@@ -44,38 +35,6 @@ const money = (value) =>
     currency: "VND",
     maximumFractionDigits: 0,
   }).format(Number(value) || 0);
-const balanceOf = (invoice) =>
-  Math.max(0, Number(invoice.amount || 0) - Number(invoice.paid || 0));
-const dateOf = (value) => {
-  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value || "");
-  return match
-    ? new Date(Number(match[3]), Number(match[2]) - 1, Number(match[1]))
-    : null;
-};
-const invoiceStatus = (invoice) => {
-  if (balanceOf(invoice) === 0)
-    return { label: "Đã thanh toán", tone: "success" };
-  const due = dateOf(invoice.due);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  if (due && due < today) return { label: "Quá hạn", tone: "danger" };
-  return Number(invoice.paid || 0) > 0
-    ? { label: "Thanh toán một phần", tone: "warning" }
-    : { label: "Chưa thanh toán", tone: "neutral" };
-};
-const requestLabels = {
-  new: "Đã gửi",
-  progress: "Đang xử lý",
-  done: "Đã hoàn tất",
-};
-async function copyCode(code, notify) {
-  try {
-    await navigator.clipboard.writeText(code);
-    notify?.(`Đã sao chép mã ${code}.`);
-  } catch {
-    notify?.("Không sao chép được. Vui lòng chọn và sao chép mã thủ công.");
-  }
-}
 const pageMeta = {
   overview: [
     "TỔNG QUAN",
@@ -86,11 +45,6 @@ const pageMeta = {
     "CHỖ Ở HIỆN TẠI",
     "Phòng của tôi",
     "Thông tin phòng và khu trọ bạn đang ở.",
-  ],
-  billing: [
-    "TÀI CHÍNH",
-    "Hóa đơn của tôi",
-    "Theo dõi các kỳ thanh toán và số tiền còn lại.",
   ],
   contracts: [
     "HỢP ĐỒNG",
@@ -249,170 +203,6 @@ function RoomPage({ room, property, navigate }) {
           />
         </section>
       )}
-    </>
-  );
-}
-
-function BillingPage({ invoices, notify }) {
-  const [selectedId, setSelectedId] = useState(null);
-  const [filter, setFilter] = useState("all");
-  const filtered = invoices.filter(
-    (invoice) =>
-      filter === "all" ||
-      (filter === "open" ? balanceOf(invoice) > 0 : balanceOf(invoice) === 0),
-  );
-  const selected =
-    filtered.find((item) => item.id === selectedId) || filtered[0];
-  const items = selected?.items?.length
-    ? selected.items
-    : tenantMockInvoiceItems[selected?.id] || [];
-  const filters = [
-    { id: "all", label: "Tất cả", count: invoices.length },
-    {
-      id: "open",
-      label: "Còn phải thu",
-      count: invoices.filter((item) => balanceOf(item) > 0).length,
-    },
-    {
-      id: "paid",
-      label: "Đã thanh toán",
-      count: invoices.filter((item) => balanceOf(item) === 0).length,
-    },
-  ];
-  return (
-    <>
-      <Header page="billing" />
-      <div className="tn-billing-layout">
-        <section className="tn-card tn-billing-list">
-          <div className="tn-section-head">
-            <div>
-              <span>CÁC KỲ HÓA ĐƠN</span>
-              <h2>Danh sách hóa đơn</h2>
-            </div>
-            <small>{invoices.length} kỳ</small>
-          </div>
-          <div className="tn-filter-bar" role="group" aria-label="Lọc hóa đơn">
-            {filters.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={filter === item.id ? "is-active" : ""}
-                onClick={() => {
-                  setFilter(item.id);
-                  setSelectedId(null);
-                }}
-                aria-pressed={filter === item.id}
-              >
-                {item.label}
-                <span>{item.count}</span>
-              </button>
-            ))}
-          </div>
-          {filtered.length ? (
-            <>
-              <div className="tn-bill-head" aria-hidden="true">
-                <span>Kỳ / Mã</span>
-                <span>Hạn thu</span>
-                <span>Tổng tiền</span>
-                <span>Còn thu</span>
-              </div>
-              <ul className="tn-bills">
-                {filtered.map((invoice) => {
-                  const status = invoiceStatus(invoice);
-                  return (
-                    <li key={invoice.id}>
-                      <button
-                        type="button"
-                        className={
-                          selected?.id === invoice.id ? "is-selected" : ""
-                        }
-                        onClick={() => setSelectedId(invoice.id)}
-                        aria-pressed={selected?.id === invoice.id}
-                      >
-                        <span>
-                          <strong>Kỳ {invoice.month}</strong>
-                          <small>{invoice.id}</small>
-                        </span>
-                        <span>{invoice.due}</span>
-                        <span>{money(invoice.amount)}</span>
-                        <span>
-                          <strong>{money(balanceOf(invoice))}</strong>
-                          <StateTag {...status} />
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </>
-          ) : (
-            <Empty
-              icon={ReceiptText}
-              title="Không có hóa đơn phù hợp"
-              description="Chọn trạng thái khác để xem các kỳ hóa đơn."
-            />
-          )}
-        </section>
-        <aside className="tn-card tn-bill-detail">
-          <div className="tn-section-head">
-            <div>
-              <span>CHI TIẾT HÓA ĐƠN</span>
-              <h2>{selected?.id || "Chưa có hóa đơn"}</h2>
-            </div>
-            {selected && <StateTag {...invoiceStatus(selected)} />}
-          </div>
-          {selected ? (
-            <>
-              <div className="tn-bill-period">
-                Phòng {selected.room} · Kỳ {selected.month}
-              </div>
-              <dl className="tn-bill-totals">
-                <Field label="Tổng hóa đơn" value={money(selected.amount)} />
-                <Field label="Đã ghi nhận" value={money(selected.paid)} />
-                <Field
-                  label="Còn phải thu"
-                  value={money(balanceOf(selected))}
-                />
-                <Field label="Hạn thanh toán" value={selected.due} />
-              </dl>
-              {items.length > 0 && (
-                <div className="tn-bill-items">
-                  <h3>Các khoản thu</h3>
-                  {items.map((item) => (
-                    <div key={item.id}>
-                      <span>{item.description}</span>
-                      <strong>{money(item.amount)}</strong>
-                    </div>
-                  ))}
-                </div>
-              )}
-              {selected.adjustments?.length > 0 && (
-                <div className="tn-bill-adjustments">
-                  <h3>Điều chỉnh</h3>
-                  {selected.adjustments.map((item) => (
-                    <p key={item.id}>
-                      {item.reason} · {item.direction === "add" ? "+" : "−"}
-                      {money(item.amount)}
-                    </p>
-                  ))}
-                </div>
-              )}
-              <button
-                type="button"
-                className="tn-inline-action"
-                onClick={() => copyCode(selected.id, notify)}
-              >
-                <Copy size={14} aria-hidden="true" /> Sao chép mã hóa đơn
-              </button>
-              <p className="tn-small-note">
-                Số liệu đang dùng dữ liệu mẫu, chưa kết nối lịch sử giao dịch.
-              </p>
-            </>
-          ) : (
-            <p className="tn-small-note">Chọn một hóa đơn để xem thông tin.</p>
-          )}
-        </aside>
-      </div>
     </>
   );
 }
@@ -1772,27 +1562,15 @@ export default function Tenant({
   updateUser,
   navigate,
   notify,
-  rooms = [],
-  properties = [],
-  contracts = [],
-  invoices = [],
-  invoiceHistory = [],
-  requests = [],
-  setRequests,
 }) {
-  const [readIds, setReadIds] = useState([]);
-  useEffect(() => setReadIds([]), [user?.id]);
-  const mockTenant = initialUsers.find(
-    (item) =>
-      item.role === "Người thuê" &&
-      item.email?.toLocaleLowerCase("vi-VN") ===
-        user?.email?.toLocaleLowerCase("vi-VN"),
-  );
-  const tenantName = mockTenant?.name || "";
+  const roomDemo =
+    user?.email?.toLocaleLowerCase("vi-VN") === tenantRoomDemo.email
+      ? tenantRoomDemo
+      : null;
   const displayName = (
     user?.fullName ||
     user?.name ||
-    mockTenant?.name ||
+    roomDemo?.room.tenant ||
     user?.userName ||
     ""
   ).trim();
@@ -1828,92 +1606,14 @@ export default function Tenant({
       displayName,
     ],
   );
-  const mine = (item) =>
-    tenantName &&
-    item?.tenant?.trim().toLocaleLowerCase("vi-VN") ===
-      tenantName.toLocaleLowerCase("vi-VN");
-  const myRooms = rooms.filter(
-    (room) =>
-      mine(room) ||
-      (tenantName &&
-        room.occupants?.some(
-          (name) =>
-            name.trim().toLocaleLowerCase("vi-VN") ===
-            tenantName.toLocaleLowerCase("vi-VN"),
-        )),
-  );
-  const room = myRooms[0];
-  const property = properties.find((item) => item.id === room?.propertyId);
-  const myInvoices = [...invoices, ...invoiceHistory]
-    .filter(mine)
-    .sort(
-      (a, b) =>
-        (dateOf(b.due)?.getTime() || 0) - (dateOf(a.due)?.getTime() || 0),
-    );
-  const myRequests = requests.filter(mine);
-  const currentInvoice = myInvoices[0];
-  const notices = useMemo(() => {
-    const result = tenantMockNotices
-      .filter(
-        (notice) =>
-          mockTenant &&
-          notice.audienceEmail.toLowerCase() === mockTenant.email.toLowerCase(),
-      )
-      .map((notice) => ({
-        ...notice,
-        icon: Bell,
-        meta: `${notice.category} · ${notice.date}`,
-        label: notice.important ? "Quan trọng" : "Thông tin",
-        tone: notice.important ? "warning" : "neutral",
-      }));
-    myInvoices
-      .filter((invoice) => balanceOf(invoice) > 0)
-      .forEach((invoice) =>
-        result.push({
-          id: invoice.id,
-          icon: ReceiptText,
-          title: `Hóa đơn kỳ ${invoice.month} còn phải thu`,
-          description: `${money(balanceOf(invoice))} · hạn thanh toán ${invoice.due}.`,
-          meta: `Phòng ${invoice.room} · ${invoice.id}`,
-          label: invoiceStatus(invoice).label,
-          tone: invoiceStatus(invoice).tone,
-          target: "billing",
-        }),
-      );
-    myRequests
-      .filter((request) => request.status === "progress")
-      .forEach((request) =>
-        result.push({
-          id: request.id,
-          icon: Wrench,
-          title: `Yêu cầu đang được xử lý: ${request.title}`,
-          description: "Theo dõi tiến độ xử lý trong mục Yêu cầu.",
-          meta: `${request.id} · ${request.date}`,
-          label: "Đang xử lý",
-          tone: "warning",
-          target: "requests",
-        }),
-      );
-    return result;
-  }, [mockTenant, myInvoices, myRequests]);
-  const unreadNotices = notices.filter(
-    (notice) => !readIds.includes(notice.id),
-  );
-  const markRead = (id) =>
-    setReadIds((current) =>
-      current.includes(id) ? current : [...current, id],
-    );
-
   if (page === "room")
     return (
       <div className="tn-page">
-        <RoomPage room={room} property={property} navigate={navigate} />
-      </div>
-    );
-  if (page === "billing")
-    return (
-      <div className="tn-page">
-        <BillingPage invoices={myInvoices} notify={notify} />
+        <RoomPage
+          room={roomDemo?.room}
+          property={roomDemo?.property}
+          navigate={navigate}
+        />
       </div>
     );
   if (page === "contracts")

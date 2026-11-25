@@ -2,12 +2,7 @@
 ai-feature-workflow-guide.md
 backend/tests/RoomManagement.Tests/CrudIntegration.Local.cs
 # Các test và kết quả kiểm thử cọc chỉ dùng trên máy local
-backend/tests/RoomManagement.Tests/DepositApiCaptureTests.cs
-backend/tests/RoomManagement.Tests/DepositWorkflowTests.cs
-backend/tests/RoomManagement.Tests/LandlordPaymentTests.cs
-backend/tests/RoomManagement.Tests/PaymentEvidenceLocalTests.cs
-backend/tests/RoomManagement.Tests/OverpaymentLocalTests.cs
-backend/tests/RoomManagement.Tests/ContractRulesLocalTests.cs
+backend/tests
 docs/deposit-api-review.json
 docs/deposit-task1-local.json
 docs/overpayment-review.local.json
@@ -24,8 +19,6 @@ TestResults/
 /*.log
 /backend/room_image_test.log
 .dotnet-cli/
-landlord-manage-tenant-profiles-plan.md
-architecture_and_workflow_frontend.md
 
 # Backend
 bin/
@@ -57,4 +50,4 @@ backend/artifacts/*.log
 # OS
 .DS_Store
 Thumbs.db
-frontend/local-rules-ui-test*
+

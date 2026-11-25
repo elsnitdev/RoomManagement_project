@@ -1,10 +1,10 @@
 import { useMemo, useState } from "react";
-import { todayLabel } from "./mockData";
 import { Button, Empty, Heading, Icon, Stat } from "./ui";
 import { useApiQuery } from "./hooks/useApiQuery";
 import {
   createUser as createAdminUser,
   deleteUser as deleteAdminUser,
+  getAdminOverview,
   listUsers as listAdminUsers,
   lockUser as lockAdminUser,
   unlockUser as unlockAdminUser,
@@ -12,10 +12,13 @@ import {
 } from "./services/api/adminUserApi";
 import {
   AlertCircle,
+  ArrowRight,
+  Building2,
   Calendar,
   Check,
   CheckCircle2,
   Clock,
+  DoorOpen,
   Edit3,
   Home,
   Lock,
@@ -25,6 +28,7 @@ import {
   RefreshCw,
   Search,
   Shield,
+  ShieldCheck,
   Trash2,
   Unlock,
   UserCheck,
@@ -34,29 +38,22 @@ import {
 } from "lucide-react";
 import "./styles/admin-users.css";
 
+const todayLabel = new Intl.DateTimeFormat("vi-VN", {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+}).format(new Date()).toLocaleUpperCase("vi-VN");
+
 const initials = (name) =>
   name
     .split(" ")
     .slice(-2)
     .map((word) => word[0])
     .join("");
-function Person({ name, email }) {
-  return (
-    <div className="person-cell">
-      <span className="person-avatar">{initials(name)}</span>
-      <span>
-        <strong>{name}</strong>
-        <small>{email}</small>
-      </span>
-    </div>
-  );
-}
-
 export default function Admin({
   page,
   reviewSummary,
-  users,
-  setUsers,
   navigate,
   notify,
 }) {
@@ -71,6 +68,7 @@ export default function Admin({
   const [userActiveFilter, setUserActiveFilter] = useState("");
   const [userVerifyFilter, setUserVerifyFilter] = useState("");
   const [userPage, setUserPage] = useState(1);
+  const [userPageSize, setUserPageSize] = useState(10);
   const [userKeyword, setUserKeyword] = useState("");
   const [userBusy, setUserBusy] = useState(false);
   const [userFormError, setUserFormError] = useState("");
@@ -87,18 +85,36 @@ export default function Admin({
   const [editBusy, setEditBusy] = useState(false);
 
   const {
+    data: overviewRes,
+    error: overviewError,
+    isLoading: overviewLoading,
+    reload: reloadOverview,
+  } = useApiQuery("admin:overview", () => getAdminOverview(), {
+    enabled: page !== "users",
+    ttlMs: 0,
+  });
+  const overview = overviewRes?.data || null;
+
+  const activeParam =
+    userActiveFilter === "active"
+      ? true
+      : userActiveFilter === "locked"
+        ? false
+        : null;
+  const {
     data: adminUsersRes,
     error: adminUsersError,
     isLoading: adminUsersLoading,
     reload: reloadAdminUsers,
   } = useApiQuery(
-    `admin:users:${userRoleFilter}:${userKeyword.trim()}:${userPage}`,
+    `admin:users:${userRoleFilter}:${userActiveFilter}:${userKeyword.trim()}:${userPage}:${userPageSize}`,
     () =>
       listAdminUsers({
         role: userRoleFilter,
         keyword: userKeyword.trim(),
+        isActive: activeParam,
         page: userPage,
-        pageSize: 50,
+        pageSize: userPageSize,
       }),
     { enabled: page === "users" },
   );
@@ -277,9 +293,9 @@ export default function Admin({
             role="button"
             tabIndex={0}
             className={`admin-stat-card ${userRoleFilter === "" ? "is-active" : ""}`}
-            onClick={() => setUserRoleFilter("")}
+            onClick={() => { setUserRoleFilter(""); setUserPage(1); }}
             onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") setUserRoleFilter("");
+              if (e.key === "Enter" || e.key === " ") { setUserRoleFilter(""); setUserPage(1); }
             }}
           >
             <div className="admin-stat-card__top">
@@ -296,10 +312,12 @@ export default function Admin({
             role="button"
             tabIndex={0}
             className={`admin-stat-card ${userRoleFilter === "Tenant" ? "is-active" : ""}`}
-            onClick={() => setUserRoleFilter(userRoleFilter === "Tenant" ? "" : "Tenant")}
+            onClick={() => { setUserRoleFilter(userRoleFilter === "Tenant" ? "" : "Tenant"); setUserPage(1); }}
             onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ")
+              if (e.key === "Enter" || e.key === " ") {
                 setUserRoleFilter(userRoleFilter === "Tenant" ? "" : "Tenant");
+                setUserPage(1);
+              }
             }}
           >
             <div className="admin-stat-card__top">
@@ -316,10 +334,12 @@ export default function Admin({
             role="button"
             tabIndex={0}
             className={`admin-stat-card ${userRoleFilter === "Landlord" ? "is-active" : ""}`}
-            onClick={() => setUserRoleFilter(userRoleFilter === "Landlord" ? "" : "Landlord")}
+            onClick={() => { setUserRoleFilter(userRoleFilter === "Landlord" ? "" : "Landlord"); setUserPage(1); }}
             onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ")
+              if (e.key === "Enter" || e.key === " ") {
                 setUserRoleFilter(userRoleFilter === "Landlord" ? "" : "Landlord");
+                setUserPage(1);
+              }
             }}
           >
             <div className="admin-stat-card__top">
@@ -336,10 +356,12 @@ export default function Admin({
             role="button"
             tabIndex={0}
             className={`admin-stat-card ${userRoleFilter === "Manager" ? "is-active" : ""}`}
-            onClick={() => setUserRoleFilter(userRoleFilter === "Manager" ? "" : "Manager")}
+            onClick={() => { setUserRoleFilter(userRoleFilter === "Manager" ? "" : "Manager"); setUserPage(1); }}
             onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ")
+              if (e.key === "Enter" || e.key === " ") {
                 setUserRoleFilter(userRoleFilter === "Manager" ? "" : "Manager");
+                setUserPage(1);
+              }
             }}
           >
             <div className="admin-stat-card__top">
@@ -390,7 +412,7 @@ export default function Admin({
                     type="button"
                     className="admin-search-clear"
                     aria-label="Xóa từ khóa tìm kiếm"
-                    onClick={() => setUserKeyword("")}
+                    onClick={() => { setUserKeyword(""); setUserPage(1); }}
                   >
                     <X size={13} />
                   </button>
@@ -416,7 +438,7 @@ export default function Admin({
                 id="admin-user-active-filter"
                 className="admin-filter-select"
                 value={userActiveFilter}
-                onChange={(e) => setUserActiveFilter(e.target.value)}
+                onChange={(e) => { setUserActiveFilter(e.target.value); setUserPage(1); }}
               >
                 <option value="">Tất cả</option>
                 <option value="active">Đang hoạt động</option>
@@ -429,7 +451,7 @@ export default function Admin({
                 id="admin-user-verify-filter"
                 className="admin-filter-select"
                 value={userVerifyFilter}
-                onChange={(e) => setUserVerifyFilter(e.target.value)}
+                onChange={(e) => { setUserVerifyFilter(e.target.value); setUserPage(1); }}
               >
                 <option value="">Tất cả</option>
                 <option value="Verified">Đã xác minh</option>
@@ -667,31 +689,83 @@ export default function Admin({
               />
             </div>
           )}
-          {adminUsersMeta && adminUsersMeta.totalPages > 1 && (
-            <div className="admin-pagination">
-              <span>
-                Trang {userPage} / {adminUsersMeta.totalPages} · {adminUsersMeta.totalItems ?? filteredUsers.length} tài khoản
-              </span>
-              <div className="admin-pagination__controls">
-                <button
-                  type="button"
-                  className="admin-pagination__btn"
-                  disabled={adminUsersLoading || userPage <= 1}
-                  onClick={() => setUserPage((p) => Math.max(1, p - 1))}
-                >
-                  Trang trước
-                </button>
-                <button
-                  type="button"
-                  className="admin-pagination__btn"
-                  disabled={adminUsersLoading || userPage >= adminUsersMeta.totalPages}
-                  onClick={() => setUserPage((p) => p + 1)}
-                >
-                  Trang sau
-                </button>
+          {adminUsersMeta && (adminUsersMeta.totalItems ?? 0) > 0 && (() => {
+            const totalItems = adminUsersMeta.totalItems ?? filteredUsers.length;
+            const totalPages = Math.max(1, adminUsersMeta.totalPages || 1);
+            const startIdx = (userPage - 1) * userPageSize + 1;
+            const endIdx = Math.min(userPage * userPageSize, totalItems);
+            const pageNumbers = [];
+            for (let i = 1; i <= totalPages; i += 1) {
+              if (
+                i === 1 ||
+                i === totalPages ||
+                (i >= userPage - 1 && i <= userPage + 1)
+              ) {
+                pageNumbers.push(i);
+              } else if (pageNumbers[pageNumbers.length - 1] !== "...") {
+                pageNumbers.push("...");
+              }
+            }
+            return (
+              <div className="admin-pagination" aria-label="Phân trang tài khoản">
+                <div className="admin-pagination__left">
+                  <span>
+                    Hiển thị <strong>{startIdx}–{endIdx}</strong> / <strong>{totalItems}</strong> tài khoản
+                  </span>
+                  <label className="admin-pagination__size">
+                    <span>Hiển thị</span>
+                    <select
+                      value={userPageSize}
+                      onChange={(e) => {
+                        setUserPageSize(Number(e.target.value));
+                        setUserPage(1);
+                      }}
+                    >
+                      <option value={10}>10 / trang</option>
+                      <option value={20}>20 / trang</option>
+                      <option value={50}>50 / trang</option>
+                    </select>
+                  </label>
+                </div>
+                <div className="admin-pagination__controls">
+                  <button
+                    type="button"
+                    className="admin-pagination__btn"
+                    disabled={adminUsersLoading || userPage <= 1}
+                    onClick={() => setUserPage((p) => Math.max(1, p - 1))}
+                  >
+                    Trang trước
+                  </button>
+                  <div className="admin-pagination__pages">
+                    {pageNumbers.map((item, idx) =>
+                      item === "..." ? (
+                        <span key={`dots-${idx}`} className="admin-pagination__ellipsis">…</span>
+                      ) : (
+                        <button
+                          key={item}
+                          type="button"
+                          className={`admin-pagination__num${userPage === item ? " is-active" : ""}`}
+                          disabled={adminUsersLoading}
+                          aria-current={userPage === item ? "page" : undefined}
+                          onClick={() => setUserPage(item)}
+                        >
+                          {item}
+                        </button>
+                      )
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    className="admin-pagination__btn"
+                    disabled={adminUsersLoading || userPage >= totalPages}
+                    onClick={() => setUserPage((p) => Math.min(totalPages, p + 1))}
+                  >
+                    Trang sau
+                  </button>
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
         </section>
 
         {/* 4. Edit User Modal */}
@@ -985,74 +1059,257 @@ export default function Admin({
         )}
       </div>
     );
+  const pendingLandlords =
+    overview?.pendingLandlords ?? reviewSummary?.pending ?? null;
+  const approvedLandlords =
+    overview?.approvedLandlords ?? reviewSummary?.approved ?? 0;
+  const rejectedLandlords =
+    overview?.rejectedLandlords ?? reviewSummary?.rejected ?? 0;
+  const totalUsers = overview?.totalUsers ?? null;
+  const totalProperties = overview?.totalProperties ?? null;
+  const activeProperties = overview?.activeProperties ?? 0;
+  const occupiedActiveRooms = overview?.occupiedActiveRooms ?? null;
+  const totalActiveRooms = overview?.totalActiveRooms ?? 0;
+  const availableRooms = overview?.availableRooms ?? 0;
+  const recentPending = Array.isArray(overview?.recentPendingLandlords)
+    ? overview.recentPendingLandlords
+    : [];
+
   return (
-    <>
+    <div className="admin-ov-page">
       <Heading
         eyebrow={todayLabel}
-        title="Xin chào, Quản trị viên 👋"
-        description="Đây là những việc cần bạn chú ý hôm nay."
+        title="Tổng quan hệ thống"
+        description="Theo dõi tập trung hồ sơ chủ trọ chờ duyệt, quy mô tài khoản, khu trọ đã khởi tạo và số phòng đang thuê hoạt động."
         action={
-          <Button
-            variant="secondary"
-            onClick={() => navigate("admin/approvals")}
-          >
-            Xem hồ sơ chờ <Icon name="arrow" size={16} />
-          </Button>
+          <div className="admin-ov-head-actions">
+            <button
+              type="button"
+              className="button button--secondary"
+              onClick={reloadOverview}
+              disabled={overviewLoading}
+            >
+              <RefreshCw
+                size={15}
+                className={overviewLoading ? "admin-spin" : ""}
+              />
+              <span>Làm mới</span>
+            </button>
+            <Button onClick={() => navigate("admin/approvals")}>
+              Duyệt chủ trọ <ArrowRight size={15} />
+            </Button>
+          </div>
         }
       />
-      <div className="stats-grid stats-grid--admin">
-        <Stat
-          icon="clock"
-          label="Hồ sơ chờ duyệt"
-          value={reviewSummary ? String(reviewSummary.pending) : "—"}
-          note="Cần xem xét"
-          tint="amber"
-        />
-        <Stat
-          icon="users"
-          label="Tài khoản mẫu"
-          value={users.length.toString()}
-          note="Chủ trọ và người thuê"
-        />
-        <Stat
-          icon="check"
-          label="Đã duyệt"
-          value={reviewSummary ? String(reviewSummary.approved) : "—"}
-          note="Hồ sơ chủ trọ"
-          tint="green"
-        />
-      </div>
-      <div className="dashboard-grid">
-        <section className="content-card">
-          <div className="card-title-row">
+
+      {overviewError && (
+        <div className="admin-ov-error" role="alert">
+          <AlertCircle size={16} />
+          <span>
+            Không thể tải dữ liệu tổng quan hệ thống. Vui lòng thử làm mới lại.
+          </span>
+        </div>
+      )}
+
+      <section className="admin-ov-kpi-grid" aria-label="Chỉ số tổng quan hệ thống">
+        <div
+          role="button"
+          tabIndex={0}
+          className={`admin-ov-kpi-card${(pendingLandlords ?? 0) > 0 ? " admin-ov-kpi-card--attention" : ""}`}
+          onClick={() => navigate("admin/approvals")}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") navigate("admin/approvals");
+          }}
+        >
+          <div className="admin-ov-kpi-top">
+            <span className="admin-ov-kpi-label">Hồ sơ chủ trọ cần duyệt</span>
+            <span className="admin-ov-kpi-icon admin-ov-kpi-icon--amber">
+              <Clock size={19} />
+            </span>
+          </div>
+          <div className="admin-ov-kpi-value">
+            {overviewLoading && pendingLandlords === null
+              ? "…"
+              : pendingLandlords ?? "—"}
+          </div>
+          <div className="admin-ov-kpi-sub">
+            Đã duyệt: {approvedLandlords} · Từ chối: {rejectedLandlords}
+          </div>
+        </div>
+
+        <div
+          role="button"
+          tabIndex={0}
+          className="admin-ov-kpi-card"
+          onClick={() => navigate("admin/users")}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") navigate("admin/users");
+          }}
+        >
+          <div className="admin-ov-kpi-top">
+            <span className="admin-ov-kpi-label">Tài khoản trong hệ thống</span>
+            <span className="admin-ov-kpi-icon admin-ov-kpi-icon--blue">
+              <Users size={19} />
+            </span>
+          </div>
+          <div className="admin-ov-kpi-value">
+            {overviewLoading && totalUsers === null ? "…" : totalUsers ?? "—"}
+          </div>
+          <div className="admin-ov-kpi-sub">
+            {overview
+              ? `${overview.landlordUsers} chủ trọ · ${overview.tenantUsers} người thuê · ${overview.managerUsers} quản lý`
+              : "Toàn bộ người dùng trong hệ thống"}
+          </div>
+        </div>
+
+        <div className="admin-ov-kpi-card admin-ov-kpi-card--static">
+          <div className="admin-ov-kpi-top">
+            <span className="admin-ov-kpi-label">Khu trọ đã tạo</span>
+            <span className="admin-ov-kpi-icon admin-ov-kpi-icon--indigo">
+              <Building2 size={19} />
+            </span>
+          </div>
+          <div className="admin-ov-kpi-value">
+            {overviewLoading && totalProperties === null
+              ? "…"
+              : totalProperties ?? "—"}
+          </div>
+          <div className="admin-ov-kpi-sub">
+            {overview
+              ? `${activeProperties} khu trọ đang hoạt động`
+              : "Tổng số khu trọ trên toàn hệ thống"}
+          </div>
+        </div>
+
+        <div className="admin-ov-kpi-card admin-ov-kpi-card--static">
+          <div className="admin-ov-kpi-top">
+            <span className="admin-ov-kpi-label">Phòng đang thuê hoạt động</span>
+            <span className="admin-ov-kpi-icon admin-ov-kpi-icon--green">
+              <DoorOpen size={19} />
+            </span>
+          </div>
+          <div className="admin-ov-kpi-value">
+            {overviewLoading && occupiedActiveRooms === null
+              ? "…"
+              : occupiedActiveRooms ?? "—"}
+          </div>
+          <div className="admin-ov-kpi-sub">
+            {overview
+              ? `Trên ${totalActiveRooms} phòng vận hành · ${availableRooms} phòng trống`
+              : "Phòng có hợp đồng thuê đang hoạt động"}
+          </div>
+        </div>
+      </section>
+
+      <div className="admin-ov-grid">
+        <section className="admin-ov-panel">
+          <div className="admin-ov-panel-head">
             <div>
-              <h2>Hồ sơ mới cần duyệt</h2>
-              <p>Ưu tiên xử lý các hồ sơ được gửi gần đây.</p>
+              <h2>Hồ sơ chủ trọ chờ duyệt gần đây</h2>
+              <p>Xử lý nhanh các tài khoản chủ trọ mới đăng ký.</p>
             </div>
             <button
               className="text-link"
               type="button"
               onClick={() => navigate("admin/approvals")}
             >
-              Xem tất cả <Icon name="arrow" size={16} />
+              Xem tất cả <ArrowRight size={15} />
             </button>
           </div>
-          <p>Xem danh sách để xử lý hồ sơ đang chờ.</p>
+
+          {overviewLoading && !overview ? (
+            <p className="admin-ov-empty">Đang tải danh sách hồ sơ chờ duyệt…</p>
+          ) : recentPending.length > 0 ? (
+            <ul className="admin-ov-pending-list">
+              {recentPending.map((item) => (
+                <li key={item.id} className="admin-ov-pending-item">
+                  <div className="admin-ov-pending-person">
+                    <span className="person-avatar">
+                      {initials(item.fullName || item.userName || "CT")}
+                    </span>
+                    <div className="admin-ov-pending-copy">
+                      <strong>{item.fullName || item.userName}</strong>
+                      <small>
+                        {item.email || "Chưa có email"}
+                        {item.phoneNumber ? ` · ${item.phoneNumber}` : ""}
+                      </small>
+                    </div>
+                  </div>
+                  <div className="admin-ov-pending-meta">
+                    <span>{formatDate(item.createdAt)}</span>
+                    <button
+                      type="button"
+                      className="admin-ov-mini-btn"
+                      onClick={() => navigate("admin/approvals")}
+                    >
+                      Xem duyệt
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="admin-ov-empty-box">
+              <CheckCircle2 size={22} />
+              <div>
+                <strong>Không có hồ sơ chờ duyệt</strong>
+                <p>Tất cả hồ sơ đăng ký chủ trọ hiện đã được xử lý.</p>
+              </div>
+            </div>
+          )}
         </section>
-        <section className="content-card quick-card">
-          <span className="quick-card-icon">
-            <Icon name="users" size={25} />
-          </span>
-          <h2>Quản lý tài khoản tập trung</h2>
-          <p>
-            Tạo tài khoản cho chủ trọ và người thuê, theo dõi danh sách người
-            dùng ở một nơi.
-          </p>
-          <Button variant="secondary" onClick={() => navigate("admin/users")}>
-            Đến tài khoản <Icon name="arrow" size={16} />
-          </Button>
+
+        <section className="admin-ov-panel">
+          <div className="admin-ov-panel-head">
+            <div>
+              <h2>Tóm tắt vận hành & Truy cập nhanh</h2>
+              <p>Phân bổ tài khoản và các tác vụ quản trị thường dùng.</p>
+            </div>
+          </div>
+
+          <div className="admin-ov-summary-list">
+            <div className="admin-ov-summary-row">
+              <span>Tài khoản đang hoạt động</span>
+              <strong>{overview ? overview.activeUsers : "—"}</strong>
+            </div>
+            <div className="admin-ov-summary-row">
+              <span>Tài khoản đang bị khóa</span>
+              <strong>{overview ? overview.lockedUsers : "—"}</strong>
+            </div>
+            <div className="admin-ov-summary-row">
+              <span>Xác minh danh tính chờ duyệt</span>
+              <strong>
+                {overview ? overview.pendingIdentityVerifications : "—"}
+              </strong>
+            </div>
+            <div className="admin-ov-summary-row">
+              <span>Phòng đang bảo trì</span>
+              <strong>{overview ? overview.maintenanceRooms : "—"}</strong>
+            </div>
+          </div>
+
+          <div className="admin-ov-quick-actions">
+            <button
+              type="button"
+              className="admin-ov-quick-btn"
+              onClick={() => navigate("admin/users")}
+            >
+              <Users size={16} />
+              <span>Quản lý tài khoản</span>
+              <ArrowRight size={14} />
+            </button>
+            <button
+              type="button"
+              className="admin-ov-quick-btn"
+              onClick={() => navigate("admin/identity")}
+            >
+              <ShieldCheck size={16} />
+              <span>Xác minh danh tính</span>
+              <ArrowRight size={14} />
+            </button>
+          </div>
         </section>
       </div>
-    </>
+    </div>
   );
 }
