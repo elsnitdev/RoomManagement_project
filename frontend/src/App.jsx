@@ -42,7 +42,9 @@ import { notificationApi } from "./services/api/notificationApi";
 import { Brand } from "./ui";
 import "./App.css";
 
-const LandlordUtilities = lazy(() => import("./components/billing/LandlordUtilities"));
+const LandlordUtilities = lazy(
+  () => import("./components/billing/LandlordUtilities"),
+);
 
 const adminNavGroups = [
   {
@@ -101,7 +103,7 @@ const tenantNavGroups = [
     label: "Chỗ ở & Giao dịch",
     items: [
       { id: "overview", label: "Tổng quan", icon: LayoutDashboard },
-      { id: "room", label: "Chỗ ở của tôi", icon: House },
+      // { id: "room", label: "Chỗ ở của tôi", icon: House },
       { id: "billing", label: "Hóa đơn", icon: ReceiptText },
       { id: "contracts", label: "Hợp đồng", icon: FileText },
     ],
@@ -141,8 +143,11 @@ export default function App() {
   const [mobileNav, setMobileNav] = useState(false);
   const [toast, setToast] = useState("");
   const [unreadNotifications, setUnreadNotifications] = useState(0);
-  const reviewSummary = useApiQuery("admin:reviews:summary", () => apiRequest("/api/admin/user-reviews/summary"),
-    { enabled: isAuthenticated && user?.role === "Admin", ttlMs: 0 });
+  const reviewSummary = useApiQuery(
+    "admin:reviews:summary",
+    () => apiRequest("/api/admin/user-reviews/summary"),
+    { enabled: isAuthenticated && user?.role === "Admin", ttlMs: 0 },
+  );
   const [selectedProperty, setSelectedProperty] = useState("all");
   const toastTimer = useRef(null);
   const [routeRole, rawPage, roomId, propertySection, roomAction] =
@@ -223,10 +228,15 @@ export default function App() {
     try {
       const result = await notificationApi.unreadCount();
       setUnreadNotifications(result.data?.count || 0);
-    } catch { /* Keep navigation usable if the API is unavailable. */ }
+    } catch {
+      /* Keep navigation usable if the API is unavailable. */
+    }
   }
   useEffect(() => {
-    if (!isAuthenticated) { setUnreadNotifications(0); return; }
+    if (!isAuthenticated) {
+      setUnreadNotifications(0);
+      return;
+    }
     refreshUnreadNotifications();
     const timer = setInterval(refreshUnreadNotifications, 30000);
     return () => clearInterval(timer);
@@ -350,11 +360,14 @@ export default function App() {
                           {pendingApprovalCount}
                         </span>
                       )}
-                      {(item.id === "notifications" || item.id === "notices") && unreadNotifications > 0 && (
-                        <span className="nav-count">
-                          {unreadNotifications > 99 ? "99+" : unreadNotifications}
-                        </span>
-                      )}
+                      {(item.id === "notifications" || item.id === "notices") &&
+                        unreadNotifications > 0 && (
+                          <span className="nav-count">
+                            {unreadNotifications > 99
+                              ? "99+"
+                              : unreadNotifications}
+                          </span>
+                        )}
                     </button>
                   );
                 })}
@@ -478,10 +491,18 @@ export default function App() {
             />
           ) : page === "profile" ? (
             <Profile role={activeRole} notify={notify} />
-          ) : activeRole === "admin" && (page === "approvals" || page === "identity") ? (
-            <AdminUserReviews key={page + (roomId || "")} initialId={page === "identity" ? roomId : undefined} kind={page === "approvals" ? "approval" : "identity"}
-              notify={notify} onChange={reviewSummary.reload}
-              openIdentity={id => navigate("admin/identity/" + encodeURIComponent(id))} />
+          ) : activeRole === "admin" &&
+            (page === "approvals" || page === "identity") ? (
+            <AdminUserReviews
+              key={page + (roomId || "")}
+              initialId={page === "identity" ? roomId : undefined}
+              kind={page === "approvals" ? "approval" : "identity"}
+              notify={notify}
+              onChange={reviewSummary.reload}
+              openIdentity={(id) =>
+                navigate("admin/identity/" + encodeURIComponent(id))
+              }
+            />
           ) : activeRole === "admin" ? (
             <Admin
               page={page}
@@ -495,7 +516,9 @@ export default function App() {
             <ManagerManagement notify={notify} />
           ) : activeRole === "landlord" && page === "billing" ? (
             <LandlordBilling
-              invoiceId={roomId === "rooms" || roomId === "status" ? undefined : roomId}
+              invoiceId={
+                roomId === "rooms" || roomId === "status" ? undefined : roomId
+              }
               initialPropertyId={
                 roomId === "rooms"
                   ? propertySection
@@ -508,9 +531,17 @@ export default function App() {
               navigate={navigate}
             />
           ) : activeRole === "landlord" && page === "utilities" ? (
-            <Suspense fallback={<p role="status">Đang mở trang điện nước và dịch vụ…</p>}>
-              <LandlordUtilities key={route} initialPropertyId={roomId}
-                initialTab={propertySection} context={roomAction} />
+            <Suspense
+              fallback={
+                <p role="status">Đang mở trang điện nước và dịch vụ…</p>
+              }
+            >
+              <LandlordUtilities
+                key={route}
+                initialPropertyId={roomId}
+                initialTab={propertySection}
+                context={roomAction}
+              />
             </Suspense>
           ) : activeRole === "landlord" && page === "contracts" ? (
             <LandlordContracts
