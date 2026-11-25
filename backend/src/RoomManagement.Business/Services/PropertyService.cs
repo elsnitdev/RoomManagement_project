@@ -63,6 +63,7 @@ public sealed class PropertyService
 
     public async Task<Property> UpdateAsync(Guid propertyId, UpdatePropertyInput input, CancellationToken ct)
     {
+        await OperatorAccessGuard.RequireLandlordAsync(_currentLandlord, _landlordStore, ct);
         var property = await GetAsync(propertyId, ct);
         RowVersionGuard.Verify(input.RowVersion, property.RowVersion);
         PropertyRoomValidation.Required(input.Name, 150, "Tên khu trọ");

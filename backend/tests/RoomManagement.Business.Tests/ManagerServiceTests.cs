@@ -77,6 +77,30 @@ public sealed class ManagerServiceTests
             return Task.CompletedTask;
         }
 
+        public async Task ReplaceAssignmentsAsync(string landlordId, string managerId, IReadOnlyCollection<Guid> propertyIds,
+            IReadOnlyCollection<Guid> expectedPropertyIds, CancellationToken ct = default)
+        {
+            var manager = await FindManagerAsync(landlordId, managerId, true, ct);
+            if (manager is null)
+                throw BusinessException.NotFound("Không tìm thấy quản lý.", "MANAGER_NOT_FOUND");
+            if ((await GetOwnedPropertiesAsync(landlordId, propertyIds, ct)).Count != propertyIds.Count)
+                throw BusinessException.NotFound("Không tìm thấy khu trọ.", "PROPERTY_NOT_FOUND");
+            var active = Assignments.Where(a => a.ManagerUserId == managerId && a.RevokedAt == null).ToList();
+            var currentIds = active.Select(a => a.PropertyId).ToHashSet();
+            if (!currentIds.SetEquals(expectedPropertyIds) && !currentIds.SetEquals(propertyIds))
+                throw BusinessException.Conflict("Phân công đã thay đổi.", "ASSIGNMENTS_CHANGED");
+            foreach (var assignment in active.Where(a => !propertyIds.Contains(a.PropertyId)))
+            {
+                assignment.RevokedAt = DateTime.UtcNow;
+                assignment.RevokedByUserId = landlordId;
+            }
+            Assignments.AddRange(propertyIds.Except(currentIds).Select(id => new PropertyManagerAssignment
+            {
+                Id = Guid.NewGuid(), ManagerUserId = managerId, PropertyId = id,
+                AssignedByUserId = landlordId, AssignedAt = DateTime.UtcNow
+            }));
+        }
+
         public Task<bool> RevokeAssignmentAsync(string landlordId, string managerId, Guid propertyId, DateTime revokedAt, CancellationToken ct = default)
         {
             var a = Assignments.FirstOrDefault(x => x.ManagerUserId == managerId && x.PropertyId == propertyId && x.RevokedAt == null);

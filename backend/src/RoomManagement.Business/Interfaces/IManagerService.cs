@@ -10,6 +10,8 @@ public interface IManagerService
     Task<ManagerDto> GetAsync(string managerId, CancellationToken ct = default);
     Task<ManagerDto> UpdateAsync(string managerId, UpdateManagerInput input, CancellationToken ct = default);
     Task<ManagerDto> AssignPropertiesAsync(string managerId, IReadOnlyList<Guid> propertyIds, CancellationToken ct = default);
+    Task<ManagerDto> ReplacePropertiesAsync(string managerId, IReadOnlyList<Guid> propertyIds,
+        IReadOnlyList<Guid> expectedPropertyIds, CancellationToken ct = default);
     Task RevokePropertyAsync(string managerId, Guid propertyId, CancellationToken ct = default);
     Task<ManagerDto> SetLockStateAsync(string managerId, bool isActive, CancellationToken ct = default);
     Task DeleteAsync(string managerId, CancellationToken ct = default);

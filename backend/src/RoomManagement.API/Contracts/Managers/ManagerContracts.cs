@@ -25,6 +25,10 @@ public sealed record UpdateManagerRequest(
     public UpdateManagerInput ToInput() => new(FullName, Email, PhoneNumber);
 }
 
+public sealed record ReplaceManagerPropertiesRequest(
+    [property: System.Text.Json.Serialization.JsonRequired] IReadOnlyList<Guid> PropertyIds,
+    [property: System.Text.Json.Serialization.JsonRequired] IReadOnlyList<Guid> ExpectedPropertyIds);
+
 public sealed record ManagerAssignedPropertyResponse(Guid PropertyId, string PropertyName, DateTime AssignedAt)
 {
     public static ManagerAssignedPropertyResponse From(ManagerAssignedPropertyDto dto) =>

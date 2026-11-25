@@ -198,6 +198,42 @@ public sealed class ManagerStore : IManagerStore
         }
     }
 
+    public async Task ReplaceAssignmentsAsync(string landlordId, string managerId, IReadOnlyCollection<Guid> propertyIds,
+        IReadOnlyCollection<Guid> expectedPropertyIds, CancellationToken ct = default)
+    {
+        await using var tx = await _db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
+        var manager = await _db.Users.FromSqlInterpolated(
+            $"SELECT * FROM dbo.Users WITH (UPDLOCK, HOLDLOCK) WHERE Id = {managerId}")
+            .AsNoTracking().SingleOrDefaultAsync(ct);
+        if (manager is null || manager.Role != UserRoles.Manager ||
+            manager.LandlordUserId != landlordId || manager.DeletedAt != null)
+            throw BusinessException.NotFound("Không tìm thấy tài khoản quản lý.", "MANAGER_NOT_FOUND");
+        var owned = await GetOwnedPropertiesAsync(landlordId, propertyIds, ct);
+        if (owned.Count != propertyIds.Count)
+            throw BusinessException.NotFound("Một hoặc nhiều khu trọ không thuộc quyền sở hữu của bạn.", "PROPERTY_NOT_FOUND");
+        var active = await _db.PropertyManagerAssignments
+            .Where(a => a.ManagerUserId == managerId && a.RevokedAt == null).ToListAsync(ct);
+        var currentIds = active.Select(a => a.PropertyId).ToHashSet();
+        var requestedIds = propertyIds.ToHashSet();
+        if (!currentIds.SetEquals(expectedPropertyIds) && !currentIds.SetEquals(requestedIds))
+            throw BusinessException.Conflict("Phân công đã thay đổi. Hãy tải lại danh sách quản lý trước khi cập nhật.",
+                "ASSIGNMENTS_CHANGED");
+        var now = DateTime.UtcNow;
+        foreach (var assignment in active.Where(a => !requestedIds.Contains(a.PropertyId)))
+        {
+            assignment.RevokedAt = now;
+            assignment.RevokedByUserId = landlordId;
+        }
+        foreach (var propertyId in requestedIds.Except(currentIds))
+            _db.PropertyManagerAssignments.Add(new PropertyManagerAssignment
+            {
+                Id = Guid.NewGuid(), ManagerUserId = managerId, PropertyId = propertyId,
+                AssignedByUserId = landlordId, AssignedAt = now
+            });
+        await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
     public async Task<bool> RevokeAssignmentAsync(string landlordId, string managerId, Guid propertyId, DateTime revokedAt, CancellationToken ct = default)
     {
         var managerExists = await _db.Users.AsNoTracking().AnyAsync(

@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { useApiQuery } from "../hooks/useApiQuery";
 import {
-  assignManagerProperties,
+  replaceManagerProperties,
   createManager,
   deleteManager,
   listManagers,
@@ -103,9 +103,17 @@ export default function ManagerManagement({ notify }) {
       }),
   );
 
-  const { data: propertiesRes } = useApiQuery(
+  const { data: propertiesRes, isLoading: propertiesLoading, error: propertiesError } = useApiQuery(
     "landlord:properties:all-for-manager",
-    () => listProperties({ page: 1, pageSize: 100 }),
+    async () => {
+      const all = [];
+      for (let propertyPage = 1; ; propertyPage += 1) {
+        const response = await listProperties({ page: propertyPage, pageSize: 100 });
+        all.push(...(response.data || []));
+        if (propertyPage >= (response.meta?.totalPages || 1)) break;
+      }
+      return { data: all };
+    },
   );
 
   const managers = Array.isArray(managersRes?.data) ? managersRes.data : [];
@@ -171,7 +179,7 @@ export default function ManagerManagement({ notify }) {
 
   function openAssignModal(manager) {
     setAssigningFor(manager);
-    setSelectedPropertyIds([]);
+    setSelectedPropertyIds((manager.assignedProperties || []).map((item) => item.propertyId));
     setAssignError("");
   }
 
@@ -272,14 +280,15 @@ export default function ManagerManagement({ notify }) {
 
   async function handleAssignProperties(event) {
     event.preventDefault();
-    if (!assigningFor || !selectedPropertyIds.length) return;
+    if (!assigningFor) return;
     setAssignError("");
     setBusy(true);
     try {
-      await assignManagerProperties(assigningFor.id, selectedPropertyIds);
+      await replaceManagerProperties(assigningFor.id, selectedPropertyIds,
+        (assigningFor.assignedProperties || []).map((item) => item.propertyId));
       closeAssignModal();
       reloadManagers();
-      notify?.("Đã giao thêm khu trọ cho quản lý.");
+      notify?.("Đã cập nhật quyền quản lý khu trọ.");
     } catch (err) {
       setAssignError(err.message || "Không thể phân công khu trọ.");
     } finally {
@@ -306,15 +315,6 @@ export default function ManagerManagement({ notify }) {
       setBusy(false);
     }
   }
-
-  const unassignedProperties = assigningFor
-    ? properties.filter(
-        (p) =>
-          !(assigningFor.assignedProperties || []).some(
-            (ap) => ap.propertyId === p.id,
-          ),
-      )
-    : [];
 
   return (
     <div className="admin-users-page">
@@ -627,7 +627,7 @@ export default function ManagerManagement({ notify }) {
                           disabled={busy}
                         >
                           <Plus size={12} />
-                          <span>Giao khu trọ</span>
+                          <span>Cập nhật quyền quản lý</span>
                         </button>
                       </div>
                     </td>
@@ -1010,13 +1010,13 @@ export default function ManagerManagement({ notify }) {
           >
             <header className="admin-modal__header">
               <div>
-                <h2 id="mgr-assign-title">Giao thêm khu trọ phụ trách</h2>
+                <h2 id="mgr-assign-title">Cập nhật quyền quản lý khu trọ</h2>
                 <p>
-                  Chọn các khu trọ giao cho{" "}
+                  Chọn các khu trọ cho phép{" "}
                   <strong>
                     {assigningFor.fullName || assigningFor.userName}
                   </strong>
-                  .
+                  {" "}quản lý. Bỏ chọn để thu hồi quyền.
                 </p>
               </div>
               <button
@@ -1032,12 +1032,19 @@ export default function ManagerManagement({ notify }) {
 
             <form onSubmit={handleAssignProperties}>
               <div className="admin-modal__body">
-                {unassignedProperties.length ? (
+                {propertiesLoading ? (
+                  <p role="status">Đang tải danh sách khu trọ...</p>
+                ) : propertiesError ? (
+                  <p className="admin-modal-error" role="alert">
+                    Không tải được danh sách khu trọ. Hãy tải lại trang trước khi cập nhật quyền.
+                  </p>
+                ) : properties.length ? (
                   <div className="manager-property-checks">
-                    {unassignedProperties.map((prop) => (
+                    {properties.map((prop) => (
                       <label key={prop.id} className="manager-check-pill">
                         <input
                           type="checkbox"
+                          disabled={busy}
                           checked={selectedPropertyIds.includes(prop.id)}
                           onChange={() =>
                             setSelectedPropertyIds((cur) =>
@@ -1054,7 +1061,7 @@ export default function ManagerManagement({ notify }) {
                   </div>
                 ) : (
                   <p className="muted-copy">
-                    Nhân sự này đã được giao toàn bộ khu trọ hiện có của bạn.
+                    Bạn chưa có khu trọ để phân công.
                   </p>
                 )}
 
@@ -1078,7 +1085,9 @@ export default function ManagerManagement({ notify }) {
                 <button
                   type="submit"
                   className="button button--primary"
-                  disabled={busy || !selectedPropertyIds.length}
+                  disabled={busy || propertiesLoading || Boolean(propertiesError) ||
+                    (selectedPropertyIds.length === (assigningFor.assignedProperties || []).length &&
+                      selectedPropertyIds.every((id) => assigningFor.assignedProperties.some((item) => item.propertyId === id)))}
                 >
                   {busy ? "Đang lưu..." : "Lưu phân công"}
                 </button>

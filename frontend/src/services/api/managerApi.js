@@ -54,6 +54,15 @@ export async function revokeManagerProperty(managerId, propertyId) {
   return result
 }
 
+export async function replaceManagerProperties(managerId, propertyIds, expectedPropertyIds) {
+  const result = await apiRequest(`${BASE_PATH}/${encodeURIComponent(managerId)}/properties`, {
+    method: 'PUT',
+    body: { propertyIds, expectedPropertyIds },
+  })
+  invalidateApiCache('landlord:managers')
+  return result
+}
+
 export async function lockManager(managerId) {
   const result = await apiRequest(`${BASE_PATH}/${encodeURIComponent(managerId)}/lock`, {
     method: 'POST',

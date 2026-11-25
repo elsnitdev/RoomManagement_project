@@ -72,6 +72,12 @@ public sealed class LandlordManagersController : ControllerBase
         return NoContent();
     }
 
+    [HttpPut("{managerId}/properties")]
+    public async Task<ActionResult<ApiResponse<ManagerResponse>>> ReplaceProperties(
+        string managerId, [FromBody] ReplaceManagerPropertiesRequest request, CancellationToken ct) =>
+        Ok(new ApiResponse<ManagerResponse>(ManagerResponse.From(
+            await _service.ReplacePropertiesAsync(managerId, request.PropertyIds, request.ExpectedPropertyIds, ct))));
+
     [HttpPost("{managerId}/lock")]
     [ProducesResponseType(typeof(ApiResponse<ManagerResponse>), StatusCodes.Status200OK)]
     public async Task<ActionResult<ApiResponse<ManagerResponse>>> Lock(string managerId, CancellationToken ct) =>

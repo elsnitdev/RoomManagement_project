@@ -14,6 +14,52 @@ namespace RoomManagement.Tests;
 public sealed class PropertyServiceTests
 {
     [SqlServerFact]
+    public async Task Assigned_manager_can_read_property_but_only_landlord_can_update_it()
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        await using var db = database.CreateContext();
+        var now = DateTime.UtcNow;
+        const string ownerId = "property-edit-owner";
+        const string managerId = "property-edit-manager";
+        db.Users.AddRange(
+            new AppUser { Id = ownerId, UserName = ownerId, NormalizedUserName = ownerId.ToUpperInvariant(),
+                PasswordHash = "test", Role = UserRoles.Landlord, IsActive = true, CreatedAt = now },
+            new AppUser { Id = managerId, UserName = managerId, NormalizedUserName = managerId.ToUpperInvariant(),
+                PasswordHash = "test", Role = UserRoles.Manager, LandlordUserId = ownerId, IsActive = true, CreatedAt = now });
+        var property = new Property { Id = Guid.NewGuid(), OwnerUserId = ownerId, Name = "Khu A",
+            Address = "Địa chỉ A", IsActive = true, CreatedAt = now };
+        db.Properties.Add(property);
+        db.PropertyManagerAssignments.Add(new PropertyManagerAssignment
+        {
+            Id = Guid.NewGuid(), PropertyId = property.Id, ManagerUserId = managerId,
+            AssignedByUserId = ownerId, AssignedAt = now
+        });
+        await db.SaveChangesAsync();
+        var landlordStore = new LandlordStore(db);
+        var propertyStore = new PropertyStore(db);
+        var manager = new PropertyService(new PropertyActor(managerId), landlordStore, propertyStore);
+        var owner = new PropertyService(new PropertyActor(ownerId), landlordStore, propertyStore);
+        Assert.Equal(property.Id, (await manager.GetAsync(property.Id, default)).Id);
+        var input = new UpdatePropertyInput("Khu mới", "Địa chỉ mới", "Mô tả mới", false,
+            Convert.ToBase64String(property.RowVersion));
+        var denied = await Assert.ThrowsAsync<BusinessException>(() => manager.UpdateAsync(property.Id, input, default));
+        Assert.Equal(BusinessErrorType.Forbidden, denied.Type);
+        Assert.Equal("LANDLORD_ONLY", denied.Code);
+        await db.Entry(property).ReloadAsync();
+        Assert.Equal("Khu A", property.Name);
+        Assert.Equal("Địa chỉ A", property.Address);
+        Assert.True(property.IsActive);
+        var updated = await owner.UpdateAsync(property.Id, input, default);
+        Assert.Equal("Khu mới", updated.Name);
+        Assert.False(updated.IsActive);
+    }
+
+    private sealed record PropertyActor(string Id) : ICurrentLandlord
+    {
+        public string GetUserId() => Id;
+    }
+
+    [SqlServerFact]
     public async Task Migration_clones_legacy_catalog_and_keeps_existing_assignments()
     {
         await using var database = await SqlServerDatabase.CreateAsync(migrate: false);

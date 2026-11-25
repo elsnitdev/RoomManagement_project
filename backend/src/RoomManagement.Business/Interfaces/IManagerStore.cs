@@ -15,6 +15,8 @@ public interface IManagerStore
     Task CreateManagerAsync(AppUser manager, IReadOnlyList<PropertyManagerAssignment> initialAssignments, CancellationToken ct = default);
     Task<IReadOnlyList<Guid>> GetActiveAssignedPropertyIdsAsync(string managerId, CancellationToken ct = default);
     Task AddAssignmentsAsync(IReadOnlyList<PropertyManagerAssignment> assignments, CancellationToken ct = default);
+    Task ReplaceAssignmentsAsync(string landlordId, string managerId, IReadOnlyCollection<Guid> propertyIds,
+        IReadOnlyCollection<Guid> expectedPropertyIds, CancellationToken ct = default);
     Task<bool> RevokeAssignmentAsync(string landlordId, string managerId, Guid propertyId, DateTime revokedAt, CancellationToken ct = default);
     Task SaveChangesAsync(CancellationToken ct = default);
     Task<bool> DeleteOrDeactivateManagerAsync(string landlordId, string managerId, DateTime now, CancellationToken ct = default);

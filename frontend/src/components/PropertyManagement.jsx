@@ -451,6 +451,7 @@ function PropertyList({ navigate, notify }) {
   const meta = query.data?.meta;
 
   function openEditModal(property, openerEl) {
+    if (isManager) return;
     editOpenerRef.current = openerEl || null;
     setEditingProperty(property);
   }
@@ -650,6 +651,7 @@ function PropertyList({ navigate, notify }) {
                   </div>
 
                   <footer className="pm-property-card__actions">
+                    {!isManager && (
                     <button
                       type="button"
                       className="pm-card-btn pm-card-btn--secondary"
@@ -660,6 +662,7 @@ function PropertyList({ navigate, notify }) {
                       <Pencil size={15} aria-hidden="true" />
                       Chỉnh sửa
                     </button>
+                    )}
                     <button
                       type="button"
                       className="pm-card-btn pm-card-btn--primary"
@@ -679,7 +682,7 @@ function PropertyList({ navigate, notify }) {
         <Pagination page={page} meta={meta} onChange={setPage} />
       </section>
 
-      {editingProperty && (
+      {!isManager && editingProperty && (
         <div
           className="pm-modal-backdrop"
           onMouseDown={(event) => {
@@ -1155,6 +1158,7 @@ function PropertyDetail({ propertyId, navigate, notify }) {
               <div className="pm-detail-hero-actions">
                 <Status active={property.isActive} />
                 <div className="pm-heading-actions">
+                  {!isManager && (
                   <IconButton
                     label="Chỉnh sửa khu trọ"
                     icon={Pencil}
@@ -1164,6 +1168,7 @@ function PropertyDetail({ propertyId, navigate, notify }) {
                     }}
                     disabled={busy}
                   />
+                  )}
                   {!isManager && (
                     <IconButton
                       label="Xóa khu trọ"
@@ -1182,7 +1187,7 @@ function PropertyDetail({ propertyId, navigate, notify }) {
                 {actionError}
               </p>
             )}
-            {editingProperty && (
+            {!isManager && editingProperty && (
               <PropertyForm
                 key={property.rowVersion}
                 initial={property}
@@ -1223,6 +1228,7 @@ function PropertyDetail({ propertyId, navigate, notify }) {
                       <span className="pm-eyebrow">TỔNG QUAN</span>
                       <h2 id="pm-info-title">Thông tin khu trọ</h2>
                     </div>
+                    {!isManager && (
                     <button
                       type="button"
                       className="pm-secondary-action"
@@ -1235,6 +1241,7 @@ function PropertyDetail({ propertyId, navigate, notify }) {
                       <Pencil size={15} aria-hidden="true" />
                       Chỉnh sửa
                     </button>
+                    )}
                   </div>
                   <div className="pm-detail-field">
                     <span className="pm-detail-field-icon">

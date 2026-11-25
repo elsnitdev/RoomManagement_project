@@ -170,6 +170,19 @@ public sealed class ManagerService : IManagerService
             ?? throw new BusinessException(BusinessErrorType.NotFound, "MANAGER_NOT_FOUND", "Không tìm thấy tài khoản quản lý.");
     }
 
+    public async Task<ManagerDto> ReplacePropertiesAsync(string managerId, IReadOnlyList<Guid> propertyIds,
+        IReadOnlyList<Guid> expectedPropertyIds, CancellationToken ct = default)
+    {
+        var context = await OperatorAccessGuard.RequireLandlordAsync(_current, _landlords, ct);
+        if (propertyIds is null || expectedPropertyIds is null ||
+            propertyIds.Contains(Guid.Empty) || expectedPropertyIds.Contains(Guid.Empty))
+            throw BusinessException.BadRequest("Danh sách khu trọ không hợp lệ.", "PROPERTY_IDS_INVALID");
+        await _store.ReplaceAssignmentsAsync(context.OwnerLandlordUserId, managerId,
+            propertyIds.Distinct().ToArray(), expectedPropertyIds.Distinct().ToArray(), ct);
+        return await _store.GetManagerDetailsAsync(context.OwnerLandlordUserId, managerId, ct)
+            ?? throw BusinessException.NotFound("Không tìm thấy tài khoản quản lý.", "MANAGER_NOT_FOUND");
+    }
+
     public async Task RevokePropertyAsync(string managerId, Guid propertyId, CancellationToken ct = default)
     {
         var context = await OperatorAccessGuard.RequireLandlordAsync(_current, _landlords, ct);

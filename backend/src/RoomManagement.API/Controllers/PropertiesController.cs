@@ -44,6 +44,7 @@ public sealed class PropertiesController : ControllerBase
         Ok(new ApiResponse<PropertyResponse>(PropertyResponse.From(await _service.GetAsync(propertyId, ct))));
 
     [HttpPut("{propertyId:guid}")]
+    [Authorize(Roles = UserRoles.Landlord)]
     [ProducesResponseType(typeof(ApiResponse<PropertyResponse>), StatusCodes.Status200OK)]
     public async Task<ActionResult<ApiResponse<PropertyResponse>>> Update(Guid propertyId, [FromBody] UpdatePropertyRequest request, CancellationToken ct) =>
         Ok(new ApiResponse<PropertyResponse>(PropertyResponse.From(await _service.UpdateAsync(propertyId, request.ToInput(), ct))));
