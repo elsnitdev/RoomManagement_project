@@ -41,7 +41,7 @@ public sealed class MustChangePasswordFilter : IAsyncAuthorizationFilter
                 activeUser = await _authenticationService.GetActiveUserAsync(userId, context.HttpContext.RequestAborted);
         }
 
-        if (activeUser is { MustChangePassword: true })
+        if (activeUser is { MustChangePassword: true } && activeUser.Role == "Manager")
         {
             var problem = ProblemDetailsHelper.Create(
                 StatusCodes.Status403Forbidden,

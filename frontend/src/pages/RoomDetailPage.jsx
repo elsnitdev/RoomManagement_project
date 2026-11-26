@@ -20,6 +20,7 @@ import {
 } from "../components/property/ManagementUi";
 import "../styles/property-management.css";
 import "./RoomDetailPage.css";
+import RoomContractHistory from "../components/rooms/RoomContractHistory";
 
 const floorText = (floor) =>
   floor == null ? "Chưa cập nhật" : floor === 0 ? "Tầng trệt" : `Tầng ${floor}`;
@@ -321,6 +322,12 @@ export default function RoomDetailPage({
                   </p>
                 )}
               </section>
+              <RoomContractHistory
+                key={`${user.id}:${propertyId}:${roomId}`}
+                propertyId={propertyId}
+                roomId={room.id}
+                userId={user.id}
+              ></RoomContractHistory>
             </div>
 
             <aside className="rd-sidebar">

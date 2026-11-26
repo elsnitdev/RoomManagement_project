@@ -14,10 +14,7 @@ TestResults/
 /backend/tests/RoomManagement.Tests/BillingUtilitiesApiReviewTests.cs
 /test-data/manual-november/
 /test-data/ui-review/
-/*-api-results.json
-/*-api-review.md
 /*.log
-/backend/room_image_test.log
 .dotnet-cli/
 
 # Backend

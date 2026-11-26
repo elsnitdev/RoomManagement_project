@@ -75,16 +75,16 @@ builder.Services.AddScoped<IEmailOtpSender, SendGridOtpSender>();
 builder.Services.AddHostedService<NotificationEmailWorker>();
 builder.Services.AddRateLimiter(options =>
 {
-    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.AddPolicy("registration-email-verification", context => RateLimitPartition.GetFixedWindowLimiter(
-        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-        _ => new FixedWindowRateLimiterOptions { PermitLimit = 25, Window = TimeSpan.FromMinutes(5) }));
+  options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+  options.AddPolicy("registration-email-verification", context => RateLimitPartition.GetFixedWindowLimiter(
+      context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+      _ => new FixedWindowRateLimiterOptions { PermitLimit = 25, Window = TimeSpan.FromMinutes(5) }));
 });
 
 builder.Services.AddControllers(options =>
 {
-    options.Filters.Add<GlobalExceptionFilter>();
-    options.Filters.Add<MustChangePasswordFilter>();
+  options.Filters.Add<GlobalExceptionFilter>();
+  options.Filters.Add<MustChangePasswordFilter>();
 })
     .AddJsonOptions(options =>
         options.JsonSerializerOptions.Converters.Add(

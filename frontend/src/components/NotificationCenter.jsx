@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react'
 import { notificationApi } from '../services/api/notificationApi'
+import { getNotificationDisplayTitle } from '../utils/requestTitles'
 import NotificationComposerModal from './NotificationComposerModal'
 import '../styles/notifications.css'
 
@@ -421,7 +422,7 @@ export default function NotificationCenter({ role, initialNotificationId = '', n
                       {detailItem.isRead ? 'Đã đọc' : 'Mới'}
                     </span>
                   </div>
-                  <h1 className="nt-detail-title">{detailItem.title}</h1>
+                  <h1 className="nt-detail-title">{getNotificationDisplayTitle(detailItem)}</h1>
                 </div>
               </div>
 
@@ -678,7 +679,7 @@ export default function NotificationCenter({ role, initialNotificationId = '', n
                   <div className="nt-item-body">
                     <div className="nt-item-top">
                       {!item.isRead && <span className="nt-unread-dot" aria-label="Chưa đọc" />}
-                      <h3 className="nt-item-title">{item.title}</h3>
+                      <h3 className="nt-item-title">{getNotificationDisplayTitle(item)}</h3>
                       <span className={`nt-type-badge ${meta.badgeClass}`}>{meta.label}</span>
                     </div>
 
@@ -790,7 +791,7 @@ export default function NotificationCenter({ role, initialNotificationId = '', n
                 </div>
 
                 <h2 id="nt-detail-title" className="nt-modal-title">
-                  {selectedNotification.title}
+                  {getNotificationDisplayTitle(selectedNotification)}
                 </h2>
 
                 <div className="nt-modal-meta">

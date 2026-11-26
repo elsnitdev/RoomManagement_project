@@ -10,6 +10,7 @@ import {
   ReceiptText,
 } from "lucide-react";
 import { notificationApi } from "../services/api/notificationApi";
+import { getNotificationDisplayTitle } from "../utils/requestTitles";
 
 function formatShortTime(value) {
   if (!value) return "";
@@ -210,7 +211,7 @@ export default function NotificationBellDropdown({
                         </span>
                         <span className="notif-dropdown__content">
                           <span className="notif-dropdown__title-row">
-                            <strong>{item.title}</strong>
+                            <strong>{getNotificationDisplayTitle(item)}</strong>
                             {!item.isRead && (
                               <span
                                 className="notif-dropdown__dot"

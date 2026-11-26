@@ -20,6 +20,20 @@ function buildQuery(params = {}) {
   return qs ? `?${qs}` : ''
 }
 
+async function getRequestPages(path, { page, ...params }, { signal, allPages }) {
+  const getPage = (page) => apiRequest(`${path}${buildQuery({ ...params, page })}`, { signal })
+  const first = await getPage(page)
+  if (!allPages) return first
+
+  const data = [...(first.data || [])]
+  for (let nextPage = page + 1; nextPage <= first.meta?.totalPages; nextPage += 1) {
+    signal?.throwIfAborted()
+    const next = await getPage(nextPage)
+    data.push(...(next.data || []))
+  }
+  return { ...first, data }
+}
+
 export async function getMyRequestProperties({ signal } = {}) {
   const response = await apiRequest('/api/me/requests/properties', { signal })
   return response.data || []
@@ -34,8 +48,8 @@ export async function createTenantRequest({ propertyId, contractId, title, conte
   return response.data
 }
 
-export function getMyRequests({ page = 1, pageSize = 20, status, signal } = {}) {
-  return apiRequest(`/api/me/requests${buildQuery({ page, pageSize, status })}`, { signal })
+export function getMyRequests({ page = 1, pageSize = 20, status, signal, allPages = false } = {}) {
+  return getRequestPages('/api/me/requests', { page, pageSize, status }, { signal, allPages })
 }
 
 export async function getMyRequestById(requestId, { signal } = {}) {
@@ -63,10 +77,12 @@ export function getLandlordRequests({
   page = 1,
   pageSize = 20,
   signal,
+  allPages = false,
 } = {}) {
-  return apiRequest(
-    `/api/landlord/requests${buildQuery({ propertyId, status, isRead, search, page, pageSize })}`,
-    { signal },
+  return getRequestPages(
+    '/api/landlord/requests',
+    { page, pageSize, propertyId, status, isRead, search },
+    { signal, allPages },
   )
 }
 

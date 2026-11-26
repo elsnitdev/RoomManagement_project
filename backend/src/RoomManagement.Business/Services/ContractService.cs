@@ -94,36 +94,56 @@ public sealed class ContractService
       var invoiceId = Guid.NewGuid();
       invoice = new Invoice
       {
-        Id = invoiceId, ContractId = contract.Id, RoomId = contract.RoomId,
-        InvoiceCode = $"DEP-{invoiceId:N}", InvoiceType = InvoiceType.Deposit,
-        IssueDate = today, DueDate = contract.StartDate > today ? contract.StartDate : today,
-        TotalAmount = contract.DepositAmount, Status = InvoiceStatus.Issued, CreatedAt = now
+        Id = invoiceId,
+        ContractId = contract.Id,
+        RoomId = contract.RoomId,
+        InvoiceCode = $"DEP-{invoiceId:N}",
+        InvoiceType = InvoiceType.Deposit,
+        IssueDate = today,
+        DueDate = contract.StartDate > today ? contract.StartDate : today,
+        TotalAmount = contract.DepositAmount,
+        Status = InvoiceStatus.Issued,
+        CreatedAt = now
       };
       item = new InvoiceItem
       {
-        Id = Guid.NewGuid(), InvoiceId = invoiceId, ItemType = InvoiceItemType.Deposit,
-        Description = "Tiền đặt cọc", Quantity = 1, UnitPrice = contract.DepositAmount,
-        Amount = contract.DepositAmount, CreatedAt = now
+        Id = Guid.NewGuid(),
+        InvoiceId = invoiceId,
+        ItemType = InvoiceItemType.Deposit,
+        Description = "Tiền đặt cọc",
+        Quantity = 1,
+        UnitPrice = contract.DepositAmount,
+        Amount = contract.DepositAmount,
+        CreatedAt = now
       };
       if (input.DepositPaymentStatus == InitialDepositPaymentStatus.Paid)
       {
         payment = new Payment
         {
-          Id = Guid.NewGuid(), InvoiceId = invoiceId,
-          ClaimedAmount = contract.DepositAmount, VerifiedAmount = contract.DepositAmount,
-          PaymentMethod = input.DepositPaymentMethod!.Value, Status = PaymentStatus.Success,
-          PaidAt = input.DepositPaidAt?.UtcDateTime ?? now, VerifiedAt = now,
-          VerifiedByUserId = actor, SubmittedByUserId = actor,
+          Id = Guid.NewGuid(),
+          InvoiceId = invoiceId,
+          ClaimedAmount = contract.DepositAmount,
+          VerifiedAmount = contract.DepositAmount,
+          PaymentMethod = input.DepositPaymentMethod!.Value,
+          Status = PaymentStatus.Success,
+          PaidAt = input.DepositPaidAt?.UtcDateTime ?? now,
+          VerifiedAt = now,
+          VerifiedByUserId = actor,
+          SubmittedByUserId = actor,
           IdempotencyKey = $"deposit-initial:{contract.Id:N}",
-          Note = "Chủ trọ ghi nhận đã nhận đủ cọc khi tạo hợp đồng.", CreatedAt = now
+          Note = "Chủ trọ ghi nhận đã nhận đủ cọc khi tạo hợp đồng.",
+          CreatedAt = now
         };
         review = new PaymentReviewEvent
         {
-          Id = Guid.NewGuid(), PaymentId = payment.Id,
-          PreviousStatus = PaymentStatus.Pending, NewStatus = PaymentStatus.Success,
+          Id = Guid.NewGuid(),
+          PaymentId = payment.Id,
+          PreviousStatus = PaymentStatus.Pending,
+          NewStatus = PaymentStatus.Success,
           NewVerifiedAmount = contract.DepositAmount,
           Reason = "Chủ trọ xác nhận đã nhận đủ cọc khi tạo hợp đồng.",
-          ReviewedByUserId = actor, ReviewedAt = now
+          ReviewedByUserId = actor,
+          ReviewedAt = now
         };
       }
     }

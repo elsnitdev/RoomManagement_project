@@ -24,6 +24,12 @@ import {
 } from "lucide-react";
 import { tenantRoomDemo } from "./mockData";
 import { requestApi } from "./services/api/requestApi";
+import {
+  getRequestDisplayTitle,
+  isRequestTitleCode,
+  matchesRequestTitleFilter,
+  REQUEST_TITLE_LABELS,
+} from "./utils/requestTitles";
 import { getMyProfile, updateMyProfile } from "./services/api/userApi";
 import TenantContracts from "./components/contracts/TenantContracts";
 import TenantOverview from "./components/TenantOverview";
@@ -221,37 +227,44 @@ const tenantStatusMap = {
 const REQUEST_PRESETS = [
   {
     id: "repair",
+    titleCode: "Repair",
     label: "Sửa chữa thiết bị / CSVC",
     description: "Đèn, quạt, máy lạnh, vòi nước, khóa cửa...",
     icon: Wrench,
-    defaultTitle: "Sửa chữa thiết bị / Cơ sở vật chất",
     placeholder:
       "Ví dụ: Máy lạnh phòng 202 bị chảy nước và quạt kêu to, vòi sen bị rò... Vui lòng kiểm tra và hỗ trợ sửa chữa.",
   },
   {
     id: "utility",
-    label: "Điện nước & Dịch vụ",
+    titleCode: "Fix",
+    label: "Khắc phục điện nước & dịch vụ",
     description: "Chỉ số điện/nước, mạng WiFi, rác, thẻ xe...",
     icon: Zap,
-    defaultTitle: "Hỗ trợ điện nước & Dịch vụ mạng",
     placeholder:
       "Ví dụ: Áp lực nước sinh hoạt yếu, mạng WiFi phòng chập chờn, muốn đối soát lại chỉ số điện nước tháng này...",
   },
   {
     id: "security",
-    label: "Tiếng ồn & An ninh",
+    titleCode: "Report",
+    label: "Báo cáo sự cố",
     description: "Tiếng ồn đêm, vệ sinh, trật tự lối đi...",
     icon: ShieldAlert,
-    defaultTitle: "Phản ánh tiếng ồn & Trật tự an ninh",
     placeholder:
       "Ví dụ: Phòng bên cạnh thường xuyên gây ồn sau 23h, rác hành lang chưa được thu gom, cửa khóa cổng khó mở...",
+  },
+  {
+    id: "contract-cancellation",
+    titleCode: "ContractCancellation",
+    label: "Yêu cầu hủy hợp đồng",
+    description: "Gửi đề nghị hủy hợp đồng đang thuê",
+    icon: ClipboardList,
+    placeholder: "Ghi lý do và thời điểm bạn muốn kết thúc hợp đồng.",
   },
   {
     id: "other",
     label: "Yêu cầu khác",
     description: "Tự do nhập tiêu đề theo nhu cầu riêng",
     icon: PenLine,
-    defaultTitle: "",
     placeholder:
       "Mô tả chi tiết nội dung yêu cầu, đề xuất hoặc thắc mắc của bạn gửi tới chủ trọ...",
   },
@@ -293,7 +306,9 @@ function TenantRequestDetailModal({ request, onClose }) {
         <header className="tn-modal-head">
           <div className="tn-modal-head__info">
             <span className="tn-card-kicker">CHI TIẾT YÊU CẦU</span>
-            <h2 id="tn-req-detail-title">{request.title}</h2>
+            <h2 id="tn-req-detail-title">
+              {getRequestDisplayTitle(request.title)}
+            </h2>
           </div>
           <button
             type="button"
@@ -380,8 +395,7 @@ function TenantRequestDetailModal({ request, onClose }) {
 
 function RequestsPage({ notify }) {
   const [selectedPreset, setSelectedPreset] = useState("repair");
-  const [title, setTitle] = useState(REQUEST_PRESETS[0].defaultTitle);
-  const [isCustomTitle, setIsCustomTitle] = useState(false);
+  const [customTitle, setCustomTitle] = useState("");
   const [content, setContent] = useState("");
   const [selectedContractId, setSelectedContractId] = useState("");
   const [activeStays, setActiveStays] = useState([]);
@@ -392,6 +406,7 @@ function RequestsPage({ notify }) {
   const [listError, setListError] = useState("");
   const [filter, setFilter] = useState("all");
   const [propertyFilter, setPropertyFilter] = useState("all");
+  const [titleFilter, setTitleFilter] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [historyPage, setHistoryPage] = useState(1);
   const [selectedRequest, setSelectedRequest] = useState(null);
@@ -402,14 +417,18 @@ function RequestsPage({ notify }) {
     try {
       const [stays, requestsRes] = await Promise.all([
         requestApi.getMyRequestProperties({ signal }).catch(() => []),
-        requestApi.getMyRequests({ page: 1, pageSize: 50, signal }),
+        requestApi.getMyRequests({
+          pageSize: 50,
+          allPages: Boolean(titleFilter),
+          signal,
+        }),
       ]);
+      if (signal?.aborted) return;
       setActiveStays(stays);
       if (stays.length === 1) {
         setSelectedContractId(stays[0].contractId);
       }
-      const items = requestsRes?.data || [];
-      setRequests(items);
+      setRequests(requestsRes?.data || []);
     } catch (e) {
       if (!signal?.aborted) {
         setListError(e.message || "Không thể tải danh sách yêu cầu.");
@@ -425,24 +444,11 @@ function RequestsPage({ notify }) {
     const controller = new AbortController();
     loadData(controller.signal);
     return () => controller.abort();
-  }, []);
+  }, [titleFilter]);
 
   function handleSelectPreset(preset) {
     setSelectedPreset(preset.id);
     setError("");
-    if (preset.id === "other") {
-      setIsCustomTitle(true);
-      if (
-        REQUEST_PRESETS.some(
-          (p) => p.id !== "other" && p.defaultTitle === title,
-        )
-      ) {
-        setTitle("");
-      }
-    } else {
-      setIsCustomTitle(false);
-      setTitle(preset.defaultTitle);
-    }
   }
 
   const currentPreset =
@@ -462,6 +468,7 @@ function RequestsPage({ notify }) {
 
   const filtered = useMemo(() => {
     return requests.filter((req) => {
+      if (!matchesRequestTitleFilter(req.title, titleFilter)) return false;
       // 1. Status filter
       if (
         filter === "open" &&
@@ -482,7 +489,9 @@ function RequestsPage({ notify }) {
       // 3. Search query
       if (searchQuery.trim()) {
         const q = searchQuery.trim().toLowerCase();
-        const matchTitle = (req.title || "").toLowerCase().includes(q);
+        const matchTitle = [req.title, getRequestDisplayTitle(req.title)].some(
+          (value) => value?.toLowerCase().includes(q),
+        );
         const matchContent = (req.content || "").toLowerCase().includes(q);
         const matchProp = (req.propertyName || "").toLowerCase().includes(q);
         const matchRoom = (req.roomNumber || "").toLowerCase().includes(q);
@@ -492,17 +501,23 @@ function RequestsPage({ notify }) {
       }
       return true;
     });
-  }, [requests, filter, propertyFilter, searchQuery]);
+  }, [requests, filter, propertyFilter, searchQuery, titleFilter]);
 
   const historyPageSize = 5;
-  const historyPageCount = Math.max(1, Math.ceil(filtered.length / historyPageSize));
+  const historyPageCount = Math.max(
+    1,
+    Math.ceil(filtered.length / historyPageSize),
+  );
   const currentHistoryPage = Math.min(historyPage, historyPageCount);
   const historyStart = (currentHistoryPage - 1) * historyPageSize;
-  const visibleRequests = filtered.slice(historyStart, historyStart + historyPageSize);
+  const visibleRequests = filtered.slice(
+    historyStart,
+    historyStart + historyPageSize,
+  );
 
   useEffect(() => {
     setHistoryPage(1);
-  }, [filter, propertyFilter, searchQuery]);
+  }, [filter, propertyFilter, searchQuery, titleFilter]);
 
   useEffect(() => {
     setHistoryPage((current) => Math.min(current, historyPageCount));
@@ -510,7 +525,7 @@ function RequestsPage({ notify }) {
 
   async function submit(event) {
     event.preventDefault();
-    const cleanTitle = title.trim();
+    const cleanTitle = currentPreset.titleCode ?? customTitle.trim();
     const cleanContent = content.trim();
     const selectedStay = activeStays.find(
       (stay) => stay.contractId === selectedContractId,
@@ -521,6 +536,12 @@ function RequestsPage({ notify }) {
     }
     if (!cleanTitle) {
       setError("Tiêu đề yêu cầu không được để trống.");
+      return;
+    }
+    if (!currentPreset.titleCode && isRequestTitleCode(cleanTitle)) {
+      setError(
+        "Tiêu đề này trùng với mã loại yêu cầu. Vui lòng nhập tiêu đề khác.",
+      );
       return;
     }
     if (!cleanContent) {
@@ -539,8 +560,7 @@ function RequestsPage({ notify }) {
       setRequests((current) => [created, ...current]);
       setHistoryPage(1);
       setSelectedPreset("repair");
-      setTitle(REQUEST_PRESETS[0].defaultTitle);
-      setIsCustomTitle(false);
+      setCustomTitle("");
       setContent("");
       setSelectedRequest(created);
       notify?.("Đã gửi yêu cầu tới chủ trọ thành công.");
@@ -736,58 +756,34 @@ function RequestsPage({ notify }) {
               </div>
             </div>
 
-            {/* Tiêu đề yêu cầu: hiển thị input khi chọn "Khác" hoặc khi người dùng muốn sửa */}
             <div className="tn-req-form-group">
-              {isCustomTitle || selectedPreset === "other" ? (
+              {selectedPreset === "other" ? (
                 <label className="tn-req-label">
                   <div className="tn-req-label-row">
                     <span>
                       Tiêu đề yêu cầu <span className="tn-req-required">*</span>
                     </span>
-                    {selectedPreset !== "other" && (
-                      <button
-                        type="button"
-                        className="tn-req-label-link"
-                        onClick={() => {
-                          setIsCustomTitle(false);
-                          setTitle(currentPreset.defaultTitle);
-                        }}
-                      >
-                        Dùng tiêu đề mẫu
-                      </button>
-                    )}
                   </div>
                   <input
-                    value={title}
+                    value={customTitle}
                     onChange={(event) => {
-                      setTitle(event.target.value);
+                      setCustomTitle(event.target.value);
                       setError("");
                     }}
                     maxLength={250}
-                    placeholder={
-                      selectedPreset === "other"
-                        ? "Ví dụ: Đăng ký thêm xe máy, xin cấp lại chìa khóa..."
-                        : "Nhập tiêu đề yêu cầu..."
-                    }
+                    placeholder="Ví dụ: Đăng ký thêm xe máy, xin cấp lại chìa khóa..."
                     required
-                    autoFocus={selectedPreset === "other"}
+                    autoFocus
                   />
                 </label>
               ) : (
                 <div className="tn-req-title-preview">
                   <div className="tn-req-title-preview__content">
                     <small>Tiêu đề áp dụng</small>
-                    <strong>{title}</strong>
+                    <strong>
+                      {getRequestDisplayTitle(currentPreset.titleCode)}
+                    </strong>
                   </div>
-                  <button
-                    type="button"
-                    className="tn-req-title-preview__edit-btn"
-                    onClick={() => setIsCustomTitle(true)}
-                    title="Chỉnh sửa chi tiết tiêu đề nếu muốn"
-                  >
-                    <PenLine size={13} aria-hidden="true" />
-                    <span>Sửa tiêu đề</span>
-                  </button>
                 </div>
               )}
             </div>
@@ -878,6 +874,22 @@ function RequestsPage({ notify }) {
               )}
             </div>
 
+            <div className="tn-req-prop-filter">
+              <select
+                value={titleFilter}
+                onChange={(e) => setTitleFilter(e.target.value)}
+                aria-label="Lọc theo loại yêu cầu"
+              >
+                <option value="">Tất cả loại yêu cầu</option>
+                {Object.entries(REQUEST_TITLE_LABELS).map(([code, label]) => (
+                  <option key={code} value={code}>
+                    {label}
+                  </option>
+                ))}
+                <option value="other">Khác</option>
+              </select>
+            </div>
+
             {propertyOptions.length > 1 && (
               <div className="tn-req-prop-filter">
                 <select
@@ -964,7 +976,7 @@ function RequestsPage({ notify }) {
                     <div className="tn-req-item-card__head">
                       <div className="tn-req-item-card__title-group">
                         <strong className="tn-req-item-card__title">
-                          {request.title}
+                          {getRequestDisplayTitle(request.title)}
                         </strong>
                         <div className="tn-req-item-card__meta-chips">
                           <span className="tn-req-chip">
@@ -1015,18 +1027,31 @@ function RequestsPage({ notify }) {
                 );
               })}
               {historyPageCount > 1 && (
-                <nav className="tn-req-pagination" aria-label="Phân trang yêu cầu đã gửi">
+                <nav
+                  className="tn-req-pagination"
+                  aria-label="Phân trang yêu cầu đã gửi"
+                >
                   <span aria-live="polite">
-                    {historyStart + 1}–{Math.min(historyStart + historyPageSize, filtered.length)} / {filtered.length} yêu cầu
+                    {historyStart + 1}–
+                    {Math.min(historyStart + historyPageSize, filtered.length)}{" "}
+                    / {filtered.length} yêu cầu
                   </span>
                   <div>
-                    <button type="button" disabled={currentHistoryPage === 1}
-                      onClick={() => setHistoryPage(currentHistoryPage - 1)}>
+                    <button
+                      type="button"
+                      disabled={currentHistoryPage === 1}
+                      onClick={() => setHistoryPage(currentHistoryPage - 1)}
+                    >
                       Trước
                     </button>
-                    <span>Trang {currentHistoryPage} / {historyPageCount}</span>
-                    <button type="button" disabled={currentHistoryPage === historyPageCount}
-                      onClick={() => setHistoryPage(currentHistoryPage + 1)}>
+                    <span>
+                      Trang {currentHistoryPage} / {historyPageCount}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={currentHistoryPage === historyPageCount}
+                      onClick={() => setHistoryPage(currentHistoryPage + 1)}
+                    >
                       Sau
                     </button>
                   </div>

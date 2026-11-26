@@ -2,6 +2,11 @@ import { useEffect, useState } from "react";
 import { Bell } from "lucide-react";
 import { listProperties } from "../services/api/PropertyApi";
 import { requestApi } from "../services/api/requestApi";
+import {
+  getRequestDisplayTitle,
+  matchesRequestTitleFilter,
+  REQUEST_TITLE_LABELS,
+} from "../utils/requestTitles";
 import { Badge, Empty, Heading, Icon } from "../ui";
 
 const statusInfo = {
@@ -32,6 +37,7 @@ export default function LandlordRequestsPage({ notify, navigate }) {
   const [filterPropertyId, setFilterPropertyId] = useState("");
   const [filterStatus, setFilterStatus] = useState("");
   const [filterRead, setFilterRead] = useState("");
+  const [titleFilter, setTitleFilter] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [requests, setRequests] = useState([]);
   const [loadingRequests, setLoadingRequests] = useState(true);
@@ -59,9 +65,11 @@ export default function LandlordRequestsPage({ notify, navigate }) {
         search: searchQuery || undefined,
         page: 1,
         pageSize: 50,
+        allPages: Boolean(titleFilter),
         signal: controller.signal,
       })
       .then((res) => {
+        if (controller.signal.aborted) return;
         const items = res?.data || [];
         setRequests(items);
         if (selectedRequest) {
@@ -80,7 +88,11 @@ export default function LandlordRequestsPage({ notify, navigate }) {
         }
       });
     return () => controller.abort();
-  }, [filterPropertyId, filterStatus, filterRead, searchQuery]);
+  }, [filterPropertyId, filterStatus, filterRead, searchQuery, titleFilter]);
+
+  const visibleRequests = requests.filter((item) =>
+    matchesRequestTitleFilter(item.title, titleFilter),
+  );
 
   async function handleSelectRequest(item) {
     setSelectedRequest(item);
@@ -193,6 +205,24 @@ export default function LandlordRequestsPage({ notify, navigate }) {
               <Icon name="down" size={14} />
             </label>
 
+            <label className="filter-select">
+              <select
+                aria-label="Lọc theo loại yêu cầu"
+                value={titleFilter}
+                onChange={(e) => {
+                  setTitleFilter(e.target.value);
+                  setSelectedRequest(null);
+                }}
+              >
+                <option value="">Tất cả loại yêu cầu</option>
+                {Object.entries(REQUEST_TITLE_LABELS).map(([code, label]) => (
+                  <option key={code} value={code}>{label}</option>
+                ))}
+                <option value="other">Khác</option>
+              </select>
+              <Icon name="down" size={14} />
+            </label>
+
             <div className="search-box">
               <Icon name="search" size={17} />
               <input
@@ -210,9 +240,9 @@ export default function LandlordRequestsPage({ notify, navigate }) {
             />
           ) : requestError ? (
             <Empty title="Không thể tải yêu cầu" description={requestError} />
-          ) : requests.length ? (
+          ) : visibleRequests.length ? (
             <div className="request-grid">
-              {requests.map((item) => {
+              {visibleRequests.map((item) => {
                 const st = statusInfo[item.status] || {
                   label: item.status,
                   badge: "pending",
@@ -246,7 +276,7 @@ export default function LandlordRequestsPage({ notify, navigate }) {
                         <Badge kind={st.badge}>{st.label}</Badge>
                       </div>
                     </div>
-                    <h2>{item.title}</h2>
+                    <h2>{getRequestDisplayTitle(item.title)}</h2>
                     <p style={{ margin: "6px 0", color: "#475569" }}>
                       Người gửi: <strong>{item.senderFullName}</strong>
                       {item.senderPhoneNumber
@@ -306,7 +336,7 @@ export default function LandlordRequestsPage({ notify, navigate }) {
                 >
                   CHI TIẾT YÊU CẦU
                 </span>
-                <h2 style={{ margin: "4px 0 0" }}>{selectedRequest.title}</h2>
+                <h2 style={{ margin: "4px 0 0" }}>{getRequestDisplayTitle(selectedRequest.title)}</h2>
               </div>
               <button
                 type="button"

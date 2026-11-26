@@ -67,9 +67,13 @@ export default function Auth({ route, navigate }) {
   const isChangePassword = route === "change-password";
   const verificationDeadline = verification?.expiresAt;
   const secondsUntilResend = verification
-    ? Math.max(0, Math.ceil((verification.resendAvailableAt - verificationClock) / 1000))
+    ? Math.max(
+        0,
+        Math.ceil((verification.resendAvailableAt - verificationClock) / 1000),
+      )
     : 0;
-  const codeExpired = verification != null && verificationClock >= verificationDeadline;
+  const codeExpired =
+    verification != null && verificationClock >= verificationDeadline;
 
   useEffect(() => {
     if (!isVerifyEmail || verificationDeadline == null) return;
@@ -159,7 +163,8 @@ export default function Auth({ route, navigate }) {
       email,
       role,
       challengeId: receipt.challengeId,
-      resendAvailableAt: now + (Date.parse(receipt.resendAvailableAt) - serverTime),
+      resendAvailableAt:
+        now + (Date.parse(receipt.resendAvailableAt) - serverTime),
       expiresAt: now + (Date.parse(receipt.expiresAt) - serverTime),
     });
     setVerificationClock(now);
@@ -207,10 +212,18 @@ export default function Auth({ route, navigate }) {
       clearEmailVerification();
       if (landlord) {
         setRegistrationName(form.fullName.trim());
-        setRegistration((current) => ({ ...current, password: "", confirmPassword: "" }));
+        setRegistration((current) => ({
+          ...current,
+          password: "",
+          confirmPassword: "",
+        }));
         navigate("pending");
       } else {
-        setTenantReg((current) => ({ ...current, password: "", confirmPassword: "" }));
+        setTenantReg((current) => ({
+          ...current,
+          password: "",
+          confirmPassword: "",
+        }));
         setLogin({ identity: email, password: "" });
         setLoginNotice("Tạo tài khoản thành công. Bạn có thể đăng nhập.");
         navigate("login");
@@ -230,7 +243,9 @@ export default function Auth({ route, navigate }) {
       const { email, role } = verification;
       const result = await requestRegistrationEmailCode({ email, role });
       setEmailChallenge(email, role, result.data);
-      setVerificationNotice("Đã gửi mã mới. Vui lòng kiểm tra hộp thư của bạn.");
+      setVerificationNotice(
+        "Đã gửi mã mới. Vui lòng kiểm tra hộp thư của bạn.",
+      );
     } catch (err) {
       setError(err.message || "Không thể gửi mã mới. Vui lòng thử lại.");
     } finally {
@@ -398,28 +413,59 @@ export default function Auth({ route, navigate }) {
                   title="Mã xác minh gồm 6 chữ số, ví dụ 333-333"
                   placeholder="000-000"
                   className="auth-verification-code"
-                  value={emailCode.length > 3 ? `${emailCode.slice(0, 3)}-${emailCode.slice(3)}` : emailCode}
-                  onChange={(event) => setEmailCode(event.target.value.replace(/[^0-9]/g, "").slice(0, 6))}
+                  value={
+                    emailCode.length > 3
+                      ? `${emailCode.slice(0, 3)}-${emailCode.slice(3)}`
+                      : emailCode
+                  }
+                  onChange={(event) =>
+                    setEmailCode(
+                      event.target.value.replace(/[^0-9]/g, "").slice(0, 6),
+                    )
+                  }
                   disabled={isSubmitting || codeExpired}
                   required
                 />
               </Field>
               {verificationNotice && <p role="status">{verificationNotice}</p>}
-              {codeExpired && <p role="status">Mã đã hết hạn. Vui lòng gửi lại mã.</p>}
-              {error && <p className="form-error" role="alert">{error}</p>}
-              <button className="button button--primary full-width auth-submit" type="submit" disabled={isSubmitting || codeExpired}>
+              {codeExpired && (
+                <p role="status">Mã đã hết hạn. Vui lòng gửi lại mã.</p>
+              )}
+              {error && (
+                <p className="form-error" role="alert">
+                  {error}
+                </p>
+              )}
+              <button
+                className="button button--primary full-width auth-submit"
+                type="submit"
+                disabled={isSubmitting || codeExpired}
+              >
                 {isSubmitting ? "Đang xử lý..." : "Xác minh và tạo tài khoản"}
               </button>
             </form>
             <div className="auth-register auth-verification-actions">
-              <button type="button" onClick={resendEmailCode} disabled={isSubmitting || secondsUntilResend > 0}>
-                {secondsUntilResend > 0 ? `Gửi lại mã (${secondsUntilResend}s)` : "Gửi lại mã"}
+              <button
+                type="button"
+                onClick={resendEmailCode}
+                disabled={isSubmitting || secondsUntilResend > 0}
+              >
+                {secondsUntilResend > 0
+                  ? `Gửi lại mã (${secondsUntilResend}s)`
+                  : "Gửi lại mã"}
               </button>
-              <button type="button" disabled={isSubmitting} onClick={() => {
-                const registrationRoute = verification.role === "Landlord" ? "register" : "tenant-register";
-                clearEmailVerification();
-                navigate(registrationRoute);
-              }}>
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => {
+                  const registrationRoute =
+                    verification.role === "Landlord"
+                      ? "register"
+                      : "tenant-register";
+                  clearEmailVerification();
+                  navigate(registrationRoute);
+                }}
+              >
                 Sửa email
               </button>
             </div>
@@ -427,7 +473,9 @@ export default function Auth({ route, navigate }) {
         ) : isVerifyEmail ? (
           <div className="auth-card">
             <h2>Tiếp tục đăng ký</h2>
-            <p className="auth-subtitle">Điền thông tin đăng ký để nhận mã xác minh email.</p>
+            <p className="auth-subtitle">
+              Điền thông tin đăng ký để nhận mã xác minh email.
+            </p>
             <Button className="full-width" onClick={() => navigate("login")}>
               Về trang đăng nhập
             </Button>
@@ -441,8 +489,8 @@ export default function Auth({ route, navigate }) {
             <h2>Hồ sơ đang chờ duyệt</h2>
             <p>
               Chào {registrationName || "bạn"}, email đăng ký chủ trọ đã được
-              xác minh. Sau khi quản trị viên phê duyệt, bạn có thể đăng
-              nhập để quản lý khu trọ.
+              xác minh. Sau khi quản trị viên phê duyệt, bạn có thể đăng nhập để
+              quản lý khu trọ.
             </p>
             <Button
               className="full-width"
@@ -472,11 +520,14 @@ export default function Auth({ route, navigate }) {
             <div className="notice" role="status">
               <Icon name="alert" size={18} />
               <span>
-                Sau khi xác minh email, bạn có thể đăng nhập và nhận đề nghị hợp đồng.
-                Thông tin SĐT và CCCD tự khai có trạng thái <strong>Chưa xác minh</strong>.
+                Sau khi xác minh email, bạn có thể đăng nhập và nhận đề nghị hợp
+                đồng. Thông tin SĐT và CCCD tự khai có trạng thái{" "}
+                <strong>Chưa xác minh</strong>.
               </span>
             </div>
-            <form onSubmit={(event) => submitRegistrationDetails(event, "Tenant")}>
+            <form
+              onSubmit={(event) => submitRegistrationDetails(event, "Tenant")}
+            >
               <div className="form-section-title">
                 Thông tin định danh & liên hệ
               </div>
@@ -609,9 +660,7 @@ export default function Auth({ route, navigate }) {
                 type="submit"
                 disabled={isSubmitting}
               >
-                {isSubmitting
-                  ? "Đang gửi mã..."
-                  : "Gửi mã xác minh"}
+                {isSubmitting ? "Đang gửi mã..." : "Gửi mã xác minh"}
               </button>
             </form>
           </div>
@@ -632,7 +681,9 @@ export default function Auth({ route, navigate }) {
             <p className="auth-subtitle">
               Điền thông tin và xác minh email để gửi hồ sơ xét duyệt.
             </p>
-            <form onSubmit={(event) => submitRegistrationDetails(event, "Landlord")}>
+            <form
+              onSubmit={(event) => submitRegistrationDetails(event, "Landlord")}
+            >
               <div className="form-section-title">Thông tin tài khoản</div>
               <div className="form-grid">
                 <Field label="Tên đăng nhập" required>
