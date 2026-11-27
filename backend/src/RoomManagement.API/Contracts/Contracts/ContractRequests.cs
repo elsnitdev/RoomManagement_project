@@ -21,9 +21,9 @@ public sealed record CreateContractRequest(
     IReadOnlyList<InitialRoomServiceInput>? RoomServices = null,
     IReadOnlyList<CreateContractMemberInput>? Members = null)
 {
-  public CreateContractInput ToInput() => new(RoomId, ContractCode, StartDate,
-      EndDate, MonthlyRent, DepositAmount, PaymentDueDay, Note,
-      DepositPaymentStatus, DepositPaymentMethod, DepositPaidAt, TenancyMode, RoomServices, Members);
+    public CreateContractInput ToInput() => new(RoomId, ContractCode, StartDate,
+        EndDate, MonthlyRent, DepositAmount, PaymentDueDay, Note,
+        DepositPaymentStatus, DepositPaymentMethod, DepositPaidAt, TenancyMode, RoomServices, Members);
 }
 
 public sealed record AddContractTenantRequest(
@@ -32,7 +32,7 @@ public sealed record AddContractTenantRequest(
     bool IsContactPerson = false,
     ContractTenantRole Role = ContractTenantRole.ContractParty)
 {
-  public AddContractTenantInput ToInput() => new(TenantId, JoinDate, IsContactPerson, Role);
+    public AddContractTenantInput ToInput() => new(TenantId, JoinDate, IsContactPerson, Role);
 }
 
 public sealed record AddContractUserRequest([Required, EmailAddress] string Email,
@@ -47,7 +47,8 @@ public sealed record ContractMeterReadingRequest([property: JsonRequired] Utilit
 public sealed record CompleteContractSettlementRequest(
     [Required] string DepositDisposition,
     [property: JsonRequired] decimal RefundAmount,
-    [StringLength(1000)] string? Note);
+    [StringLength(1000)] string? Note,
+    bool AllowUnpaidClose = false);
 public sealed record ApplyDepositRequest([property: JsonRequired] Guid InvoiceId,
     [property: JsonRequired] decimal Amount, [Required] string Reason,
     [Required] string IdempotencyKey);

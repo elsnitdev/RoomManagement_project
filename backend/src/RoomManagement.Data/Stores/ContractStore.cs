@@ -138,8 +138,10 @@ public sealed class ContractStore : IContractStore
                          orderby link.JoinDate, link.Id
                          select new ContractMemberInfo(link.Id, profile.FullName, link.JoinDate,
                              link.LeaveDate, link.IsContactPerson, link.Role)
-                         { InvitationAcceptedOfferVersion = link.InvitationAcceptedOfferVersion,
-                           InvitationAcceptedAt = link.InvitationAcceptedAt }).ToListAsync(ct);
+                         {
+                           InvitationAcceptedOfferVersion = link.InvitationAcceptedOfferVersion,
+                           InvitationAcceptedAt = link.InvitationAcceptedAt
+                         }).ToListAsync(ct);
 
     var tenantRows = await (from link in _db.ContractTenants.AsNoTracking()
                             join profile in _db.TenantProfiles.AsNoTracking() on link.TenantId equals profile.Id
@@ -148,10 +150,13 @@ public sealed class ContractStore : IContractStore
                             orderby link.JoinDate, link.Id
                             select new ContractTenantInfo(link.Id, profile.Id, profile.UserId, profile.FullName,
                                 profile.PhoneNumber, profile.Email, link.JoinDate, link.LeaveDate, link.IsContactPerson)
-                            { Role = link.Role, ResidenceApprovedAt = link.ResidenceApprovedAt,
+                            {
+                              Role = link.Role,
+                              ResidenceApprovedAt = link.ResidenceApprovedAt,
                               ResidenceApprovedByUserId = link.ResidenceApprovedByUserId,
                               InvitationAcceptedOfferVersion = link.InvitationAcceptedOfferVersion,
-                              InvitationAcceptedAt = link.InvitationAcceptedAt }).ToListAsync(ct);
+                              InvitationAcceptedAt = link.InvitationAcceptedAt
+                            }).ToListAsync(ct);
     var linkIds = tenantRows.Select(x => x.Id).ToArray();
     var currentCommitments = await _db.MemberCommitments.AsNoTracking()
         .Where(x => linkIds.Contains(x.ContractTenantId) && x.SupersededAt == null &&
@@ -208,7 +213,8 @@ public sealed class ContractStore : IContractStore
     var drafts = await _db.Invoices.AnyAsync(x => x.ContractId == contract.Id && x.Status == InvoiceStatus.Draft, ct);
 
     return new ContractDetail(contract, roomNumber, tenants, outstanding, deposit, settled, drafts,
-        moveOutNotices) { Members = members };
+        moveOutNotices)
+    { Members = members };
   }
 
   //GetDetailOwnedAsync – Lấy chi tiết hợp đồng thuộc quyền sở hữu của chủ trọ.
@@ -484,11 +490,15 @@ public sealed class ContractStore : IContractStore
     {
       _db.UserNotifications.Add(new UserNotification
       {
-        Id = Guid.NewGuid(), UserId = profile.UserId!, Type = "ContractInvitation",
+        Id = Guid.NewGuid(),
+        UserId = profile.UserId!,
+        Type = "ContractInvitation",
         Title = $"Lời mời tham gia hợp đồng {contract.ContractCode}",
         Message = "Bạn được thêm vào hợp đồng. Hãy xác nhận lời mời để được tính là thành viên phòng.",
-        ContractId = contract.Id, PropertyId = room.PropertyId,
-        ActorUserId = approvingLandlordId, EventKey = $"contract-member-invitation:{contract.Id}:{row.Id}",
+        ContractId = contract.Id,
+        PropertyId = room.PropertyId,
+        ActorUserId = approvingLandlordId,
+        EventKey = $"contract-member-invitation:{contract.Id}:{row.Id}",
         CreatedAt = DateTime.UtcNow
       });
     }
@@ -960,9 +970,18 @@ public sealed class ContractStore : IContractStore
           year == current.StartDate.Year && month == current.StartDate.Month)
         throw new BusinessException(BusinessErrorType.Conflict, "CONTRACT_READING_HANDOVER_GAP", "Chỉ số đầu của người thuê mới phải bằng chỉ số bàn giao trước.");
     }
-    var reading = new MeterReading { Id = Guid.NewGuid(), ContractId = contract.Id, RoomId = contract.RoomId,
-        MeterType = type, Year = year, Month = month, PreviousValue = previousValue,
-        CurrentValue = currentValue, RecordedAt = DateTime.UtcNow };
+    var reading = new MeterReading
+    {
+      Id = Guid.NewGuid(),
+      ContractId = contract.Id,
+      RoomId = contract.RoomId,
+      MeterType = type,
+      Year = year,
+      Month = month,
+      PreviousValue = previousValue,
+      CurrentValue = currentValue,
+      RecordedAt = DateTime.UtcNow
+    };
     _db.MeterReadings.Add(reading);
     await SaveAsync(ct);
     await tx.CommitAsync(ct);
@@ -1021,8 +1040,18 @@ public sealed class ContractStore : IContractStore
         if (!history.Contains(UtilityType.Water)) water = opening.OpeningWater;
       }
     }
-    var snapshot = JsonSerializer.Serialize(new { contract.Id, contract.Status, contract.StartDate, contract.EndDate,
-        contract.HandoverOn, target, readings, electricity, water });
+    var snapshot = JsonSerializer.Serialize(new
+    {
+      contract.Id,
+      contract.Status,
+      contract.StartDate,
+      contract.EndDate,
+      contract.HandoverOn,
+      target,
+      readings,
+      electricity,
+      water
+    });
     return new(missing, electricity, water)
     {
       Version = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(snapshot))),
@@ -1051,7 +1080,7 @@ public sealed class ContractStore : IContractStore
   }
 
   public async Task CompleteSettlementAsync(Contract contract, string disposition, decimal refundAmount,
-      string? note, CancellationToken ct, string? actorUserId = null)
+      string? note, CancellationToken ct, string? actorUserId = null, bool allowUnpaidClose = false)
   {
     await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
     await _db.Rooms.FromSqlInterpolated($"SELECT * FROM dbo.Rooms WITH (UPDLOCK, HOLDLOCK) WHERE Id = {contract.RoomId}")
@@ -1072,11 +1101,22 @@ public sealed class ContractStore : IContractStore
         throw new BusinessException(BusinessErrorType.Conflict, "CONTRACT_MONTHLY_INVOICE_MISSING",
             "Còn tháng thuê chưa có hóa đơn đã phát hành.");
     }
-    if (!await _db.Invoices.AnyAsync(x => x.ContractId == contract.Id && x.InvoiceType == InvoiceType.Monthly &&
-        x.BillingYear == handoverOn.Year && x.BillingMonth == handoverOn.Month && x.Status == InvoiceStatus.Issued, ct) ||
-        await _db.Invoices.AnyAsync(x => x.ContractId == contract.Id && x.Status == InvoiceStatus.Draft, ct) ||
-        await _db.InvoiceBalances.AnyAsync(x => x.ContractId == contract.Id && x.Status == "Issued" && x.RemainingAmount > 0, ct))
-      throw new BusinessException(BusinessErrorType.Conflict, "CONTRACT_FINANCIALS_OPEN", "Hóa đơn cuối hoặc công nợ chưa tất toán.");
+    // validate kiểm tra điều kiện hợp đồng 
+    var finalIssued = await _db.Invoices.AnyAsync(x => x.ContractId == contract.Id && x.InvoiceType == InvoiceType.Monthly &&
+    x.BillingYear == handoverOn.Year && x.BillingMonth == handoverOn.Month && x.Status == InvoiceStatus.Issued, ct);
+    var hasDraftInvoices = await _db.Invoices.AnyAsync(x => x.ContractId == contract.Id && x.Status == InvoiceStatus.Draft, ct);
+    var outstandingAmount = await _db.InvoiceBalances.AsNoTracking()
+      .Where(x => x.ContractId == contract.Id && x.Status == "Issued" && x.RemainingAmount > 0)
+      .SumAsync(x => (decimal?)x.RemainingAmount, ct) ?? 0;
+
+    if (!finalIssued || hasDraftInvoices || (outstandingAmount > 0 && !allowUnpaidClose))
+    { throw new BusinessException(BusinessErrorType.Conflict, "CONTRACT_FINANCIALS_OPEN", "Hóa đơn cuối hoặc công nợ chưa tất toán."); }
+    if (allowUnpaidClose && outstandingAmount > 0 && string.IsNullOrWhiteSpace(note))
+    {
+      throw new BusinessException(BusinessErrorType.Validation, "CONTRACT_SETTLEMENT_INVALID",
+          "Cần nhập lý do khi đóng hợp đồng còn công nợ treo.");
+    }
+
     var held = await _db.ContractDepositBalances.Where(x => x.ContractId == contract.Id)
         .SumAsync(x => (decimal?)x.DepositHeld, ct) ?? 0;
     if (disposition == "NoDeposit" && (held != 0 || refundAmount != 0) ||
@@ -1089,16 +1129,30 @@ public sealed class ContractStore : IContractStore
           "Số tiền hoàn và phương án xử lý cọc không khớp với số cọc đang giữ hoặc thiếu lý do giữ cọc.");
     if (await _db.ContractSettlements.AnyAsync(x => x.ContractId == contract.Id, ct))
       throw new BusinessException(BusinessErrorType.Conflict, "CONTRACT_ALREADY_SETTLED", "Hợp đồng đã có bản ghi tất toán.");
-    _db.ContractSettlements.Add(new ContractSettlement { Id = Guid.NewGuid(), ContractId = contract.Id,
-        SettlementDate = VietnamDate.Today, DepositAmount = held, OutstandingAmount = 0,
-        DamageFee = 0, OtherFee = 0, RefundAmount = refundAmount,
-        ForfeitedAmount = disposition is "PartialRefund" or "Forfeited" ? held - refundAmount : 0,
-        DepositDisposition = disposition, Note = note, CreatedAt = DateTime.UtcNow });
+    _db.ContractSettlements.Add(new ContractSettlement
+    {
+      Id = Guid.NewGuid(),
+      ContractId = contract.Id,
+      SettlementDate = VietnamDate.Today,
+      DepositAmount = held,
+      OutstandingAmount = outstandingAmount,
+      DamageFee = 0,
+      OtherFee = 0,
+      RefundAmount = refundAmount,
+      ForfeitedAmount = disposition is "PartialRefund" or "Forfeited" ? held - refundAmount : 0,
+      DepositDisposition = disposition,
+      Note = note,
+      CreatedAt = DateTime.UtcNow
+    });
     contract.Status = ContractStatus.Terminated;
     contract.ClosedOn = VietnamDate.Today;
     contract.UpdatedAt = DateTime.UtcNow;
-    await NotifyContractTenantsAsync(contract.Id, "ContractSettled", "Hoàn tất tất toán hợp đồng",
-        $"Hợp đồng {contract.ContractCode} đã hoàn tất tất toán tiền cọc ({disposition}).", actorUserId, ct);
+
+    var settledMessage = outstandingAmount > 0
+    ? $"Hợp đồng {contract.ContractCode} đã kết thúc chờ hoàn tất thanh toán ({disposition}). Công nợ còn lại cần thanh toán: {outstandingAmount:N0} ₫."
+    : $"Hợp đồng {contract.ContractCode} đã hoàn tất tất toán tiền cọc ({disposition}).";
+
+    await NotifyContractTenantsAsync(contract.Id, "ContractSettled", "Hoàn tất tất toán hợp đồng", settledMessage, actorUserId, ct);
     await SaveAsync(ct);
     await tx.CommitAsync(ct);
   }
@@ -1161,9 +1215,17 @@ public sealed class ContractStore : IContractStore
         .SumAsync(x => (decimal?)x.DepositHeld, ct) ?? 0;
     if (amount > balance.RemainingAmount || amount > depositHeld)
       throw new BusinessException(BusinessErrorType.Conflict, "DEPOSIT_AMOUNT_EXCEEDS_BALANCE", "Khoản cấn trừ vượt công nợ hoặc tiền cọc đang giữ.");
-    var application = new DepositApplication { Id = Guid.NewGuid(), ContractId = contract.Id,
-        TargetInvoiceId = invoiceId, Amount = amount, Reason = reason, IdempotencyKey = idempotencyKey,
-        AppliedByUserId = ownerId, AppliedAt = DateTime.UtcNow };
+    var application = new DepositApplication
+    {
+      Id = Guid.NewGuid(),
+      ContractId = contract.Id,
+      TargetInvoiceId = invoiceId,
+      Amount = amount,
+      Reason = reason,
+      IdempotencyKey = idempotencyKey,
+      AppliedByUserId = ownerId,
+      AppliedAt = DateTime.UtcNow
+    };
     _db.DepositApplications.Add(application);
     await SaveAsync(ct);
     await tx.CommitAsync(ct);
@@ -1218,10 +1280,17 @@ public sealed class ContractStore : IContractStore
         {
           profile = new TenantProfile
           {
-            Id = Guid.NewGuid(), UserId = userId, OwnerLandlordUserId = null,
-            CreatedByUserId = userId, FullName = user.FullName ?? user.UserName,
-            PhoneNumber = user.PhoneNumber, Email = user.Email, CitizenId = user.CitizenId,
-            DateOfBirth = user.DateOfBirth, PermanentAddress = user.Address, CreatedAt = DateTime.UtcNow
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            OwnerLandlordUserId = null,
+            CreatedByUserId = userId,
+            FullName = user.FullName ?? user.UserName,
+            PhoneNumber = user.PhoneNumber,
+            Email = user.Email,
+            CitizenId = user.CitizenId,
+            DateOfBirth = user.DateOfBirth,
+            PermanentAddress = user.Address,
+            CreatedAt = DateTime.UtcNow
           };
           _db.TenantProfiles.Add(profile);
         }
@@ -1232,8 +1301,12 @@ public sealed class ContractStore : IContractStore
               "Người đại diện cần có họ tên và số điện thoại hoặc email.");
         _db.ContractTenants.Add(new ContractTenant
         {
-          Id = Guid.NewGuid(), ContractId = contract.Id, TenantId = profile.Id,
-          JoinDate = contract.StartDate, IsContactPerson = member.IsContactPerson, Role = member.Role,
+          Id = Guid.NewGuid(),
+          ContractId = contract.Id,
+          TenantId = profile.Id,
+          JoinDate = contract.StartDate,
+          IsContactPerson = member.IsContactPerson,
+          Role = member.Role,
           OnlineRulesRequired = false,
           ResidenceApprovedAt = member.Role == ContractTenantRole.AuthorizedOccupant ? DateTime.UtcNow : null,
           ResidenceApprovedByUserId = member.Role == ContractTenantRole.AuthorizedOccupant ? ownerId : null,
@@ -1287,9 +1360,16 @@ public sealed class ContractStore : IContractStore
         var price = wanted.CustomPrice ?? catalog[wanted.ServiceId].DefaultPrice;
         if (active.Any(x => x.ServiceId == wanted.ServiceId &&
             (x.StartDate == effective || x.Quantity == wanted.Quantity && x.CustomPrice == price))) continue;
-        _db.RoomServices.Add(new RoomManagement.Domain.Entities.RoomService { Id = Guid.NewGuid(), RoomId = room.Id,
-            ServiceId = wanted.ServiceId, Quantity = wanted.Quantity, CustomPrice = price,
-            StartDate = effective, CreatedAt = DateTime.UtcNow });
+        _db.RoomServices.Add(new RoomManagement.Domain.Entities.RoomService
+        {
+          Id = Guid.NewGuid(),
+          RoomId = room.Id,
+          ServiceId = wanted.ServiceId,
+          Quantity = wanted.Quantity,
+          CustomPrice = price,
+          StartDate = effective,
+          CreatedAt = DateTime.UtcNow
+        });
       }
     }
 
@@ -1690,11 +1770,26 @@ public sealed class ContractStore : IContractStore
         .OrderBy(x => x.PageOrder).ThenBy(x => x.Id).ToListAsync(ct);
     var snapshot = JsonSerializer.Serialize(new
     {
-      tracked.ContractCode, tracked.RoomId, roomInfo.RoomNumber, PropertyName = roomInfo.Name,
-      tracked.StartDate, tracked.EndDate, tracked.MonthlyRent, tracked.DepositAmount,
-      tracked.PaymentDueDay, tracked.Note, TenancyMode = tracked.TenancyMode.ToString(),
-      People = people.Select(x => new { x.Link.TenantId, x.UserId, x.FullName, x.Link.JoinDate,
-          x.Link.IsContactPerson, Role = x.Link.Role.ToString() }),
+      tracked.ContractCode,
+      tracked.RoomId,
+      roomInfo.RoomNumber,
+      PropertyName = roomInfo.Name,
+      tracked.StartDate,
+      tracked.EndDate,
+      tracked.MonthlyRent,
+      tracked.DepositAmount,
+      tracked.PaymentDueDay,
+      tracked.Note,
+      TenancyMode = tracked.TenancyMode.ToString(),
+      People = people.Select(x => new
+      {
+        x.Link.TenantId,
+        x.UserId,
+        x.FullName,
+        x.Link.JoinDate,
+        x.Link.IsContactPerson,
+        Role = x.Link.Role.ToString()
+      }),
       Documents = documents.Select(x => new { x.Id, x.Sha256, x.PageOrder, x.FileType })
     });
     var hash = ValidateResentOfferTerms(tracked, snapshot);
@@ -1726,9 +1821,15 @@ public sealed class ContractStore : IContractStore
     foreach (var document in documents) document.OfferVersion = tracked.OfferVersion;
     _db.ContractOfferEvents.Add(new ContractOfferEvent
     {
-      Id = Guid.NewGuid(), ContractId = tracked.Id, OfferVersion = tracked.OfferVersion,
-      Action = "InvitationSent", TermsHash = tracked.OfferTermsHash,
-      RulesVersionId = Guid.Empty, SnapshotJson = snapshot, ActorUserId = actorUserId, CreatedAt = now
+      Id = Guid.NewGuid(),
+      ContractId = tracked.Id,
+      OfferVersion = tracked.OfferVersion,
+      Action = "InvitationSent",
+      TermsHash = tracked.OfferTermsHash,
+      RulesVersionId = Guid.Empty,
+      SnapshotJson = snapshot,
+      ActorUserId = actorUserId,
+      CreatedAt = now
     });
     if (tracked.OfferResponseDeadline is not null)
       await NotifyResentOfferAsync(tracked, actorUserId, ct);
@@ -1968,10 +2069,15 @@ public sealed class ContractStore : IContractStore
     tracked.UpdatedAt = now;
     _db.ContractOfferEvents.Add(new ContractOfferEvent
     {
-      Id = Guid.NewGuid(), ContractId = tracked.Id, OfferVersion = tracked.OfferVersion,
-      Action = "InvitationConfirmed", TermsHash = tracked.OfferTermsHash ?? string.Empty,
-      RulesVersionId = Guid.Empty, SnapshotJson = tracked.OfferSnapshotJson ?? "{}",
-      ActorUserId = userId, CreatedAt = now
+      Id = Guid.NewGuid(),
+      ContractId = tracked.Id,
+      OfferVersion = tracked.OfferVersion,
+      Action = "InvitationConfirmed",
+      TermsHash = tracked.OfferTermsHash ?? string.Empty,
+      RulesVersionId = Guid.Empty,
+      SnapshotJson = tracked.OfferSnapshotJson ?? "{}",
+      ActorUserId = userId,
+      CreatedAt = now
     });
     if (tracked.OfferResponseDeadline is not null)
       await NotifyOfferOutcomeAsync(tracked, "ContractOfferConfirmed", "Người thuê đã xác nhận đề nghị",
@@ -2027,10 +2133,15 @@ public sealed class ContractStore : IContractStore
     link.InvitationAcceptedByUserId = userId;
     _db.ContractOfferEvents.Add(new ContractOfferEvent
     {
-      Id = Guid.NewGuid(), ContractId = tracked.Id, OfferVersion = tracked.OfferVersion,
-      Action = "MemberJoined", TermsHash = tracked.OfferTermsHash ?? string.Empty,
-      RulesVersionId = Guid.Empty, SnapshotJson = tracked.OfferSnapshotJson ?? "{}",
-      ActorUserId = userId, CreatedAt = now
+      Id = Guid.NewGuid(),
+      ContractId = tracked.Id,
+      OfferVersion = tracked.OfferVersion,
+      Action = "MemberJoined",
+      TermsHash = tracked.OfferTermsHash ?? string.Empty,
+      RulesVersionId = Guid.Empty,
+      SnapshotJson = tracked.OfferSnapshotJson ?? "{}",
+      ActorUserId = userId,
+      CreatedAt = now
     });
     await SaveAsync(ct);
     await transaction.CommitAsync(ct);
@@ -2156,10 +2267,15 @@ public sealed class ContractStore : IContractStore
       contract.UpdatedAt = utcNow;
       _db.ContractOfferEvents.Add(new ContractOfferEvent
       {
-        Id = Guid.NewGuid(), ContractId = id, OfferVersion = contract.OfferVersion,
-        Action = "TenantResponseTimedOut", TermsHash = contract.OfferTermsHash ?? string.Empty,
+        Id = Guid.NewGuid(),
+        ContractId = id,
+        OfferVersion = contract.OfferVersion,
+        Action = "TenantResponseTimedOut",
+        TermsHash = contract.OfferTermsHash ?? string.Empty,
         RulesVersionId = contract.OfferRulesVersionId ?? Guid.Empty,
-        SnapshotJson = contract.OfferSnapshotJson ?? "{}", ActorUserId = "system", CreatedAt = utcNow
+        SnapshotJson = contract.OfferSnapshotJson ?? "{}",
+        ActorUserId = "system",
+        CreatedAt = utcNow
       });
       await NotifyOfferOutcomeAsync(contract, "ContractOfferTimedOut", "Đề nghị đã hết hạn phản hồi",
           $"Phiên bản {contract.OfferVersion} của hợp đồng {contract.ContractCode} đã hết 72 giờ phản hồi và được chuyển sang chờ chủ trọ duyệt.",
@@ -2179,7 +2295,7 @@ public sealed class ContractStore : IContractStore
 
     var userIds = await (from link in _db.ContractTenants.AsNoTracking()
                          join profile in _db.TenantProfiles.AsNoTracking() on link.TenantId equals profile.Id
-                          where link.ContractId == contractId && profile.UserId != null
+                         where link.ContractId == contractId && profile.UserId != null
                          select profile.UserId!)
                          .Distinct()
                          .ToListAsync(ct);

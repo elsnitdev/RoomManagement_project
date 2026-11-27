@@ -132,10 +132,13 @@ public sealed class ContractsController : ControllerBase
 
     [HttpPost("{contractId:guid}/complete-settlement")]
     public async Task<IActionResult> CompleteSettlement(Guid propertyId, Guid contractId,
-        [FromBody] CompleteContractSettlementRequest request, CancellationToken ct) =>
-        Ok(new ApiResponse<ContractResponse>(ContractResponse.From(
+     [FromBody] CompleteContractSettlementRequest request, CancellationToken ct)
+    {
+        return Ok(new ApiResponse<ContractResponse>(ContractResponse.From(
             await _service.CompleteSettlementAsync(propertyId, contractId,
-                request.DepositDisposition, request.RefundAmount, request.Note, ct))));
+             request.DepositDisposition, request.RefundAmount, request.Note, ct, request.AllowUnpaidClose)
+        )));
+    }
 
     [HttpPost("{contractId:guid}/apply-deposit")]
     public async Task<IActionResult> ApplyDeposit(Guid propertyId, Guid contractId,

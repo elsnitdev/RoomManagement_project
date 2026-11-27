@@ -295,16 +295,16 @@ public sealed class ContractService
   }
 
   public async Task<Contract> CompleteSettlementAsync(Guid propertyId, Guid contractId,
-      string disposition, decimal refundAmount, string? note, CancellationToken ct)
+      string disposition, decimal refundAmount, string? note, CancellationToken ct, bool allowUnpaidClose = false)
   {
     var context = await PropertyOperatorAsync(propertyId, ct);
     var contract = await GetAsync(propertyId, contractId, ct);
     if (contract.Status != ContractStatus.PendingSettlement ||
         disposition is not ("Refunded" or "PartialRefund" or "Forfeited" or "Offset" or "NoDeposit") || refundAmount < 0 ||
         refundAmount != decimal.Round(refundAmount, 2) || note is { Length: > 1000 } ||
-        disposition is "PartialRefund" or "Forfeited" && string.IsNullOrWhiteSpace(note))
+        (disposition is "PartialRefund" or "Forfeited" || allowUnpaidClose) && string.IsNullOrWhiteSpace(note))
       throw new BusinessException(BusinessErrorType.Validation, "CONTRACT_SETTLEMENT_INVALID", "Thông tin tất toán không hợp lệ.");
-    await _store.CompleteSettlementAsync(contract, disposition, refundAmount, note, ct, context.ActorUserId);
+    await _store.CompleteSettlementAsync(contract, disposition, refundAmount, note?.Trim(), ct, context.ActorUserId, allowUnpaidClose);
     await _store.RecordClosedActorAsync(contractId, context.ActorUserId, ct);
     return contract;
   }

@@ -8,13 +8,13 @@ public sealed class SettlementOverviewService(ContractService contracts, IInvoic
 {
     public static string DeterminePhase(ContractStatus status, bool finalIssued,
         bool hasOpenInvoices, bool hasMissingMonthlyPeriods) => status switch
-    {
-        ContractStatus.PendingMoveOut => "Handover",
-        ContractStatus.PendingSettlement when !finalIssued => "PrepareInvoice",
-        ContractStatus.PendingSettlement when hasOpenInvoices || hasMissingMonthlyPeriods => "Collect",
-        ContractStatus.PendingSettlement => "Complete",
-        _ => "Closed"
-    };
+        {
+            ContractStatus.PendingMoveOut => "Handover",
+            ContractStatus.PendingSettlement when !finalIssued => "PrepareInvoice",
+            ContractStatus.PendingSettlement when hasOpenInvoices || hasMissingMonthlyPeriods => "Collect",
+            ContractStatus.PendingSettlement => "Complete",
+            _ => "Closed"
+        };
 
     public async Task<SettlementOverview> GetAsync(Guid propertyId, Guid contractId, CancellationToken ct)
     {
@@ -37,28 +37,47 @@ public sealed class SettlementOverviewService(ContractService contracts, IInvoic
                 if (!issued.Contains(((short)month.Year, (byte)month.Month)))
                     missingPeriods.Add($"{month.Month:D2}/{month.Year}");
         }
-        var pending = rows.Any(x => x.Invoice.Status == InvoiceStatus.Draft ||
-            x.Invoice.Status == InvoiceStatus.Issued && x.Balance.RemainingAmount > 0);
-        var phase = DeterminePhase(contract.Status, final?.Invoice.Status == InvoiceStatus.Issued,
-            pending, missingPeriods.Count > 0);
+        // thêm action cho phía frontend nhận diện trạng thái 
+        var finalIssued = final?.Invoice.Status == InvoiceStatus.Issued;
+        var hasDraftInvoices = rows.Any(x => x.Invoice.Status == InvoiceStatus.Draft);
+        var hasUnpaidIssued = rows.Any(x => x.Invoice.Status == InvoiceStatus.Issued && x.Balance.RemainingAmount > 0);
+        var pending = hasDraftInvoices || hasUnpaidIssued;
+        var phase = DeterminePhase(contract.Status, finalIssued, pending, missingPeriods.Count > 0);
         var actions = new List<string>();
-        if (phase == "Handover") actions.AddRange(["RecordReading", "Handover"]);
+        if (phase == "Handover")
+        {
+            actions.AddRange(["RecordReading", "Handover"]);
+        }
         if (phase == "PrepareInvoice")
         {
-            if (final is null) actions.Add("CreateMonthlyInvoice");
+            if (final is null)
+            {
+                actions.Add("CreateMonthlyInvoice");
+            }
             actions.Add("CreateSettlementOneOff");
         }
         if (contract.Status == ContractStatus.PendingSettlement)
         {
-            if (rows.Any(x => x.Invoice.Status == InvoiceStatus.Draft)) actions.Add("IssueInvoice");
-            if (rows.Any(x => x.Invoice.Status == InvoiceStatus.Issued && x.Balance.RemainingAmount > 0))
-                actions.Add("RecordPayment");
+
+            if (hasDraftInvoices)
+            {
+                actions.Add("IssueInvoice");
+            }
+            if (hasUnpaidIssued) { actions.Add("RecordPayment"); }
+
             if (rows.Any(x => x.Invoice.Status == InvoiceStatus.Issued &&
-                x.Invoice.InvoiceType is InvoiceType.Monthly or InvoiceType.Damage or InvoiceType.Other &&
-                x.Balance.RemainingAmount > 0) && detail.DepositHeld > 0)
-                actions.Add("ApplyDeposit");
-            if (phase == "Complete") actions.Add("CompleteSettlement");
+            x.Invoice.InvoiceType is InvoiceType.Monthly or InvoiceType.Damage or InvoiceType.Other && x.Balance.RemainingAmount > 0) && detail.DepositHeld > 0)
+            { actions.Add("ApplyDeposit"); }
+            if (phase == "Complete")
+            {
+                actions.Add("CompleteSettlement");
+            }
+            else if (finalIssued && !hasDraftInvoices && missingPeriods.Count == 0 && hasUnpaidIssued)
+            {
+                actions.Add("CompleteSettlementWithDebt");
+            }
         }
+
         return new SettlementOverview(contractId, contract.Status,
             period is null ? null : (short)period.Value.Year,
             period is null ? null : (byte)period.Value.Month, phase, final?.Invoice.Id,
