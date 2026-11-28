@@ -9,6 +9,7 @@ import {
   Clock,
   ExternalLink,
   FileText,
+  Filter,
   Inbox,
   Megaphone,
   MessageSquareText,
@@ -24,6 +25,29 @@ import { notificationApi } from '../services/api/notificationApi'
 import { getNotificationDisplayTitle } from '../utils/requestTitles'
 import NotificationComposerModal from './NotificationComposerModal'
 import '../styles/notifications.css'
+
+// Danh sách tùy chọn lọc theo loại thông báo tương ứng với từng vai trò
+const TENANT_CATEGORY_OPTIONS = [
+  { value: 'all', label: 'Tất cả loại thông báo' },
+  { value: 'invoice', label: 'Hóa đơn & Thanh toán' },
+  { value: 'contract', label: 'Hợp đồng' },
+  { value: 'management', label: 'Ban quản lý' },
+  { value: 'system', label: 'Hệ thống · Admin' },
+]
+
+const LANDLORD_CATEGORY_OPTIONS = [
+  { value: 'all', label: 'Tất cả loại thông báo' },
+  { value: 'invoice', label: 'Hóa đơn & Thanh toán' },
+  { value: 'contract', label: 'Hợp đồng' },
+  { value: 'request', label: 'Yêu cầu' },
+  { value: 'system', label: 'Hệ thống · Admin' },
+]
+
+function getCategoryOptionsForRole(role) {
+  if (role === 'Tenant') return TENANT_CATEGORY_OPTIONS
+  if (role === 'Landlord' || role === 'Manager') return LANDLORD_CATEGORY_OPTIONS
+  return []
+}
 
 function getNotificationMeta(item) {
   const type = (item?.type || '').toLowerCase()
@@ -117,6 +141,8 @@ export default function NotificationCenter({ role, initialNotificationId = '', n
   const [page, setPage] = useState(1)
   const [totalPages, setTotalPages] = useState(1)
   const [filter, setFilter] = useState('all')
+  // Trạng thái bộ lọc theo nhóm loại thông báo (mặc định hiển thị tất cả)
+  const [categoryFilter, setCategoryFilter] = useState('all')
   const [unreadCount, setUnreadCount] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -132,6 +158,8 @@ export default function NotificationCenter({ role, initialNotificationId = '', n
   const [showComposer, setShowComposer] = useState(false)
 
   const canSendNotification = role === 'Admin' || role === 'Landlord' || role === 'Manager'
+  const categoryOptions = getCategoryOptionsForRole(role)
+  const showCategoryFilter = categoryOptions.length > 0 && filter !== 'sent'
 
   const fetchUnreadCount = useCallback(async () => {
     try {
@@ -143,7 +171,7 @@ export default function NotificationCenter({ role, initialNotificationId = '', n
     }
   }, [])
 
-  const load = useCallback(async (nextPage = 1, nextFilter = filter) => {
+  const load = useCallback(async (nextPage = 1, nextFilter = filter, nextCategory = categoryFilter) => {
     setLoading(true)
     setError('')
     try {
@@ -158,7 +186,7 @@ export default function NotificationCenter({ role, initialNotificationId = '', n
       } else {
         const unreadOnly = nextFilter === 'unread'
         const [response] = await Promise.all([
-          notificationApi.list(nextPage, unreadOnly),
+          notificationApi.list(nextPage, unreadOnly, 20, nextCategory),
           fetchUnreadCount(),
         ])
         setItems(response.data || [])
@@ -171,15 +199,17 @@ export default function NotificationCenter({ role, initialNotificationId = '', n
     } finally {
       setLoading(false)
     }
-  }, [filter, canSendNotification, fetchUnreadCount, onReadChange])
+  }, [filter, categoryFilter, canSendNotification, fetchUnreadCount, onReadChange])
 
   useEffect(() => {
+    // Reset bộ lọc loại thông báo khi đổi vai trò để tránh giữ giá trị không hợp lệ
+    setCategoryFilter('all')
     if (!canSendNotification && filter === 'sent') {
       setFilter('all')
-      load(1, 'all')
+      load(1, 'all', 'all')
       return
     }
-    load(1, filter)
+    load(1, filter, 'all')
   }, [role]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -285,7 +315,14 @@ export default function NotificationCenter({ role, initialNotificationId = '', n
   function handleFilterChange(nextFilter) {
     if (nextFilter === filter) return
     setFilter(nextFilter)
-    load(1, nextFilter)
+    load(1, nextFilter, categoryFilter)
+  }
+
+  // Xử lý thay đổi bộ lọc loại thông báo và tải lại từ trang 1
+  function handleCategoryChange(nextCategory) {
+    if (nextCategory === categoryFilter) return
+    setCategoryFilter(nextCategory)
+    load(1, filter, nextCategory)
   }
 
   function hasRelatedLink(item) {
@@ -557,15 +594,36 @@ export default function NotificationCenter({ role, initialNotificationId = '', n
           </div>
 
           {filter !== 'sent' && (
-            <button
-              type="button"
-              className="nt-btn nt-btn--ghost"
-              disabled={loading || markingAll || unreadCount === 0}
-              onClick={markAllRead}
-            >
-              <CheckCheck size={16} aria-hidden="true" />
-              <span>{markingAll ? 'Đang xử lý…' : 'Đánh dấu tất cả đã đọc'}</span>
-            </button>
+            <div className="nt-toolbar-actions">
+              {/* Ô lọc theo loại thông báo cho Tenant và Landlord/Manager */}
+              {showCategoryFilter && (
+                <label className="nt-category-filter" aria-label="Lọc theo loại thông báo">
+                  <Filter size={15} className="nt-category-filter-icon" aria-hidden="true" />
+                  <select
+                    className="nt-category-select"
+                    value={categoryFilter}
+                    disabled={loading}
+                    onChange={(event) => handleCategoryChange(event.target.value)}
+                  >
+                    {categoryOptions.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
+              <button
+                type="button"
+                className="nt-btn nt-btn--ghost"
+                disabled={loading || markingAll || unreadCount === 0}
+                onClick={markAllRead}
+              >
+                <CheckCheck size={16} aria-hidden="true" />
+                <span>{markingAll ? 'Đang xử lý…' : 'Đánh dấu tất cả đã đọc'}</span>
+              </button>
+            </div>
           )}
         </div>
 
@@ -725,13 +783,28 @@ export default function NotificationCenter({ role, initialNotificationId = '', n
               {filter === 'unread' ? <BellOff size={24} /> : <Inbox size={24} />}
             </div>
             <h3 className="nt-empty-title">
-              {filter === 'unread' ? 'Không có thông báo chưa đọc' : 'Chưa có thông báo nào'}
+              {categoryFilter !== 'all'
+                ? 'Không có thông báo thuộc loại đã chọn'
+                : filter === 'unread'
+                  ? 'Không có thông báo chưa đọc'
+                  : 'Chưa có thông báo nào'}
             </h3>
             <p className="nt-empty-desc">
-              {filter === 'unread'
-                ? 'Bạn đã xem toàn bộ thông báo trong hộp thư.'
-                : 'Các thông báo mới về hóa đơn, hợp đồng, yêu cầu và thông báo hệ thống sẽ hiển thị tại đây.'}
+              {categoryFilter !== 'all'
+                ? 'Hãy thử chọn loại thông báo khác hoặc hiển thị tất cả thông báo.'
+                : filter === 'unread'
+                  ? 'Bạn đã xem toàn bộ thông báo trong hộp thư.'
+                  : 'Các thông báo mới về hóa đơn, hợp đồng, yêu cầu và thông báo hệ thống sẽ hiển thị tại đây.'}
             </p>
+            {categoryFilter !== 'all' && (
+              <button
+                type="button"
+                className="nt-btn nt-btn--subtle"
+                onClick={() => handleCategoryChange('all')}
+              >
+                Xem tất cả thông báo
+              </button>
+            )}
           </div>
         )}
 
@@ -740,7 +813,7 @@ export default function NotificationCenter({ role, initialNotificationId = '', n
             type="button"
             className="nt-btn nt-btn--subtle"
             disabled={loading || page <= 1}
-            onClick={() => load(page - 1, filter)}
+            onClick={() => load(page - 1, filter, categoryFilter)}
           >
             Trước
           </button>
@@ -751,7 +824,7 @@ export default function NotificationCenter({ role, initialNotificationId = '', n
             type="button"
             className="nt-btn nt-btn--subtle"
             disabled={loading || page >= totalPages}
-            onClick={() => load(page + 1, filter)}
+            onClick={() => load(page + 1, filter, categoryFilter)}
           >
             Sau
           </button>

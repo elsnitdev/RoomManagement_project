@@ -415,6 +415,47 @@ public sealed class NotificationsApiTests
         Assert.Equal("Khu trọ: Khu A", sent[0].TargetLabel);
     }
 
+    [Fact]
+    public async Task MyNotifications_rejects_invalid_category_with_problem_details()
+    {
+        await using var factory = new ApiFactory();
+        var tenant = factory.Store.AddUser(UserRoles.Tenant);
+        using var client = factory.CreateClient();
+        await SignInAsync(client, tenant);
+
+        var response = await client.GetAsync("/api/me/notifications?category=unknown_group");
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("INVALID_NOTIFICATION_CATEGORY", json.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public void ApplyCategoryFilter_filters_each_notification_category_accurately()
+    {
+        var contractId = Guid.NewGuid();
+        var invoiceId = Guid.NewGuid();
+        var requestId = Guid.NewGuid();
+
+        var items = new[]
+        {
+            // Hóa đơn có cả ContractId và InvoiceId -> phải thuộc nhóm invoice, không rơi sang contract
+            new UserNotification { Id = Guid.NewGuid(), UserId = "u1", Type = "InvoiceIssued", ContractId = contractId, InvoiceId = invoiceId, Title = "t", Message = "m" },
+            new UserNotification { Id = Guid.NewGuid(), UserId = "u1", Type = "PaymentDeclared", ContractId = contractId, InvoiceId = invoiceId, Title = "t", Message = "m" },
+            new UserNotification { Id = Guid.NewGuid(), UserId = "u1", Type = "ContractOfferSent", ContractId = contractId, Title = "t", Message = "m" },
+            new UserNotification { Id = Guid.NewGuid(), UserId = "u1", Type = "TenantRequest", RequestId = requestId, Title = "t", Message = "m" },
+            new UserNotification { Id = Guid.NewGuid(), UserId = "u1", Type = NotificationTypes.PropertyAnnouncement, Title = "t", Message = "m" },
+            new UserNotification { Id = Guid.NewGuid(), UserId = "u1", Type = NotificationTypes.SystemBroadcast, Title = "t", Message = "m" }
+        }.AsQueryable();
+
+        Assert.Equal(6, RoomManagement.API.Controllers.MyNotificationsController.ApplyCategoryFilter(items, NotificationCategories.All).Count());
+        Assert.Equal(2, RoomManagement.API.Controllers.MyNotificationsController.ApplyCategoryFilter(items, NotificationCategories.Invoice).Count());
+        Assert.Equal(1, RoomManagement.API.Controllers.MyNotificationsController.ApplyCategoryFilter(items, NotificationCategories.Contract).Count());
+        Assert.Equal(1, RoomManagement.API.Controllers.MyNotificationsController.ApplyCategoryFilter(items, NotificationCategories.Request).Count());
+        Assert.Equal(1, RoomManagement.API.Controllers.MyNotificationsController.ApplyCategoryFilter(items, NotificationCategories.Management).Count());
+        Assert.Equal(1, RoomManagement.API.Controllers.MyNotificationsController.ApplyCategoryFilter(items, NotificationCategories.System).Count());
+    }
+
     private static AppUser MakeSqlUser(
         string id,
         string role,

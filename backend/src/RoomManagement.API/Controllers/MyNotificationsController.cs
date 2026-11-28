@@ -1,8 +1,11 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using RoomManagement.API.Common;
 using RoomManagement.API.Contracts.Common;
 using RoomManagement.Data;
+using RoomManagement.Domain.Constants;
+using RoomManagement.Domain.Entities;
 
 namespace RoomManagement.API.Controllers;
 
@@ -21,6 +24,7 @@ public sealed class MyNotificationsController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> List(
         [FromQuery] bool unreadOnly = false,
+        [FromQuery] string? category = null,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,
         CancellationToken ct = default)
@@ -29,6 +33,19 @@ public sealed class MyNotificationsController : ControllerBase
         if (string.IsNullOrEmpty(userId))
             return Forbid();
 
+        // Chuẩn hóa và kiểm tra hợp lệ tham số lọc theo danh mục thông báo
+        var normalizedCategory = string.IsNullOrWhiteSpace(category)
+            ? NotificationCategories.All
+            : category.Trim().ToLowerInvariant();
+        if (!NotificationCategories.IsValid(normalizedCategory))
+        {
+            return BadRequest(ProblemDetailsHelper.Create(
+                StatusCodes.Status400BadRequest,
+                "Danh mục thông báo không hợp lệ",
+                "Giá trị category không được hỗ trợ.",
+                "INVALID_NOTIFICATION_CATEGORY"));
+        }
+
         var validPage = page > 0 ? page : 1;
         var validPageSize = pageSize is > 0 and <= 100 ? pageSize : 20;
 
@@ -36,9 +53,13 @@ public sealed class MyNotificationsController : ControllerBase
         if (unreadOnly)
             query = query.Where(n => !n.IsRead);
 
+        // Áp dụng bộ lọc nhóm loại thông báo trên DB để đảm bảo tổng số bản ghi và phân trang chính xác
+        query = ApplyCategoryFilter(query, normalizedCategory);
+
         var total = await query.CountAsync(ct);
         var rawItems = await query
             .OrderByDescending(n => n.CreatedAt)
+            .ThenByDescending(n => n.Id)
             .Skip((validPage - 1) * validPageSize)
             .Take(validPageSize)
             .Select(n => new
@@ -193,5 +214,59 @@ public sealed class MyNotificationsController : ControllerBase
                 .SetProperty(r => r.ReadAt, now), ct);
 
         return Ok(new ApiResponse<object>(new { readAll = true }));
+    }
+
+    // Ánh xạ nhóm loại thông báo khớp với thứ tự ưu tiên phân loại trên UI (invoice -> contract -> request -> system -> management)
+    public static IQueryable<UserNotification> ApplyCategoryFilter(
+        IQueryable<UserNotification> query,
+        string category)
+    {
+        return category switch
+        {
+            NotificationCategories.Invoice => query.Where(n =>
+                n.InvoiceId != null ||
+                n.Type.ToLower().Contains("invoice") ||
+                n.Type.ToLower().Contains("billing") ||
+                n.Type.ToLower().Contains("payment")),
+
+            NotificationCategories.Contract => query.Where(n =>
+                !(n.InvoiceId != null ||
+                  n.Type.ToLower().Contains("invoice") ||
+                  n.Type.ToLower().Contains("billing") ||
+                  n.Type.ToLower().Contains("payment")) &&
+                (n.ContractId != null || n.Type.ToLower().Contains("contract"))),
+
+            NotificationCategories.Request => query.Where(n =>
+                !(n.InvoiceId != null ||
+                  n.Type.ToLower().Contains("invoice") ||
+                  n.Type.ToLower().Contains("billing") ||
+                  n.Type.ToLower().Contains("payment")) &&
+                !(n.ContractId != null || n.Type.ToLower().Contains("contract")) &&
+                (n.Type.ToLower() == "tenantrequest" ||
+                 (n.RequestId != null && !n.Type.ToLower().Contains("announcement")))),
+
+            NotificationCategories.System => query.Where(n =>
+                !(n.InvoiceId != null ||
+                  n.Type.ToLower().Contains("invoice") ||
+                  n.Type.ToLower().Contains("billing") ||
+                  n.Type.ToLower().Contains("payment")) &&
+                !(n.ContractId != null || n.Type.ToLower().Contains("contract")) &&
+                !(n.Type.ToLower() == "tenantrequest" ||
+                  (n.RequestId != null && !n.Type.ToLower().Contains("announcement"))) &&
+                NotificationTypes.SystemTypes.Contains(n.Type)),
+
+            NotificationCategories.Management => query.Where(n =>
+                !(n.InvoiceId != null ||
+                  n.Type.ToLower().Contains("invoice") ||
+                  n.Type.ToLower().Contains("billing") ||
+                  n.Type.ToLower().Contains("payment")) &&
+                !(n.ContractId != null || n.Type.ToLower().Contains("contract")) &&
+                !(n.Type.ToLower() == "tenantrequest" ||
+                  (n.RequestId != null && !n.Type.ToLower().Contains("announcement"))) &&
+                !NotificationTypes.SystemTypes.Contains(n.Type) &&
+                NotificationTypes.ManagementTypes.Contains(n.Type)),
+
+            _ => query
+        };
     }
 }

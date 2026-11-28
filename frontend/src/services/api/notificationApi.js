@@ -12,8 +12,16 @@ function buildQuery(params = {}) {
 }
 
 export const notificationApi = {
-  list: (page = 1, unreadOnly = false, pageSize = 20) =>
-    apiRequest(`/api/me/notifications?page=${page}&pageSize=${pageSize}${unreadOnly ? '&unreadOnly=true' : ''}`),
+  // Hỗ trợ truyền tham số category để lọc theo nhóm loại thông báo trên server
+  list: (page = 1, unreadOnly = false, pageSize = 20, category = 'all') =>
+    apiRequest(
+      `/api/me/notifications${buildQuery({
+        page,
+        pageSize,
+        unreadOnly: unreadOnly ? 'true' : undefined,
+        category: category && category !== 'all' ? category : undefined,
+      })}`
+    ),
   listSent: (page = 1, pageSize = 20) =>
     apiRequest(`/api/me/notifications/sent?page=${page}&pageSize=${pageSize}`),
   unreadCount: () => apiRequest('/api/me/notifications/unread-count'),
