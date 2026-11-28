@@ -25,6 +25,8 @@ import {
 } from "./contractDocumentFiles";
 import { LandlordRules } from "./ContractRules";
 import EarlyExitFlow, { SettlementRefundEvidencePanel } from "./EarlyExitFlow";
+import StartEarlyExitModal from "./earlyExit/StartEarlyExitModal";
+import EarlyExitSettlementPage from "./earlyExit/EarlyExitSettlementPage";
 import {
   getLandlordTenants,
   lookupTenantExact,
@@ -375,7 +377,22 @@ function RoomLabel({ room, rows, property }) {
   );
 }
 
-export default function LandlordContracts({
+export default function LandlordContracts(props) {
+  const [first, second, third] = props.routeParts || [];
+  if (first && first !== "new" && second && third === "settlement") {
+    return (
+      <EarlyExitSettlementPage
+        propertyId={first}
+        contractId={second}
+        navigate={props.navigate}
+        notify={props.notify}
+      />
+    );
+  }
+  return <LandlordContractsView {...props} />;
+}
+
+function LandlordContractsView({
   notify,
   navigate,
   routeParts = [],
@@ -413,6 +430,7 @@ export default function LandlordContracts({
   const [depositInvoiceLoading, setDepositInvoiceLoading] = useState(false);
   const [depositInvoiceError, setDepositInvoiceError] = useState(false);
   const [depositRevision, setDepositRevision] = useState(0);
+  const [startExitOpen, setStartExitOpen] = useState(false);
   const [form, setForm] = useState(newForm);
   const [contractFiles, setContractFiles] = useState([]);
   const [roomSearch, setRoomSearch] = useState("");
@@ -1146,8 +1164,10 @@ export default function LandlordContracts({
       setDetail(await contractApi.detail(propertyId, contractId));
       setDepositRevision((value) => value + 1);
       notify?.(message);
+      return true;
     } catch (cause) {
       setError(errorText(cause));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -2901,21 +2921,7 @@ export default function LandlordContracts({
                           type="button"
                           className="contract-button contract-button--ghost"
                           disabled={busy}
-                          onClick={() => {
-                            const reason = window.prompt(
-                              "Lý do đề nghị kết thúc sớm",
-                            );
-                            if (reason?.trim())
-                              run(
-                                () =>
-                                  contractApi.terminate(
-                                    propertyId,
-                                    contractId,
-                                    reason.trim(),
-                                  ),
-                                "Hợp đồng đã chuyển sang chờ bàn giao. Phòng chưa được mở cho thuê lại.",
-                              );
-                          }}
+                          onClick={() => setStartExitOpen(true)}
                         >
                           Bắt đầu kết thúc sớm
                         </button>
@@ -2946,19 +2952,63 @@ export default function LandlordContracts({
                     propertyId={propertyId}
                     contract={detail}
                     navigate={navigate}
-                    onChanged={async () => {
-                      setDetail(
-                        await contractApi.detail(propertyId, contractId),
-                      );
-                      setDepositRevision((value) => value + 1);
-                    }}
                   />
                 )}
+                <StartEarlyExitModal
+                  open={startExitOpen}
+                  busy={busy}
+                  contractCode={detail.contractCode}
+                  onClose={() => setStartExitOpen(false)}
+                  onConfirm={async (reason) => {
+                    const ok = await run(
+                      () =>
+                        contractApi.terminate(propertyId, contractId, reason),
+                      "Hợp đồng đã chuyển sang chờ bàn giao.",
+                    );
+                    if (ok) {
+                      setStartExitOpen(false);
+                      routeTo(
+                        navigate,
+                        `/${propertyId}/${contractId}/settlement`,
+                      );
+                    }
+                    return ok;
+                  }}
+                />
                 {detail.status === "Terminated" && detail.hasSettlement && (
-                  <SettlementRefundEvidencePanel
-                    propertyId={propertyId}
-                    contractId={contractId}
-                  />
+                  <>
+                    {Number(detail.outstandingAmount) > 0 && (
+                      <section className="ct-card ct-exit-launch">
+                        <div>
+                          <h2>
+                            Công nợ treo sau đóng hợp đồng ·{" "}
+                            {money(detail.outstandingAmount)}
+                          </h2>
+                          <p>
+                            Hợp đồng đã kết thúc nhưng vẫn còn hóa đơn chưa thu
+                            đủ. Mở trang tất toán để theo dõi và ghi nhận thu
+                            hồi nợ.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          className="contract-button contract-button--secondary"
+                          onClick={() =>
+                            routeTo(
+                              navigate,
+                              `/${propertyId}/${contractId}/settlement`,
+                            )
+                          }
+                        >
+                          Xem biên bản &amp; Thu hồi nợ →
+                        </button>
+                      </section>
+                    )}
+                    <SettlementRefundEvidencePanel
+                      propertyId={propertyId}
+                      contractId={contractId}
+                    />
+                  </>
                 )}
                 {needsSettlement(detail) && (
                   <div

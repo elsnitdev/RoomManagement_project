@@ -903,19 +903,23 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  border-color: #dfcfae;
-  background: #fffdf8
+  gap: 20px;
+  flex-wrap: wrap;
+  border-left: 3px solid #d97706;
+  background: #ffffff
 }
 
 .ct-exit-launch h2 {
-  margin: 0 0 4px
+  margin: 0 0 5px;
+  font-size: 16.5px;
+  color: #18243a
 }
 
 .ct-exit-launch p {
   margin: 0;
-  color: #596d7e;
-  font-size: 13px
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.55
 }
 
 .ct-exit-overlay {

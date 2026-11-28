@@ -21,3 +21,36 @@ export function toCreateContractRequest(form) {
     note: form.note.trim() || null,
   }
 }
+
+const NON_BLOCKING_STATUSES = new Set(['Cancelled', 'Expired', 'Terminated'])
+
+export function unavailableTenantIds(contracts = [], startDate = null, endDate = null, currentDetail = null) {
+  const unavailable = new Set()
+
+  if (currentDetail?.tenants) {
+    for (const member of currentDetail.tenants) {
+      if (!member.leaveDate && (member.tenantId || member.id)) {
+        unavailable.add(member.tenantId || member.id)
+      }
+    }
+  }
+
+  for (const contract of contracts || []) {
+    if (!contract || NON_BLOCKING_STATUSES.has(contract.status)) continue
+    if (currentDetail?.id && contract.id === currentDetail.id) continue
+    const contractEnd = contract.handoverOn || contract.endDate || null
+
+    for (const member of contract.tenants || []) {
+      const tenantId = member.tenantId || member.id
+      if (!tenantId) continue
+      const memberStart = member.joinDate || contract.startDate || null
+      const memberEnd = member.leaveDate || contractEnd
+      const overlaps =
+        (!memberEnd || !startDate || startDate <= memberEnd) &&
+        (!endDate || !memberStart || memberStart <= endDate)
+      if (overlaps) unavailable.add(tenantId)
+    }
+  }
+
+  return unavailable
+}
