@@ -1822,6 +1822,14 @@
   overflow-wrap: anywhere;
 }
 
+/* Định dạng cột tên khu trọ trong bảng hóa đơn Landlord để tên dài tự xuống dòng gọn gàng */
+.bill-table .bill-property-cell {
+  min-width: 140px;
+  max-width: 220px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .bill-table .bill-tenant-cell {
   min-width: 150px;
   max-width: 260px;

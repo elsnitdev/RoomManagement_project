@@ -371,6 +371,11 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
   }
   const roomName = (id) =>
     rooms.find((room) => room.id === id)?.roomNumber || id?.slice(0, 8) || "—";
+  // Lấy tên khu trọ đang chọn (ưu tiên propertyName từ API nếu có) để hiển thị trong bảng hóa đơn
+  const selectedPropertyName =
+    properties.find((item) => item.id === propertyId)?.name || "—";
+  const propertyName = (invoice) =>
+    invoice?.propertyName || selectedPropertyName;
   const selectedContract = contracts.find((item) => item.id === contractId);
   const activeContracts = contracts.filter(
     (item) => item.status === "Active" || item.status === "PendingSettlement",
@@ -870,6 +875,8 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
                   <thead>
                     <tr>
                       <th>Mã / Kỳ</th>
+                      {/* Thêm cột tên khu trọ giữa Mã / Kỳ và Phòng */}
+                      <th>Khu trọ</th>
                       <th>Phòng</th>
                       <th>Người thuê theo hợp đồng</th>
                       <th>Hạn thanh toán</th>
@@ -884,6 +891,10 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
                         <td>
                           <strong>{item.code}</strong>
                           <small>{monthLabel(item)}</small>
+                        </td>
+                        {/* Hiển thị tên khu trọ tương ứng với hóa đơn */}
+                        <td className="bill-property-cell">
+                          {propertyName(item)}
                         </td>
                         <td>{roomName(item.roomId)}</td>
                         <td className="bill-tenant-cell">
