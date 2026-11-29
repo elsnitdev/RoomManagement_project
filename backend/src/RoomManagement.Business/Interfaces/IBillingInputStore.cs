@@ -17,6 +17,11 @@ public interface IBillingInputStore
     /// <summary>Lưu đơn giá mới nếu thời gian áp dụng không chồng lấn.</summary>
     Task AddRateAsync(UtilityRate rate, CancellationToken ct);
     Task ReplaceRateAsync(UtilityRate rate, CancellationToken ct);
+    Task<UtilityRate> UpdateRateAsync(Guid propertyId, Guid rateId, decimal unitPrice, string unit,
+        DateOnly effectiveFrom, DateOnly currentMonthStart, DateOnly nextMonthStart, CancellationToken ct)
+        => throw new NotSupportedException();
+    Task DeleteUpcomingRateAsync(Guid propertyId, Guid rateId, DateOnly nextMonthStart, CancellationToken ct)
+        => throw new NotSupportedException();
     /// <summary>Lấy lịch sử chỉ số điện nước của phòng, mới nhất trước.</summary>
     Task<IReadOnlyList<MeterReading>> ListReadingsAsync(Guid roomId, UtilityType? type, CancellationToken ct);
     /// <summary>Tìm chỉ số điện hoặc nước của phòng trong tháng chỉ định.</summary>

@@ -5,6 +5,7 @@ import {
   Check,
   ChevronRight,
   CircleAlert,
+  DoorOpen,
   FileText,
   House,
   LayoutDashboard,
@@ -30,6 +31,7 @@ import Profile from "./Profile";
 import PropertyManagement from "./components/PropertyManagement";
 import ManagerManagement from "./components/ManagerManagement";
 import RoomManagementPage from "./pages/RoomManagementPage";
+import RoomDirectoryPage from "./pages/RoomDirectoryPage";
 import RoomDetailPage from "./pages/RoomDetailPage";
 import CreateRoomPage from "./pages/CreateRoomPage";
 import LandlordBilling from "./components/billing/LandlordBilling";
@@ -68,6 +70,7 @@ const landlordNavGroups = [
     items: [
       { id: "overview", label: "Tổng quan", icon: LayoutDashboard },
       { id: "properties", label: "Khu trọ", icon: Building2 },
+      { id: "rooms", label: "Danh sách phòng", icon: DoorOpen },
       { id: "tenants", label: "Người ở", icon: Users },
       { id: "requests", label: "Yêu cầu", icon: MessageSquareText },
       { id: "notifications", label: "Thông báo", icon: Bell },
@@ -210,12 +213,8 @@ export default function App() {
     }
   }, [mustChangePassword, route, protectedRoute, canAccess, userRoute]);
   useEffect(() => {
-    if (
-      canAccess &&
-      routeRole === "landlord" &&
-      (rawPage === "rooms" || rawPage === "room")
-    ) {
-      window.location.hash = "/landlord/properties";
+    if (canAccess && routeRole === "landlord" && rawPage === "room") {
+      window.location.hash = "/landlord/rooms";
     }
     if (canAccess && routeRole === "admin" && rawPage === "services") {
       window.location.hash = "/admin/overview";
@@ -545,6 +544,8 @@ export default function App() {
                 context={roomAction}
               />
             </Suspense>
+          ) : activeRole === "landlord" && page === "rooms" ? (
+            <RoomDirectoryPage navigate={navigate} notify={notify} />
           ) : activeRole === "landlord" && page === "contracts" ? (
             <LandlordContracts
               key={route}

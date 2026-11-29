@@ -77,6 +77,110 @@ public sealed class BillingInputStore : IBillingInputStore
         await tx.CommitAsync(ct);
     }
 
+    public async Task<UtilityRate> UpdateRateAsync(Guid propertyId, Guid rateId, decimal unitPrice, string unit,
+        DateOnly effectiveFrom, DateOnly currentMonthStart, DateOnly nextMonthStart, CancellationToken ct)
+    {
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        var rate = await _db.UtilityRates.SingleOrDefaultAsync(
+            x => x.PropertyId == propertyId && x.Id == rateId, ct)
+            ?? throw new BusinessException(BusinessErrorType.NotFound, "UTILITY_RATE_NOT_FOUND", "Không tìm thấy đợt giá điện nước.");
+
+        if (rate.EffectiveFrom < currentMonthStart)
+            throw new BusinessException(BusinessErrorType.InvalidOperation, "UTILITY_RATE_LOCKED",
+                "Không thể chỉnh sửa đợt giá của các tháng trước. Hãy tạo đợt giá mới cho kỳ sau.");
+
+        var isUpcoming = rate.EffectiveFrom >= nextMonthStart;
+        if (isUpcoming && effectiveFrom < nextMonthStart)
+            throw new BusinessException(BusinessErrorType.Validation, "UTILITY_RATE_INVALID",
+                "Đợt giá kế tiếp phải bắt đầu từ ngày 01 tháng sau trở đi.");
+        if (!isUpcoming && effectiveFrom != rate.EffectiveFrom)
+            throw new BusinessException(BusinessErrorType.Validation, "UTILITY_RATE_INVALID",
+                "Không thể đổi ngày bắt đầu của đợt giá đang áp dụng trong tháng hiện tại.");
+
+        var earliestCheck = effectiveFrom < rate.EffectiveFrom ? effectiveFrom : rate.EffectiveFrom;
+        var invoiceExists = await (from invoice in _db.Invoices
+            join room in _db.Rooms on invoice.RoomId equals room.Id
+            where room.PropertyId == propertyId && invoice.InvoiceType == InvoiceType.Monthly &&
+                invoice.Status != InvoiceStatus.Cancelled && invoice.BillingYear != null && invoice.BillingMonth != null &&
+                (invoice.BillingYear > earliestCheck.Year ||
+                 invoice.BillingYear == earliestCheck.Year && invoice.BillingMonth >= earliestCheck.Month)
+            select invoice.Id).AnyAsync(ct);
+        if (invoiceExists)
+            throw Conflict("UTILITY_RATE_INVOICE_EXISTS",
+                "Kỳ áp dụng đã phát sinh hóa đơn tháng nên không thể chỉnh sửa. Hãy tạo đợt giá mới cho tháng sau.");
+
+        if (effectiveFrom != rate.EffectiveFrom)
+        {
+            if (rate.EffectiveTo is { } end && effectiveFrom > end)
+                throw Conflict("UTILITY_RATE_OVERLAP", "Ngày bắt đầu mới vượt quá ngày kết thúc của đợt giá.");
+
+            var overlap = await _db.UtilityRates.AnyAsync(x =>
+                x.PropertyId == propertyId && x.UtilityType == rate.UtilityType && x.Id != rate.Id &&
+                x.EffectiveFrom >= effectiveFrom && (rate.EffectiveTo == null || x.EffectiveFrom <= rate.EffectiveTo.Value), ct);
+            if (overlap)
+                throw Conflict("UTILITY_RATE_OVERLAP", "Khoảng hiệu lực giá mới bị chồng lấn với đợt giá khác.");
+
+            var previous = await _db.UtilityRates
+                .Where(x => x.PropertyId == propertyId && x.UtilityType == rate.UtilityType &&
+                            x.Id != rate.Id && x.EffectiveFrom < rate.EffectiveFrom)
+                .OrderByDescending(x => x.EffectiveFrom)
+                .FirstOrDefaultAsync(ct);
+            if (previous is not null)
+            {
+                if (effectiveFrom <= previous.EffectiveFrom)
+                    throw Conflict("UTILITY_RATE_OVERLAP", "Ngày bắt đầu mới phải sau đợt giá liền trước.");
+                previous.EffectiveTo = effectiveFrom.AddDays(-1);
+            }
+            rate.EffectiveFrom = effectiveFrom;
+        }
+
+        rate.UnitPrice = unitPrice;
+        rate.Unit = unit;
+        await SaveAsync("UTILITY_RATE_CONFLICT", ct);
+        await tx.CommitAsync(ct);
+        return rate;
+    }
+
+    public async Task DeleteUpcomingRateAsync(Guid propertyId, Guid rateId, DateOnly nextMonthStart, CancellationToken ct)
+    {
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        var rate = await _db.UtilityRates.SingleOrDefaultAsync(
+            x => x.PropertyId == propertyId && x.Id == rateId, ct)
+            ?? throw new BusinessException(BusinessErrorType.NotFound, "UTILITY_RATE_NOT_FOUND", "Không tìm thấy đợt giá điện nước.");
+
+        if (rate.EffectiveFrom < nextMonthStart)
+            throw new BusinessException(BusinessErrorType.InvalidOperation, "UTILITY_RATE_CANNOT_DELETE",
+                "Chỉ có thể xóa đợt giá áp dụng từ tháng sau trở đi.");
+
+        var invoiceExists = await (from invoice in _db.Invoices
+            join room in _db.Rooms on invoice.RoomId equals room.Id
+            where room.PropertyId == propertyId && invoice.InvoiceType == InvoiceType.Monthly &&
+                invoice.Status != InvoiceStatus.Cancelled && invoice.BillingYear != null && invoice.BillingMonth != null &&
+                (invoice.BillingYear > rate.EffectiveFrom.Year ||
+                 invoice.BillingYear == rate.EffectiveFrom.Year && invoice.BillingMonth >= rate.EffectiveFrom.Month)
+            select invoice.Id).AnyAsync(ct);
+        if (invoiceExists)
+            throw Conflict("UTILITY_RATE_INVOICE_EXISTS", "Kỳ áp dụng đã phát sinh hóa đơn tháng nên không thể xóa.");
+
+        var previous = await _db.UtilityRates
+            .Where(x => x.PropertyId == propertyId && x.UtilityType == rate.UtilityType &&
+                        x.Id != rate.Id && x.EffectiveFrom < rate.EffectiveFrom)
+            .OrderByDescending(x => x.EffectiveFrom)
+            .FirstOrDefaultAsync(ct);
+        var next = await _db.UtilityRates
+            .Where(x => x.PropertyId == propertyId && x.UtilityType == rate.UtilityType &&
+                        x.Id != rate.Id && x.EffectiveFrom > rate.EffectiveFrom)
+            .OrderBy(x => x.EffectiveFrom)
+            .FirstOrDefaultAsync(ct);
+
+        _db.UtilityRates.Remove(rate);
+        if (previous is not null)
+            previous.EffectiveTo = next is not null ? next.EffectiveFrom.AddDays(-1) : null;
+
+        await SaveAsync("UTILITY_RATE_CONFLICT", ct);
+        await tx.CommitAsync(ct);
+    }
+
     /// <inheritdoc />
     public async Task<IReadOnlyList<MeterReading>> ListReadingsAsync(Guid roomId, UtilityType? type, CancellationToken ct)
     {

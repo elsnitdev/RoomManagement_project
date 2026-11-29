@@ -15,6 +15,14 @@ public sealed record CreateUtilityRateRequest(
     public CreateUtilityRateInput ToInput() => new(Type, UnitPrice, Unit, EffectiveFrom, EffectiveTo);
 }
 
+public sealed record UpdateUtilityRateRequest(
+    [property: JsonRequired] decimal UnitPrice,
+    [property: JsonRequired][Required, StringLength(50)] string Unit,
+    [property: JsonRequired] DateOnly EffectiveFrom)
+{
+    public UpdateUtilityRateInput ToInput() => new(UnitPrice, Unit, EffectiveFrom);
+}
+
 public sealed record CreateMeterReadingRequest(
     [property: JsonRequired] UtilityType Type,
     [property: JsonRequired] short Year,

@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { Droplets, Pencil, Plus, Zap } from "lucide-react";
+import { Droplets, Pencil, Plus, Trash2, Zap } from "lucide-react";
 import { billingApi } from "../../services/api/billingApi";
 import InvoiceActionDialog from "./InvoiceActionDialog";
 import MoneyInput from "./MoneyInput";
 
 const today = () =>
   new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+const currentMonth = () => `${today().slice(0, 7)}-01`;
 const nextMonth = () => {
   const [y, m] = today().split("-").map(Number);
   return new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
@@ -62,6 +63,7 @@ export default function BillingInputs({
   const [services, setServices] = useState([]);
   const [assignments, setAssignments] = useState([]);
   const [rateForm, setRateForm] = useState(null);
+  const [confirmDeleteRateId, setConfirmDeleteRateId] = useState("");
   const [serviceForm, setServiceForm] = useState(null);
   const [assignmentForm, setAssignmentForm] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -154,17 +156,56 @@ export default function BillingInputs({
   }
 
   function openRateModal(type) {
-    const existing = activeRate(rates, type) || futureRate(rates, type);
+    const existing = activeRate(rates, type);
+    const upcoming = futureRate(rates, type);
     setError("");
     setServiceForm(null);
     setAssignmentForm(null);
+    if (upcoming) {
+      openEditRateModal(upcoming, "edit-upcoming");
+      return;
+    }
+    const isInitial = !rates.some((r) => r.type === type);
     setRateForm({
       ...rateDraft(type),
+      id: null,
+      mode: isInitial ? "initial" : "revise",
       unitPrice: existing?.unitPrice ?? "",
       unit: fixedRateUnit(type),
-      initial: !rates.some((r) => r.type === type),
-      effectiveFrom: existing ? nextMonth() : today().slice(0, 7) + "-01",
+      initial: isInitial,
+      effectiveFrom: isInitial ? currentMonth() : nextMonth(),
     });
+  }
+
+  function openEditRateModal(rate, mode) {
+    setError("");
+    setServiceForm(null);
+    setAssignmentForm(null);
+    setConfirmDeleteRateId("");
+    setRateForm({
+      id: rate.id,
+      mode,
+      type: rate.type,
+      unitPrice: rate.unitPrice ?? "",
+      unit: fixedRateUnit(rate.type),
+      initial: false,
+      effectiveFrom: rate.effectiveFrom,
+    });
+  }
+
+  async function deleteUpcomingRate(rate) {
+    setBusy(true);
+    setError("");
+    try {
+      await billingApi.deleteRate(propertyId, rate.id);
+      setConfirmDeleteRateId("");
+      onNotify?.(`Đã xóa đợt giá ${nameOf(rate.type).toLowerCase()} từ ${rate.effectiveFrom}.`);
+      setRevision((v) => v + 1);
+    } catch (e) {
+      setError(e.message || "Không thể xóa đợt giá này.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   function closeRateModal() {
@@ -227,14 +268,22 @@ export default function BillingInputs({
       effectiveFrom: rateForm.effectiveFrom,
       effectiveTo: null,
     };
+    const isEdit =
+      rateForm.mode === "edit-upcoming" || rateForm.mode === "edit-current";
     submit(
       event,
       () =>
-        rateForm.initial
-          ? billingApi.createRate(propertyId, body)
-          : billingApi.reviseRate(propertyId, body),
+        isEdit
+          ? billingApi.updateRate(propertyId, rateForm.id, {
+              unitPrice: body.unitPrice,
+              unit: body.unit,
+              effectiveFrom: body.effectiveFrom,
+            })
+          : rateForm.initial
+            ? billingApi.createRate(propertyId, body)
+            : billingApi.reviseRate(propertyId, body),
       closeRateModal,
-      "Đã lưu đơn giá.",
+      isEdit ? "Đã cập nhật đơn giá." : "Đã lưu đơn giá.",
     );
   }
 
@@ -334,6 +383,9 @@ export default function BillingInputs({
           {["Electricity", "Water"].map((type) => {
             const current = activeRate(rates, type);
             const upcoming = futureRate(rates, type);
+            const canEditCurrentMonth = Boolean(
+              current && current.effectiveFrom >= currentMonth(),
+            );
             const Icon = type === "Electricity" ? Zap : Droplets;
             return (
               <div className="bill-rate-card" key={type}>
@@ -351,27 +403,93 @@ export default function BillingInputs({
                     <small>Áp dụng từ {current.effectiveFrom}</small>
                   )}
                   {upcoming && (
-                    <small className="bill-rate-card__upcoming">
-                      Giá từ {upcoming.effectiveFrom}:{" "}
-                      {money(upcoming.unitPrice)}/{upcoming.unit}
-                    </small>
+                    <div className="bill-rate-card__upcoming-box">
+                      <small className="bill-rate-card__upcoming">
+                        Đợt kế tiếp (từ {upcoming.effectiveFrom}):{" "}
+                        <strong>
+                          {money(upcoming.unitPrice)}/{upcoming.unit}
+                        </strong>
+                      </small>
+                      <div className="bill-rate-card__upcoming-actions">
+                        <button
+                          type="button"
+                          className="bill-button bill-button--secondary bill-btn-compact"
+                          onClick={() =>
+                            openEditRateModal(upcoming, "edit-upcoming")
+                          }
+                          disabled={busy}
+                        >
+                          <Pencil size={13} aria-hidden="true" />
+                          Sửa đợt tới
+                        </button>
+                        {confirmDeleteRateId === upcoming.id ? (
+                          <>
+                            <button
+                              type="button"
+                              className="bill-button bill-button--danger bill-btn-compact"
+                              onClick={() => deleteUpcomingRate(upcoming)}
+                              disabled={busy}
+                            >
+                              Xác nhận xóa
+                            </button>
+                            <button
+                              type="button"
+                              className="bill-button bill-button--secondary bill-btn-compact"
+                              onClick={() => setConfirmDeleteRateId("")}
+                              disabled={busy}
+                            >
+                              Hủy
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            className="bill-button bill-button--secondary bill-btn-compact"
+                            onClick={() => setConfirmDeleteRateId(upcoming.id)}
+                            disabled={busy}
+                          >
+                            <Trash2 size={13} aria-hidden="true" />
+                            Xóa
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   )}
                 </div>
-                <button
-                  type="button"
-                  className="bill-button bill-button--secondary"
-                  onClick={() => openRateModal(type)}
-                  disabled={busy}
-                >
-                  <Pencil size={14} aria-hidden="true" />
-                  {rates.some((r) => r.type === type)
-                    ? "Chỉnh giá"
-                    : "Thêm giá ban đầu"}
-                </button>
+                <div className="bill-rate-card__actions">
+                  <button
+                    type="button"
+                    className="bill-button bill-button--secondary"
+                    onClick={() => openRateModal(type)}
+                    disabled={busy}
+                  >
+                    <Pencil size={14} aria-hidden="true" />
+                    {!rates.some((r) => r.type === type)
+                      ? "Thêm giá ban đầu"
+                      : upcoming
+                        ? "Sửa giá kỳ sau"
+                        : "Lập giá kỳ sau"}
+                  </button>
+                  {canEditCurrentMonth && (
+                    <button
+                      type="button"
+                      className="bill-link"
+                      onClick={() => openEditRateModal(current, "edit-current")}
+                      disabled={busy}
+                    >
+                      Sửa giá tháng này
+                    </button>
+                  )}
+                </div>
               </div>
             );
           })}
         </div>
+        {!hasOpenModal && error && (
+          <p className="bill-error" role="alert" style={{ marginTop: 10 }}>
+            {error}
+          </p>
+        )}
       </section>
 
       {/* Tầng 2: Danh mục dịch vụ khu trọ + Dịch vụ của phòng */}
@@ -527,9 +645,13 @@ export default function BillingInputs({
       {rateForm && (
         <InvoiceActionDialog
           title={
-            rateForm.initial
+            rateForm.mode === "initial"
               ? `Thêm giá ${nameOf(rateForm.type).toLowerCase()} ban đầu`
-              : `Chỉnh giá ${nameOf(rateForm.type).toLowerCase()}`
+              : rateForm.mode === "edit-current"
+                ? `Sửa giá ${nameOf(rateForm.type).toLowerCase()} tháng hiện tại`
+                : rateForm.mode === "edit-upcoming"
+                  ? `Sửa đợt giá ${nameOf(rateForm.type).toLowerCase()} kỳ sau`
+                  : `Lập giá ${nameOf(rateForm.type).toLowerCase()} kỳ sau`
           }
           onClose={closeRateModal}
           footer={
@@ -548,7 +670,12 @@ export default function BillingInputs({
                 className="bill-button"
                 disabled={busy || isRateDateInvalid}
               >
-                {busy ? "Đang lưu..." : "Lưu giá"}
+                {busy
+                  ? "Đang lưu..."
+                  : rateForm.mode === "edit-upcoming" ||
+                      rateForm.mode === "edit-current"
+                    ? "Cập nhật giá"
+                    : "Lưu giá"}
               </button>
             </div>
           }
@@ -559,9 +686,13 @@ export default function BillingInputs({
             onSubmit={saveRate}
           >
             <p className="bill-hint bill-field--wide bill-modal-hint">
-              {rateForm.initial
+              {rateForm.mode === "initial"
                 ? "Giá ban đầu có thể áp dụng từ đầu tháng hiện tại."
-                : "Giá sửa đổi có hiệu lực từ ngày đầu tháng sau hoặc muộn hơn (ngày 01)."}
+                : rateForm.mode === "edit-current"
+                  ? "Chỉ sửa được đơn giá đầu tháng hiện tại khi tháng này chưa phát sinh hóa đơn tháng nào."
+                  : rateForm.mode === "edit-upcoming"
+                    ? "Chỉnh sửa đơn giá hoặc dời ngày áp dụng (ngày 01 từ tháng sau trở đi) khi đợt giá chưa có hóa đơn."
+                    : "Giá mới sẽ có hiệu lực từ ngày đầu tháng sau hoặc muộn hơn (ngày 01)."}
             </p>
             <label>
               Đơn giá (₫)
@@ -590,8 +721,12 @@ export default function BillingInputs({
               <input
                 type="date"
                 required
+                disabled={rateForm.mode === "edit-current"}
                 min={
-                  rateForm.initial ? today().slice(0, 7) + "-01" : nextMonth()
+                  rateForm.mode === "initial" ||
+                  rateForm.mode === "edit-current"
+                    ? currentMonth()
+                    : nextMonth()
                 }
                 value={rateForm.effectiveFrom}
                 onChange={(e) =>

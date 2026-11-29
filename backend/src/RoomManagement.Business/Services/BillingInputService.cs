@@ -76,6 +76,26 @@ public sealed class BillingInputService
         return rate;
     }
 
+    public async Task<UtilityRate> UpdateRateAsync(Guid propertyId, Guid rateId, UpdateUtilityRateInput input, CancellationToken ct)
+    {
+        var owner = await OwnerAsync(ct);
+        await EnsurePropertyAsync(propertyId, owner, ct);
+        var currentMonth = CurrentMonth();
+        if (input.UnitPrice < 0 || input.UnitPrice != decimal.Round(input.UnitPrice, 2) ||
+            string.IsNullOrWhiteSpace(input.Unit) || input.Unit.Trim().Length > 50 ||
+            input.EffectiveFrom == default || input.EffectiveFrom.Day != 1 || input.EffectiveFrom < currentMonth)
+            throw Validation("UTILITY_RATE_INVALID", "Đơn giá hoặc ngày bắt đầu áp dụng (ngày 01 của tháng) không hợp lệ.");
+        return await _store.UpdateRateAsync(propertyId, rateId, input.UnitPrice, input.Unit.Trim(),
+            input.EffectiveFrom, currentMonth, NextMonth(), ct);
+    }
+
+    public async Task DeleteUpcomingRateAsync(Guid propertyId, Guid rateId, CancellationToken ct)
+    {
+        var owner = await OwnerAsync(ct);
+        await EnsurePropertyAsync(propertyId, owner, ct);
+        await _store.DeleteUpcomingRateAsync(propertyId, rateId, NextMonth(), ct);
+    }
+
     public async Task<IReadOnlyList<UtilityRate>> ListRatesAsync(Guid propertyId, UtilityType? type, CancellationToken ct)
     {
         var owner = await OwnerAsync(ct);
@@ -191,7 +211,8 @@ public sealed class BillingInputService
         return new RoomServiceResult(replacement, service);
     }
 
-    private static DateOnly NextMonth() => new DateOnly(VietnamDate.Today.Year, VietnamDate.Today.Month, 1).AddMonths(1);
+    private static DateOnly CurrentMonth() => new(VietnamDate.Today.Year, VietnamDate.Today.Month, 1);
+    private static DateOnly NextMonth() => CurrentMonth().AddMonths(1);
 
     public async Task<IReadOnlyList<RoomServiceResult>> ListRoomServicesAsync(Guid propertyId, Guid roomId, CancellationToken ct)
     {

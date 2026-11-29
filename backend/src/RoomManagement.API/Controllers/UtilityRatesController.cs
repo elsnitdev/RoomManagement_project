@@ -30,4 +30,17 @@ public sealed class UtilityRatesController : ControllerBase
     public async Task<IActionResult> Replace(Guid propertyId, [FromBody] CreateUtilityRateRequest request, CancellationToken ct) =>
         StatusCode(StatusCodes.Status201Created, new ApiResponse<UtilityRateResponse>(
             UtilityRateResponse.From(await _service.ReplaceRateAsync(propertyId, request.ToInput(), ct))));
+
+    [HttpPut("{rateId:guid}")]
+    public async Task<IActionResult> Update(Guid propertyId, Guid rateId,
+        [FromBody] UpdateUtilityRateRequest request, CancellationToken ct) =>
+        Ok(new ApiResponse<UtilityRateResponse>(
+            UtilityRateResponse.From(await _service.UpdateRateAsync(propertyId, rateId, request.ToInput(), ct))));
+
+    [HttpDelete("{rateId:guid}")]
+    public async Task<IActionResult> DeleteUpcoming(Guid propertyId, Guid rateId, CancellationToken ct)
+    {
+        await _service.DeleteUpcomingRateAsync(propertyId, rateId, ct);
+        return NoContent();
+    }
 }
