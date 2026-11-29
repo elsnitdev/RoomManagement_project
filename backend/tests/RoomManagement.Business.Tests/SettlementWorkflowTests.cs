@@ -77,4 +77,28 @@ public sealed class SettlementWorkflowTests
         var error = Assert.Throws<BusinessException>(() => SettlementChargeIdentity.VerifyRetry(invoice, "DEF"));
         Assert.Equal("SETTLEMENT_OPERATION_KEY_CONFLICT", error.Code);
     }
+
+    [Fact]
+    public void Can_complete_with_debt_only_when_all_periods_issued_no_drafts_and_debt_remains()
+    {
+        Assert.True(SettlementOverviewService.CanCompleteWithDebt(
+            ContractStatus.PendingSettlement, finalIssued: true,
+            hasDraftInvoices: false, missingPeriodsCount: 0, hasUnpaidIssued: true));
+
+        Assert.False(SettlementOverviewService.CanCompleteWithDebt(
+            ContractStatus.PendingSettlement, finalIssued: true,
+            hasDraftInvoices: true, missingPeriodsCount: 0, hasUnpaidIssued: true));
+
+        Assert.False(SettlementOverviewService.CanCompleteWithDebt(
+            ContractStatus.PendingSettlement, finalIssued: true,
+            hasDraftInvoices: false, missingPeriodsCount: 1, hasUnpaidIssued: true));
+
+        Assert.False(SettlementOverviewService.CanCompleteWithDebt(
+            ContractStatus.PendingSettlement, finalIssued: true,
+            hasDraftInvoices: false, missingPeriodsCount: 0, hasUnpaidIssued: false));
+
+        Assert.False(SettlementOverviewService.CanCompleteWithDebt(
+            ContractStatus.PendingMoveOut, finalIssued: true,
+            hasDraftInvoices: false, missingPeriodsCount: 0, hasUnpaidIssued: true));
+    }
 }

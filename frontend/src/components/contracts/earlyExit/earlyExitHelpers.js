@@ -101,6 +101,7 @@ export function buildSettlementChecklist({ overview, monthly, closeWithDebtMode 
   const finalIssued = monthly?.status === 'Issued'
   const hasDraft = Boolean(overview?.hasDraftInvoices)
   const outstanding = Number(overview?.outstandingAmount || 0)
+  const hasFinancialBlockers = Number(overview?.creditToRefund || 0) > 0 || Number(overview?.pendingPaymentCount || 0) > 0
 
   return [
     {
@@ -119,11 +120,13 @@ export function buildSettlementChecklist({ overview, monthly, closeWithDebtMode 
       warn: handedOver && hasDraft,
     },
     {
-      label: closeWithDebtMode && outstanding > 0
+      label: hasFinancialBlockers
+        ? 'Xử lý tiền dư và khoản chờ duyệt'
+        : closeWithDebtMode && outstanding > 0
         ? `Đóng HĐ kèm nợ treo (${formatMoney(outstanding)})`
         : 'Công nợ toàn hợp đồng đã xử lý về 0 ₫',
-      done: handedOver && finalIssued && !hasDraft && (outstanding <= 0 || closeWithDebtMode),
-      warn: handedOver && finalIssued && outstanding > 0 && !closeWithDebtMode,
+      done: handedOver && finalIssued && !hasDraft && !hasFinancialBlockers && (outstanding <= 0 || closeWithDebtMode),
+      warn: handedOver && finalIssued && (hasFinancialBlockers || (outstanding > 0 && !closeWithDebtMode)),
     },
     {
       label: 'Quyết toán tiền cọc & đóng hợp đồng',

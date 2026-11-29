@@ -950,7 +950,7 @@ select {
   display: grid;
   place-items: center;
   font-size: 11.5px;
-  font-weight: 800
+  font-weight: 700
 }
 
 .topbar-profile__meta strong,
@@ -1419,7 +1419,7 @@ select {
   letter-spacing: .07em;
   text-transform: uppercase;
   white-space: nowrap;
-  font-weight: 800
+  font-weight: 700
 }
 
 .responsive-table th:first-child {
@@ -1989,7 +1989,7 @@ select {
 .request-id {
   font-size: 11px;
   color: #94a3b8;
-  font-weight: 800
+  font-weight: 700
 }
 
 .request-card h2 {

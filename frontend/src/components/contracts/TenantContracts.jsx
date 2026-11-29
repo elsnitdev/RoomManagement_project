@@ -1,8 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   AlertCircle,
+  ArrowLeft,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Clock,
   Copy,
   FileCheck2,
@@ -10,6 +14,7 @@ import {
   FolderOpen,
   History,
   RefreshCw,
+  RotateCcw,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -126,7 +131,7 @@ async function copyContractCode(code, notify, onCopied) {
   }
 }
 
-export default function TenantContracts({ notify }) {
+export default function TenantContracts({ contractId = "", navigate, notify }) {
   const [contracts, setContracts] = useState([]);
   const [rulesList, setRulesList] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -134,12 +139,13 @@ export default function TenantContracts({ notify }) {
   const [revision, setRevision] = useState(0);
   const [rulesRevision, setRulesRevision] = useState(0);
 
-  const [selectedId, setSelectedId] = useState("");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [page, setPage] = useState(1);
   const [detailTab, setDetailTab] = useState("overview");
   const [rulesModalOpen, setRulesModalOpen] = useState(false);
+  const [actionDropdownOpen, setActionDropdownOpen] = useState(false);
+  const actionDropdownRef = useRef(null);
 
   const [confirmBusyId, setConfirmBusyId] = useState(null);
   const [agreedMap, setAgreedMap] = useState({});
@@ -148,10 +154,24 @@ export default function TenantContracts({ notify }) {
   const [offerError, setOfferError] = useState("");
   const [copiedCode, setCopiedCode] = useState("");
 
-  const detailRef = useRef(null);
   const copyTimerRef = useRef(null);
 
+  const goTo = (path) => {
+    if (typeof navigate === "function") {
+      navigate(path);
+    } else {
+      window.location.hash = `#/${path}`;
+    }
+  };
+
   useEffect(() => () => clearTimeout(copyTimerRef.current), []);
+
+  useEffect(() => {
+    setDetailTab("overview");
+    setOfferError("");
+    setRejectingId("");
+    setRejectReason("");
+  }, [contractId]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -161,17 +181,7 @@ export default function TenantContracts({ notify }) {
       .mine(controller.signal)
       .then((response) => {
         if (controller.signal.aborted) return;
-        const rows = response.data || [];
-        setContracts(rows);
-        setSelectedId((current) => {
-          if (current && rows.some((item) => item.id === current))
-            return current;
-          const prioritized =
-            rows.find(needsContractConfirmation) ||
-            rows.find((item) => item.status === "Active") ||
-            rows[0];
-          return prioritized?.id || "";
-        });
+        setContracts(response.data || []);
       })
       .catch((e) => {
         if (!controller.signal.aborted) {
@@ -213,6 +223,27 @@ export default function TenantContracts({ notify }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [rulesModalOpen]);
 
+  useEffect(() => {
+    if (!actionDropdownOpen) return undefined;
+    const onPointerDown = (event) => {
+      if (
+        actionDropdownRef.current &&
+        !actionDropdownRef.current.contains(event.target)
+      ) {
+        setActionDropdownOpen(false);
+      }
+    };
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") setActionDropdownOpen(false);
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [actionDropdownOpen]);
+
   const unacceptedRuleContractIds = useMemo(() => {
     const set = new Set();
     for (const rule of rulesList) {
@@ -233,6 +264,16 @@ export default function TenantContracts({ notify }) {
   const hasLegacyContracts = useMemo(
     () => contracts.some((contract) => contract.workflow !== "Invitation"),
     [contracts],
+  );
+
+  const actionContracts = useMemo(
+    () =>
+      contracts.filter(
+        (contract) =>
+          needsContractConfirmation(contract) ||
+          unacceptedRuleContractIds.has(contract.id),
+      ),
+    [contracts, unacceptedRuleContractIds],
   );
 
   const stats = useMemo(() => {
@@ -320,27 +361,12 @@ export default function TenantContracts({ notify }) {
     setPage(1);
   }, [search, statusFilter]);
 
-  useEffect(() => {
-    if (!filteredContracts.length) return;
-    if (!filteredContracts.some((item) => item.id === selectedId)) {
-      setSelectedId(filteredContracts[0].id);
-    }
-  }, [filteredContracts, selectedId]);
+  const selected = contractId
+    ? contracts.find((item) => item.id === contractId) || null
+    : null;
 
-  const selected =
-    filteredContracts.find((item) => item.id === selectedId) ||
-    contracts.find((item) => item.id === selectedId) ||
-    null;
-
-  function chooseContract(id) {
-    setSelectedId(id);
-    setDetailTab("overview");
-    setOfferError("");
-    setRejectingId("");
-    setRejectReason("");
-    if (window.innerWidth <= 960 && detailRef.current) {
-      detailRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
+  function openContract(id) {
+    goTo(`tenant/contracts/${id}`);
   }
 
   function clearFilters() {
@@ -503,6 +529,553 @@ export default function TenantContracts({ notify }) {
       ? "overview"
       : detailTab;
 
+  const rulesModalNode =
+    rulesModalOpen &&
+    createPortal(
+      <div
+        className="tc-modal-backdrop"
+        role="presentation"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) setRulesModalOpen(false);
+        }}
+      >
+        <section
+          className="tc-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="tc-rules-modal-title"
+        >
+          <div className="tc-modal-head">
+            <div>
+              <span className="rules-kicker">THỎA THUẬN CỦA BẠN</span>
+              <h2 id="tc-rules-modal-title">Nội quy & điều khoản khu trọ</h2>
+            </div>
+            <button
+              type="button"
+              className="tc-modal-close"
+              onClick={() => setRulesModalOpen(false)}
+              aria-label="Đóng bảng nội quy"
+            >
+              <X size={18} aria-hidden="true" />
+            </button>
+          </div>
+          <div className="tc-modal-body">
+            <TenantRules
+              embedded
+              onAccepted={() => setRulesRevision((v) => v + 1)}
+            />
+          </div>
+        </section>
+      </div>,
+      document.body,
+    );
+
+  if (contractId) {
+    return (
+      <div className="tc-page tc-detail-page">
+        <div className="tc-detail-topbar">
+          <button
+            type="button"
+            className="tc-back-btn"
+            onClick={() => goTo("tenant/contracts")}
+          >
+            <ArrowLeft size={16} aria-hidden="true" />
+            <span>Danh sách hợp đồng</span>
+          </button>
+          <div className="tc-header-actions">
+            {hasLegacyContracts && (
+              <button
+                type="button"
+                className={`tn-action tn-action--secondary tc-rules-btn ${
+                  unacceptedRulesCount > 0 ? "is-alert" : ""
+                }`}
+                onClick={() => setRulesModalOpen(true)}
+              >
+                <ShieldCheck size={16} aria-hidden="true" />
+                <span>Nội quy khu trọ</span>
+                {unacceptedRulesCount > 0 && (
+                  <em className="tc-rules-pill">
+                    {unacceptedRulesCount} cần duyệt
+                  </em>
+                )}
+              </button>
+            )}
+            <button
+              type="button"
+              className="tn-action tn-action--secondary tc-refresh-btn"
+              disabled={loading}
+              onClick={() => setRevision((value) => value + 1)}
+            >
+              <RefreshCw size={15} aria-hidden="true" />
+              Làm mới
+            </button>
+          </div>
+        </div>
+
+        {loading ? (
+          <section className="tn-card tn-contract-state" role="status">
+            <FileText size={28} aria-hidden="true" />
+            <strong>Đang tải chi tiết hợp đồng…</strong>
+          </section>
+        ) : error ? (
+          <section className="tn-card tn-contract-state" role="alert">
+            <AlertCircle size={28} aria-hidden="true" />
+            <strong>Không thể tải hợp đồng</strong>
+            <p>{error}</p>
+            <button
+              type="button"
+              className="tn-action tn-action--secondary"
+              onClick={() => setRevision((value) => value + 1)}
+            >
+              Thử lại
+            </button>
+          </section>
+        ) : !selected ? (
+          <section className="tn-card tn-contract-state">
+            <FileText size={28} aria-hidden="true" />
+            <strong>Không tìm thấy hợp đồng</strong>
+            <p>
+              Hợp đồng không tồn tại hoặc bạn không có quyền truy cập hợp đồng
+              này.
+            </p>
+            <button
+              type="button"
+              className="tn-action tn-action--secondary"
+              onClick={() => goTo("tenant/contracts")}
+            >
+              Quay lại danh sách hợp đồng
+            </button>
+          </section>
+        ) : (
+          <article className="tn-card tc-detail-card">
+            <div className="tc-detail-head">
+              <div>
+                <div className="tc-detail-kicker-row">
+                  <span className="tn-contract-kicker">
+                    MÃ HỢP ĐỒNG · {selected.contractCode}
+                  </span>
+                  <button
+                    type="button"
+                    className="tc-copy-chip"
+                    onClick={() => handleCopy(selected.contractCode)}
+                  >
+                    {copiedCode === selected.contractCode ? (
+                      <>
+                        <Check size={13} aria-hidden="true" /> Đã chép
+                      </>
+                    ) : (
+                      <>
+                        <Copy size={13} aria-hidden="true" /> Sao chép mã
+                      </>
+                    )}
+                  </button>
+                </div>
+                <h2>Phòng {selected.roomNumber}</h2>
+                <p className="tc-detail-sub">
+                  {formatDate(selected.startDate)} →{" "}
+                  {formatDate(selected.endDate)} ·{" "}
+                  {selected.workflow === "Invitation"
+                    ? "Hợp đồng qua lời mời"
+                    : "Hợp đồng truyền thống"}
+                </p>
+              </div>
+              <span
+                className={`contract-status contract-status--${selected.status?.toLowerCase()}`}
+              >
+                {getDisplayStatus(selected)}
+              </span>
+            </div>
+
+            {selected.workflow === "Invitation" &&
+              (() => {
+                const inv = getInvitationState(selected);
+                if (!inv) return null;
+                if (inv.accepted || inv.canConfirm) {
+                  return (
+                    <div className="tn-offer-box tc-priority-box">
+                      <strong>
+                        Lời mời tham gia hợp đồng · Phiên bản{" "}
+                        {selected.offerVersion}
+                      </strong>
+                      {inv.accepted ? (
+                        <p role="status">
+                          Bạn đã xác nhận tham gia
+                          {selected.status === "PendingStart"
+                            ? `. Hợp đồng có hiệu lực từ ${formatDate(selected.startDate)}.`
+                            : selected.status === "PendingTenantConfirmation"
+                              ? ". Đang chờ người đại diện xác nhận."
+                              : "."}
+                        </p>
+                      ) : (
+                        <>
+                          <p>
+                            {inv.isRepresentative
+                              ? selected.offerVersion > 1 &&
+                                selected.status === "PendingTenantConfirmation"
+                                ? "Bạn là người đại diện. Sau khi bạn xác nhận, đề nghị sẽ chuyển sang chờ chủ trọ duyệt."
+                                : selected.status ===
+                                    "PendingTenantConfirmation"
+                                  ? `Bạn là người đại diện. Sau khi bạn xác nhận, hợp đồng sẽ có hiệu lực từ ${formatDate(selected.startDate)}.`
+                                  : "Bạn là người đại diện của hợp đồng."
+                              : "Xác nhận lời mời để được tính là thành viên phòng khi hợp đồng có hiệu lực."}
+                          </p>
+                          {offerError && (
+                            <p className="form-error" role="alert">
+                              {offerError}
+                            </p>
+                          )}
+                          <button
+                            type="button"
+                            className="tn-submit"
+                            disabled={confirmBusyId === selected.id}
+                            onClick={() =>
+                              acceptInvitation(
+                                selected,
+                                inv.isRepresentative &&
+                                  selected.status ===
+                                    "PendingTenantConfirmation",
+                              )
+                            }
+                          >
+                            {confirmBusyId === selected.id
+                              ? "Đang xác nhận…"
+                              : "Xác nhận tham gia hợp đồng"}
+                          </button>
+                          {inv.isRepresentative &&
+                            selected.status === "PendingTenantConfirmation" &&
+                            renderOfferRejection(selected)}
+                        </>
+                      )}
+                    </div>
+                  );
+                }
+                return (
+                  <div className="tc-info-box">
+                    <strong>
+                      Lời mời tham gia hợp đồng · Phiên bản{" "}
+                      {selected.offerVersion}
+                    </strong>
+                    <p>
+                      {selected.status === "PendingOperatorConfirmation"
+                        ? "Lời mời đang chờ chủ trọ duyệt."
+                        : "Lời mời này không còn ở trạng thái chờ xác nhận."}
+                    </p>
+                  </div>
+                );
+              })()}
+
+            {selected.workflow !== "Invitation" &&
+              selected.status === "PendingTenantConfirmation" &&
+              (() => {
+                const isRepresentative = selected.tenants?.some(
+                  (t) =>
+                    t.isContactPerson &&
+                    t.role === "ContractParty" &&
+                    !t.leaveDate,
+                );
+                const agreed = Boolean(agreedMap[selected.id]);
+                const isBusy = confirmBusyId === selected.id;
+                return (
+                  <div className="tn-offer-box tc-priority-box">
+                    <strong>
+                      Đề nghị hợp đồng mới (Phiên bản{" "}
+                      {selected.offerVersion || 1})
+                    </strong>
+                    {isRepresentative ? (
+                      <>
+                        <p>
+                          Vui lòng kiểm tra kỹ thông tin tiền thuê, tiền cọc,
+                          thời hạn và nội quy khu trọ trước khi xác nhận.
+                        </p>
+                        <label className="tn-offer-agree">
+                          <input
+                            type="checkbox"
+                            checked={agreed}
+                            disabled={isBusy}
+                            onChange={(e) =>
+                              setAgreedMap((cur) => ({
+                                ...cur,
+                                [selected.id]: e.target.checked,
+                              }))
+                            }
+                          />
+                          <span>
+                            Tôi đồng ý với toàn bộ nội dung hợp đồng thuê phòng
+                            và nội quy khu trọ áp dụng.
+                          </span>
+                        </label>
+                        {offerError && (
+                          <p className="form-error" role="alert">
+                            {offerError}
+                          </p>
+                        )}
+                        <div className="tn-offer-actions">
+                          <button
+                            type="button"
+                            className="tn-submit"
+                            disabled={!agreed || isBusy}
+                            onClick={() => confirmLegacyOffer(selected)}
+                          >
+                            {isBusy
+                              ? "Đang xác nhận..."
+                              : "Xác nhận đồng ý hợp đồng & nội quy"}
+                          </button>
+                        </div>
+                        {renderOfferRejection(selected)}
+                      </>
+                    ) : (
+                      <p>
+                        Đề nghị này đang chờ người thuê đại diện xác nhận đồng ý
+                        hợp đồng và nội quy.
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
+
+            <div
+              className="tc-detail-tabs"
+              role="tablist"
+              aria-label="Thông tin chi tiết hợp đồng"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeDetailTab === "overview"}
+                className={activeDetailTab === "overview" ? "is-active" : ""}
+                onClick={() => setDetailTab("overview")}
+              >
+                <FileCheck2 size={15} aria-hidden="true" />
+                Tổng quan & Điều khoản
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeDetailTab === "members"}
+                className={activeDetailTab === "members" ? "is-active" : ""}
+                onClick={() => setDetailTab("members")}
+              >
+                <UserRound size={15} aria-hidden="true" />
+                Thành viên ({selectedMembers.length})
+              </button>
+              {selectedHasDocs && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeDetailTab === "documents"}
+                  className={activeDetailTab === "documents" ? "is-active" : ""}
+                  onClick={() => setDetailTab("documents")}
+                >
+                  <FolderOpen size={15} aria-hidden="true" />
+                  Tệp hợp đồng
+                </button>
+              )}
+              {selectedHasRules && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeDetailTab === "rules"}
+                  className={activeDetailTab === "rules" ? "is-active" : ""}
+                  onClick={() => setDetailTab("rules")}
+                >
+                  <ShieldCheck size={15} aria-hidden="true" />
+                  Nội quy khu trọ
+                  {unacceptedRuleContractIds.has(selected.id) && (
+                    <span className="tc-tab-badge">Chưa duyệt</span>
+                  )}
+                </button>
+              )}
+            </div>
+
+            {activeDetailTab === "overview" && (
+              <div className="tc-tab-panel" role="tabpanel">
+                <div className="tn-contract-amounts tc-amounts">
+                  <div>
+                    <small>TIỀN THUÊ HÀNG THÁNG</small>
+                    <strong>{money(selected.monthlyRent)}</strong>
+                  </div>
+                  <div>
+                    <small>TIỀN CỌC</small>
+                    <strong>{money(selected.depositAmount)}</strong>
+                  </div>
+                </div>
+
+                {(Number(selected.outstandingAmount) > 0 ||
+                  Number(selected.depositHeld) > 0) && (
+                  <div className="tc-balance-row">
+                    {Number(selected.outstandingAmount) > 0 && (
+                      <div className="tc-balance-chip tc-balance-chip--due">
+                        <span>Công nợ hiện tại</span>
+                        <strong>{money(selected.outstandingAmount)}</strong>
+                      </div>
+                    )}
+                    {Number(selected.depositHeld) > 0 && (
+                      <div className="tc-balance-chip tc-balance-chip--deposit">
+                        <span>Tiền cọc đang giữ</span>
+                        <strong>{money(selected.depositHeld)}</strong>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <dl className="tn-contract-facts tc-facts">
+                  <div>
+                    <dt>Ngày bắt đầu</dt>
+                    <dd>{formatDate(selected.startDate)}</dd>
+                  </div>
+                  <div>
+                    <dt>Ngày kết thúc dự kiến</dt>
+                    <dd>{formatDate(selected.endDate)}</dd>
+                  </div>
+                  {selected.closedOn && (
+                    <div>
+                      <dt>Kết thúc thực tế</dt>
+                      <dd>{formatDate(selected.closedOn)}</dd>
+                    </div>
+                  )}
+                  {selected.handoverOn && (
+                    <div>
+                      <dt>Ngày bàn giao</dt>
+                      <dd>{formatDate(selected.handoverOn)}</dd>
+                    </div>
+                  )}
+                  <div>
+                    <dt>Hạn thanh toán</dt>
+                    <dd>
+                      {selected.paymentDueDay
+                        ? `Ngày ${selected.paymentDueDay} hằng tháng`
+                        : "Chưa thiết lập"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Hình thức thuê</dt>
+                    <dd>
+                      {selected.tenancyMode === "CoTenancy"
+                        ? "Đồng thuê"
+                        : selected.tenancyMode === "Single"
+                          ? "Thuê đơn"
+                          : selected.tenancyMode || "Theo hợp đồng"}
+                    </dd>
+                  </div>
+                </dl>
+
+                {selected.note && (
+                  <div className="tn-contract-note">
+                    <strong>Ghi chú từ chủ trọ</strong>
+                    <p>{selected.note}</p>
+                  </div>
+                )}
+                {selected.closureReason && (
+                  <div className="tn-contract-note tc-note--closure">
+                    <strong>Lý do kết thúc</strong>
+                    <p>{selected.closureReason}</p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeDetailTab === "members" && (
+              <div className="tc-tab-panel" role="tabpanel">
+                <div className="tn-contract-people tc-people-section">
+                  <h4>
+                    <UserRound size={17} aria-hidden="true" />{" "}
+                    {selected.workflow === "Invitation"
+                      ? "Người được mời"
+                      : "Thành viên hợp đồng"}{" "}
+                    <span>{selectedMembers.length}</span>
+                  </h4>
+                  {selectedMembers.length ? (
+                    <ul>
+                      {selectedMembers.map((tenant) => (
+                        <li key={tenant.id}>
+                          <span
+                            className="tn-contract-avatar"
+                            aria-hidden="true"
+                          >
+                            {tenant.fullName
+                              ?.trim()
+                              .slice(0, 1)
+                              .toLocaleUpperCase("vi-VN") || "N"}
+                          </span>
+                          <div className="tc-member-body">
+                            <div className="tc-member-top">
+                              <strong>{tenant.fullName}</strong>
+                              {tenant.isContactPerson && (
+                                <span className="tc-member-pill">
+                                  Người liên hệ
+                                </span>
+                              )}
+                            </div>
+                            <small>
+                              {tenant.role === "AuthorizedOccupant"
+                                ? "Người nhà"
+                                : "Người đồng đứng tên hợp đồng"}
+                              {" · "}
+                              {selected.workflow === "Invitation"
+                                ? "Dự kiến vào ở"
+                                : "Vào ở"}{" "}
+                              {formatDate(tenant.joinDate)}
+                              {tenant.leaveDate
+                                ? ` · Đã rời ${formatDate(tenant.leaveDate)}`
+                                : ""}
+                            </small>
+                            {selected.workflow === "Invitation" && (
+                              <small
+                                className={
+                                  tenant.invitationAcceptedOfferVersion ===
+                                  selected.offerVersion
+                                    ? "tc-invite-ok"
+                                    : "tc-invite-pending"
+                                }
+                              >
+                                {tenant.invitationAcceptedOfferVersion ===
+                                selected.offerVersion
+                                  ? "Đã xác nhận tham gia"
+                                  : "Chưa xác nhận tham gia"}
+                              </small>
+                            )}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p>Chưa có người thuê được ghi nhận.</p>
+                  )}
+                  {selected.workflow === "Invitation" && (
+                    <p className="tn-contract-member-count">
+                      Thành viên phòng hiện tại: {selected.memberCount ?? 0}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {activeDetailTab === "documents" && selectedHasDocs && (
+              <div className="tc-tab-panel" role="tabpanel">
+                <ContractDocuments
+                  contractId={selected.id}
+                  offerVersion={selected.offerVersion}
+                />
+              </div>
+            )}
+
+            {activeDetailTab === "rules" && selectedHasRules && (
+              <div className="tc-tab-panel" role="tabpanel">
+                <TenantRules
+                  filterContractId={selected.id}
+                  embedded
+                  onAccepted={() => setRulesRevision((v) => v + 1)}
+                />
+              </div>
+            )}
+          </article>
+        )}
+
+        {rulesModalNode}
+      </div>
+    );
+  }
+
   return (
     <div className="tc-page">
       <header className="tn-heading tc-header">
@@ -578,10 +1151,14 @@ export default function TenantContracts({ notify }) {
 
           <button
             type="button"
-            className={`tc-kpi-card ${statusFilter === "action" ? "is-active" : ""}`}
-            onClick={() =>
-              setStatusFilter((cur) => (cur === "action" ? "all" : "action"))
-            }
+            className={`tc-kpi-card ${statusFilter === "action" ? "is-active" : ""} ${stats.actionCount > 0 ? "tc-kpi-card--highlight" : ""}`}
+            onClick={() => {
+              if (actionContracts.length > 0) {
+                setActionDropdownOpen((open) => !open);
+              } else {
+                setStatusFilter((cur) => (cur === "action" ? "all" : "action"));
+              }
+            }}
           >
             <span
               className={`tc-kpi-icon ${stats.actionCount > 0 ? "tc-kpi-icon--warn" : "tc-kpi-icon--muted"}`}
@@ -615,36 +1192,141 @@ export default function TenantContracts({ notify }) {
 
       {!loading &&
         contracts.length > 0 &&
-        (stats.actionCount > 0 || unacceptedRulesCount > 0) && (
-          <div className="tc-alert-strip" role="status">
-            <div className="tc-alert-strip__text">
-              <ShieldAlert size={18} aria-hidden="true" />
-              <span>
-                {stats.actionCount > 0
-                  ? `Bạn có ${stats.actionCount} hợp đồng cần xác nhận hoặc chấp thuận nội quy.`
-                  : `Bạn có ${unacceptedRulesCount} nội quy khu trọ đang chờ chấp thuận.`}
-              </span>
+        (actionContracts.length > 0 || unacceptedRulesCount > 0) && (
+          <div className="tc-action-highlight-wrap" ref={actionDropdownRef}>
+            <div
+              className={`tc-alert-strip tc-action-highlight ${actionDropdownOpen ? "is-open" : ""}`}
+              role="region"
+              aria-label="Hợp đồng cần thao tác duyệt"
+            >
+              <button
+                type="button"
+                className="tc-action-highlight__trigger"
+                aria-expanded={actionDropdownOpen}
+                aria-controls="tc-action-dropdown-list"
+                onClick={() => {
+                  if (actionContracts.length > 0) {
+                    setActionDropdownOpen((open) => !open);
+                  } else if (unacceptedRulesCount > 0) {
+                    setRulesModalOpen(true);
+                  }
+                }}
+              >
+                <span className="tc-action-highlight__badge" aria-hidden="true">
+                  <ShieldAlert size={18} />
+                </span>
+                <span className="tc-action-highlight__copy">
+                  <strong>
+                    {actionContracts.length > 0
+                      ? `Bạn có ${actionContracts.length} hợp đồng cần thao tác duyệt`
+                      : `Bạn có ${unacceptedRulesCount} nội quy khu trọ đang chờ chấp thuận`}
+                  </strong>
+                  <small>
+                    {actionContracts.length > 0
+                      ? "Nhấp để mở danh sách hợp đồng cần xác nhận / duyệt ngay"
+                      : "Nhấp để mở bảng nội quy khu trọ"}
+                  </small>
+                </span>
+                {actionContracts.length > 0 && (
+                  <span className="tc-action-highlight__toggle">
+                    <span>
+                      {actionDropdownOpen ? "Thu gọn" : "Xem danh sách"}
+                    </span>
+                    <ChevronDown
+                      size={16}
+                      className={`tc-action-chevron ${actionDropdownOpen ? "is-open" : ""}`}
+                      aria-hidden="true"
+                    />
+                  </span>
+                )}
+              </button>
+              <div className="tc-alert-strip__actions">
+                {actionContracts.length > 0 && statusFilter !== "action" && (
+                  <button
+                    type="button"
+                    className="tn-inline-action"
+                    onClick={() => {
+                      setStatusFilter("action");
+                      setActionDropdownOpen(false);
+                    }}
+                  >
+                    Lọc trên bảng
+                  </button>
+                )}
+                {unacceptedRulesCount > 0 && (
+                  <button
+                    type="button"
+                    className="tn-inline-action"
+                    onClick={() => setRulesModalOpen(true)}
+                  >
+                    Mở nội quy khu trọ
+                  </button>
+                )}
+              </div>
             </div>
-            <div className="tc-alert-strip__actions">
-              {stats.actionCount > 0 && statusFilter !== "action" && (
-                <button
-                  type="button"
-                  className="tn-inline-action"
-                  onClick={() => setStatusFilter("action")}
-                >
-                  Lọc hợp đồng cần thao tác
-                </button>
-              )}
-              {unacceptedRulesCount > 0 && (
-                <button
-                  type="button"
-                  className="tn-inline-action"
-                  onClick={() => setRulesModalOpen(true)}
-                >
-                  Mở nội quy khu trọ
-                </button>
-              )}
-            </div>
+
+            {actionDropdownOpen && actionContracts.length > 0 && (
+              <div
+                id="tc-action-dropdown-list"
+                className="tc-action-dropdown"
+                role="menu"
+                aria-label="Danh sách hợp đồng cần thao tác"
+              >
+                <div className="tc-action-dropdown__head">
+                  <strong>
+                    Hợp đồng cần thao tác ({actionContracts.length})
+                  </strong>
+                  <small>Chọn một hợp đồng để mở và duyệt ngay</small>
+                </div>
+                <ul className="tc-action-dropdown__list">
+                  {actionContracts.map((contract) => {
+                    const needsConfirm = needsContractConfirmation(contract);
+                    const inv = getInvitationState(contract);
+                    const reasonLabel = needsConfirm
+                      ? contract.workflow === "Invitation"
+                        ? inv?.isRepresentative
+                          ? "Cần xác nhận đề nghị hợp đồng"
+                          : "Cần xác nhận lời mời tham gia"
+                        : "Cần đồng ý hợp đồng & nội quy"
+                      : "Chưa chấp thuận nội quy khu trọ";
+                    return (
+                      <li key={contract.id} role="none">
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="tc-action-dropdown__item"
+                          onClick={() => {
+                            setActionDropdownOpen(false);
+                            openContract(contract.id);
+                          }}
+                        >
+                          <div className="tc-action-dropdown__main">
+                            <div className="tc-action-dropdown__title">
+                              <strong>Phòng {contract.roomNumber}</strong>
+                              <span className="tc-action-dropdown__code">
+                                {contract.contractCode}
+                              </span>
+                              <em className="tc-urgent-badge">{reasonLabel}</em>
+                            </div>
+                            <small>
+                              {formatShortDate(contract.startDate)} →{" "}
+                              {contract.endDate
+                                ? formatShortDate(contract.endDate)
+                                : "Không thời hạn"}{" "}
+                              · {money(contract.monthlyRent)}/tháng
+                            </small>
+                          </div>
+                          <span className="tc-action-dropdown__cta">
+                            Xem &amp; duyệt
+                            <ChevronRight size={15} aria-hidden="true" />
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
           </div>
         )}
 
@@ -667,42 +1349,22 @@ export default function TenantContracts({ notify }) {
           </button>
         </section>
       ) : contracts.length ? (
-        <div className="tc-workspace">
-          <section
-            className="tn-card tc-list-panel"
-            aria-label="Danh sách hợp đồng"
-          >
-            <div className="tc-list-head">
-              <div>
-                <h2>Danh sách hợp đồng</h2>
-                <small>
-                  Hiển thị {filteredContracts.length} / {contracts.length} hợp
-                  đồng
-                </small>
-              </div>
+        <section
+          className="tn-card tc-list-card"
+          aria-label="Danh sách hợp đồng"
+        >
+          <div className="tc-list-head">
+            <div>
+              <h2>Danh sách hợp đồng</h2>
+              <small>
+                Hiển thị {filteredContracts.length} / {contracts.length} hợp
+                đồng. Chọn một hợp đồng để xem chi tiết điều khoản, thành viên
+                và tài liệu.
+              </small>
             </div>
+          </div>
 
-            <div className="tc-search-box">
-              <Search size={16} aria-hidden="true" />
-              <input
-                type="search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Tìm mã hợp đồng, số phòng…"
-                aria-label="Tìm kiếm hợp đồng"
-              />
-              {search && (
-                <button
-                  type="button"
-                  className="tc-search-clear"
-                  onClick={() => setSearch("")}
-                  aria-label="Xóa từ khóa tìm kiếm"
-                >
-                  <X size={14} aria-hidden="true" />
-                </button>
-              )}
-            </div>
-
+          <div className="tc-list-toolbar">
             <div
               className="tc-filter-chips"
               role="group"
@@ -722,559 +1384,161 @@ export default function TenantContracts({ notify }) {
               ))}
             </div>
 
-            {pagedContracts.length ? (
-              <>
-                <ul className="tc-list">
-                  {pagedContracts.map((contract) => {
-                    const active = selected?.id === contract.id;
-                    const needsConfirm = needsContractConfirmation(contract);
-                    const needsRule = unacceptedRuleContractIds.has(
-                      contract.id,
-                    );
-                    return (
-                      <li key={contract.id}>
-                        <button
-                          type="button"
-                          className={`tc-list-item ${active ? "is-active" : ""}`}
-                          onClick={() => chooseContract(contract.id)}
-                          aria-pressed={active}
+            <div className="tc-list-controls">
+              <div className="tc-search-box tc-search-box--inline">
+                <Search size={15} aria-hidden="true" />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Tìm mã hợp đồng, số phòng…"
+                  aria-label="Tìm kiếm hợp đồng"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    className="tc-search-clear"
+                    onClick={() => setSearch("")}
+                    aria-label="Xóa từ khóa tìm kiếm"
+                  >
+                    <X size={13} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  className="tc-reset-btn"
+                  onClick={clearFilters}
+                >
+                  <RotateCcw size={13} aria-hidden="true" />
+                  <span>Đặt lại</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {pagedContracts.length ? (
+            <>
+              <div className="tc-table-wrap">
+                <table className="tc-table">
+                  <thead>
+                    <tr>
+                      <th>Mã hợp đồng / Phòng</th>
+                      <th>Hình thức</th>
+                      <th>Thời hạn thuê</th>
+                      <th>Tiền thuê / Tiền cọc</th>
+                      <th>Trạng thái</th>
+                      <th style={{ textAlign: "right" }}>Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pagedContracts.map((contract) => {
+                      const needsConfirm = needsContractConfirmation(contract);
+                      const needsRule = unacceptedRuleContractIds.has(
+                        contract.id,
+                      );
+                      return (
+                        <tr
+                          key={contract.id}
+                          className={`tc-table-row ${needsConfirm || needsRule ? "tc-table-row--action" : ""}`}
+                          onClick={() => openContract(contract.id)}
                         >
-                          <div className="tc-list-item__top">
+                          <td>
                             <strong>Phòng {contract.roomNumber}</strong>
+                            <div className="tc-table-sub">
+                              <span>{contract.contractCode}</span>
+                              {(needsConfirm || needsRule) && (
+                                <em className="tc-urgent-badge">
+                                  {needsConfirm
+                                    ? "Cần xác nhận"
+                                    : "Chưa duyệt nội quy"}
+                                </em>
+                              )}
+                            </div>
+                          </td>
+                          <td>
+                            {contract.workflow === "Invitation"
+                              ? "Qua lời mời"
+                              : "Truyền thống"}
+                          </td>
+                          <td>
+                            <span>
+                              {formatShortDate(contract.startDate)} →{" "}
+                              {contract.endDate
+                                ? formatShortDate(contract.endDate)
+                                : "Không thời hạn"}
+                            </span>
+                          </td>
+                          <td>
+                            <strong>{money(contract.monthlyRent)}/tháng</strong>
+                            <small>Cọc {money(contract.depositAmount)}</small>
+                          </td>
+                          <td>
                             <span
                               className={`contract-status contract-status--${contract.status?.toLowerCase()}`}
                             >
                               {getDisplayStatus(contract)}
                             </span>
-                          </div>
-                          <div className="tc-list-item__code">
-                            <span>Mã: {contract.contractCode}</span>
-                            {(needsConfirm || needsRule) && (
-                              <em className="tc-urgent-badge">
-                                {needsConfirm
-                                  ? "Cần xác nhận"
-                                  : "Chưa duyệt nội quy"}
-                              </em>
-                            )}
-                          </div>
-                          <div className="tc-list-item__bottom">
-                            <small>
-                              {formatShortDate(contract.startDate)} →{" "}
-                              {contract.endDate
-                                ? formatShortDate(contract.endDate)
-                                : "Không thời hạn"}
-                            </small>
-                            <strong>{money(contract.monthlyRent)}/tháng</strong>
-                          </div>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-
-                {totalPages > 1 && (
-                  <div className="bill-pagination tc-pagination">
-                    <button
-                      type="button"
-                      disabled={safePage <= 1}
-                      onClick={() => setPage((value) => value - 1)}
-                    >
-                      Trang trước
-                    </button>
-                    <span>
-                      Trang {safePage} / {totalPages}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={safePage >= totalPages}
-                      onClick={() => setPage((value) => value + 1)}
-                    >
-                      Trang sau
-                    </button>
-                  </div>
-                )}
-              </>
-            ) : (
-              <div className="tc-filter-empty">
-                <FileText size={24} aria-hidden="true" />
-                <strong>Không có hợp đồng phù hợp</strong>
-                <p>Thử đổi từ khóa tìm kiếm hoặc chọn bộ lọc khác.</p>
-                {hasActiveFilters && (
-                  <button
-                    type="button"
-                    className="tn-action tn-action--secondary"
-                    onClick={clearFilters}
-                  >
-                    Xóa bộ lọc
-                  </button>
-                )}
-              </div>
-            )}
-          </section>
-
-          <div className="tc-detail-column" ref={detailRef}>
-            {selected ? (
-              <article className="tn-card tc-detail-card">
-                <div className="tc-detail-head">
-                  <div>
-                    <div className="tc-detail-kicker-row">
-                      <span className="tn-contract-kicker">
-                        MÃ HỢP ĐỒNG · {selected.contractCode}
-                      </span>
-                      <button
-                        type="button"
-                        className="tc-copy-chip"
-                        onClick={() => handleCopy(selected.contractCode)}
-                      >
-                        {copiedCode === selected.contractCode ? (
-                          <>
-                            <Check size={13} aria-hidden="true" /> Đã chép
-                          </>
-                        ) : (
-                          <>
-                            <Copy size={13} aria-hidden="true" /> Sao chép mã
-                          </>
-                        )}
-                      </button>
-                    </div>
-                    <h2>Phòng {selected.roomNumber}</h2>
-                    <p className="tc-detail-sub">
-                      {formatDate(selected.startDate)} →{" "}
-                      {formatDate(selected.endDate)} ·{" "}
-                      {selected.workflow === "Invitation"
-                        ? "Hợp đồng qua lời mời"
-                        : "Hợp đồng truyền thống"}
-                    </p>
-                  </div>
-                  <span
-                    className={`contract-status contract-status--${selected.status?.toLowerCase()}`}
-                  >
-                    {getDisplayStatus(selected)}
-                  </span>
-                </div>
-
-                {selected.offerResponseDeadline &&
-                  selected.status === "PendingTenantConfirmation" && (
-                    <p className="tc-info-box" role="status">
-                      Người thuê đại diện có thể đồng ý hoặc từ chối trước{" "}
-                      {new Date(selected.offerResponseDeadline).toLocaleString(
-                        "vi-VN",
-                        { timeZone: "Asia/Ho_Chi_Minh" },
-                      )}{" "}
-                      (giờ Việt Nam). Nếu hết hạn mà chưa phản hồi, đề nghị
-                      chuyển sang chờ chủ trọ duyệt.
-                    </p>
-                  )}
-                {selected.offerResponseTimedOutAt &&
-                  selected.status === "PendingOperatorConfirmation" && (
-                    <p className="tc-info-box" role="status">
-                      Đề nghị đã hết 72 giờ phản hồi và đang chờ chủ trọ duyệt.
-                    </p>
-                  )}
-                {selected.workflow === "Invitation" &&
-                  (() => {
-                    const inv = getInvitationState(selected);
-                    if (!inv) return null;
-                    if (inv.accepted || inv.canConfirm) {
-                      return (
-                        <div className="tn-offer-box tc-priority-box">
-                          <strong>
-                            Lời mời tham gia hợp đồng · Phiên bản{" "}
-                            {selected.offerVersion}
-                          </strong>
-                          {inv.accepted ? (
-                            <p role="status">
-                              Bạn đã xác nhận tham gia
-                              {selected.status === "PendingStart"
-                                ? `. Hợp đồng có hiệu lực từ ${formatDate(selected.startDate)}.`
-                                : selected.status ===
-                                    "PendingTenantConfirmation"
-                                  ? ". Đang chờ người đại diện xác nhận."
-                                  : "."}
-                            </p>
-                          ) : (
-                            <>
-                              <p>
-                                {inv.isRepresentative
-                                  ? selected.offerResponseDeadline &&
-                                    selected.status ===
-                                      "PendingTenantConfirmation"
-                                    ? "Bạn là người đại diện. Sau khi bạn xác nhận, đề nghị sẽ chuyển sang chờ chủ trọ duyệt."
-                                    : selected.status ===
-                                        "PendingTenantConfirmation"
-                                      ? `Bạn là người đại diện. Sau khi bạn xác nhận, hợp đồng sẽ có hiệu lực từ ${formatDate(selected.startDate)}.`
-                                      : "Bạn là người đại diện của hợp đồng."
-                                  : "Xác nhận lời mời để được tính là thành viên phòng khi hợp đồng có hiệu lực."}
-                              </p>
-                              {offerError && (
-                                <p className="form-error" role="alert">
-                                  {offerError}
-                                </p>
-                              )}
-                              <button
-                                type="button"
-                                className="tn-submit"
-                                disabled={confirmBusyId === selected.id}
-                                onClick={() =>
-                                  acceptInvitation(
-                                    selected,
-                                    inv.isRepresentative &&
-                                      selected.status ===
-                                        "PendingTenantConfirmation",
-                                  )
-                                }
-                              >
-                                {confirmBusyId === selected.id
-                                  ? "Đang xác nhận…"
-                                  : "Xác nhận tham gia hợp đồng"}
-                              </button>
-                              {inv.isRepresentative &&
-                                selected.status ===
-                                  "PendingTenantConfirmation" &&
-                                renderOfferRejection(selected)}
-                            </>
-                          )}
-                        </div>
+                          </td>
+                          <td
+                            style={{ textAlign: "right" }}
+                            onClick={(event) => event.stopPropagation()}
+                          >
+                            <button
+                              type="button"
+                              className="tc-detail-btn"
+                              onClick={() => openContract(contract.id)}
+                            >
+                              Chi tiết
+                            </button>
+                          </td>
+                        </tr>
                       );
-                    }
-                    return (
-                      <div className="tc-info-box">
-                        <strong>
-                          Lời mời tham gia hợp đồng · Phiên bản{" "}
-                          {selected.offerVersion}
-                        </strong>
-                        <p>
-                          {selected.status === "PendingOperatorConfirmation"
-                            ? "Lời mời đang chờ chủ trọ duyệt."
-                            : "Lời mời này không còn ở trạng thái chờ xác nhận."}
-                        </p>
-                      </div>
-                    );
-                  })()}
+                    })}
+                  </tbody>
+                </table>
+              </div>
 
-                {selected.workflow !== "Invitation" &&
-                  selected.status === "PendingTenantConfirmation" &&
-                  (() => {
-                    const isRepresentative = selected.tenants?.some(
-                      (t) =>
-                        t.isContactPerson &&
-                        t.role === "ContractParty" &&
-                        !t.leaveDate,
-                    );
-                    const agreed = Boolean(agreedMap[selected.id]);
-                    const isBusy = confirmBusyId === selected.id;
-                    return (
-                      <div className="tn-offer-box tc-priority-box">
-                        <strong>
-                          Đề nghị hợp đồng mới (Phiên bản{" "}
-                          {selected.offerVersion || 1})
-                        </strong>
-                        {isRepresentative ? (
-                          <>
-                            <p>
-                              Vui lòng kiểm tra kỹ thông tin tiền thuê, tiền
-                              cọc, thời hạn và nội quy khu trọ trước khi xác
-                              nhận.
-                            </p>
-                            <label className="tn-offer-agree">
-                              <input
-                                type="checkbox"
-                                checked={agreed}
-                                disabled={isBusy}
-                                onChange={(e) =>
-                                  setAgreedMap((cur) => ({
-                                    ...cur,
-                                    [selected.id]: e.target.checked,
-                                  }))
-                                }
-                              />
-                              <span>
-                                Tôi đồng ý với toàn bộ nội dung hợp đồng thuê
-                                phòng và nội quy khu trọ áp dụng.
-                              </span>
-                            </label>
-                            {offerError && (
-                              <p className="form-error" role="alert">
-                                {offerError}
-                              </p>
-                            )}
-                            <div className="tn-offer-actions">
-                              <button
-                                type="button"
-                                className="tn-submit"
-                                disabled={!agreed || isBusy}
-                                onClick={() => confirmLegacyOffer(selected)}
-                              >
-                                {isBusy
-                                  ? "Đang xác nhận..."
-                                  : "Xác nhận đồng ý hợp đồng & nội quy"}
-                              </button>
-                            </div>
-                            {renderOfferRejection(selected)}
-                          </>
-                        ) : (
-                          <p>
-                            Đề nghị này đang chờ người thuê đại diện xác nhận
-                            đồng ý hợp đồng và nội quy.
-                          </p>
-                        )}
-                      </div>
-                    );
-                  })()}
-
-                <div
-                  className="tc-detail-tabs"
-                  role="tablist"
-                  aria-label="Thông tin chi tiết hợp đồng"
-                >
+              {totalPages > 1 && (
+                <div className="bill-pagination tc-pagination">
                   <button
                     type="button"
-                    role="tab"
-                    aria-selected={activeDetailTab === "overview"}
-                    className={
-                      activeDetailTab === "overview" ? "is-active" : ""
-                    }
-                    onClick={() => setDetailTab("overview")}
+                    disabled={safePage <= 1}
+                    onClick={() => setPage((value) => value - 1)}
                   >
-                    <FileCheck2 size={15} aria-hidden="true" />
-                    Tổng quan & Điều khoản
+                    Trang trước
                   </button>
+                  <span>
+                    Trang {safePage} / {totalPages}
+                  </span>
                   <button
                     type="button"
-                    role="tab"
-                    aria-selected={activeDetailTab === "members"}
-                    className={activeDetailTab === "members" ? "is-active" : ""}
-                    onClick={() => setDetailTab("members")}
+                    disabled={safePage >= totalPages}
+                    onClick={() => setPage((value) => value + 1)}
                   >
-                    <UserRound size={15} aria-hidden="true" />
-                    Thành viên ({selectedMembers.length})
+                    Trang sau
                   </button>
-                  {selectedHasDocs && (
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={activeDetailTab === "documents"}
-                      className={
-                        activeDetailTab === "documents" ? "is-active" : ""
-                      }
-                      onClick={() => setDetailTab("documents")}
-                    >
-                      <FolderOpen size={15} aria-hidden="true" />
-                      Tệp hợp đồng
-                    </button>
-                  )}
-                  {selectedHasRules && (
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={activeDetailTab === "rules"}
-                      className={activeDetailTab === "rules" ? "is-active" : ""}
-                      onClick={() => setDetailTab("rules")}
-                    >
-                      <ShieldCheck size={15} aria-hidden="true" />
-                      Nội quy khu trọ
-                      {unacceptedRuleContractIds.has(selected.id) && (
-                        <span className="tc-tab-badge">Chưa duyệt</span>
-                      )}
-                    </button>
-                  )}
                 </div>
-
-                {activeDetailTab === "overview" && (
-                  <div className="tc-tab-panel" role="tabpanel">
-                    <div className="tn-contract-amounts tc-amounts">
-                      <div>
-                        <small>TIỀN THUÊ HÀNG THÁNG</small>
-                        <strong>{money(selected.monthlyRent)}</strong>
-                      </div>
-                      <div>
-                        <small>TIỀN CỌC</small>
-                        <strong>{money(selected.depositAmount)}</strong>
-                      </div>
-                    </div>
-
-                    {(Number(selected.outstandingAmount) > 0 ||
-                      Number(selected.depositHeld) > 0) && (
-                      <div className="tc-balance-row">
-                        {Number(selected.outstandingAmount) > 0 && (
-                          <div className="tc-balance-chip tc-balance-chip--due">
-                            <span>Công nợ hiện tại</span>
-                            <strong>{money(selected.outstandingAmount)}</strong>
-                          </div>
-                        )}
-                        {Number(selected.depositHeld) > 0 && (
-                          <div className="tc-balance-chip tc-balance-chip--deposit">
-                            <span>Tiền cọc đang giữ</span>
-                            <strong>{money(selected.depositHeld)}</strong>
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    <dl className="tn-contract-facts tc-facts">
-                      <div>
-                        <dt>Ngày bắt đầu</dt>
-                        <dd>{formatDate(selected.startDate)}</dd>
-                      </div>
-                      <div>
-                        <dt>Ngày kết thúc dự kiến</dt>
-                        <dd>{formatDate(selected.endDate)}</dd>
-                      </div>
-                      {selected.closedOn && (
-                        <div>
-                          <dt>Kết thúc thực tế</dt>
-                          <dd>{formatDate(selected.closedOn)}</dd>
-                        </div>
-                      )}
-                      {selected.handoverOn && (
-                        <div>
-                          <dt>Ngày bàn giao</dt>
-                          <dd>{formatDate(selected.handoverOn)}</dd>
-                        </div>
-                      )}
-                      <div>
-                        <dt>Hạn thanh toán</dt>
-                        <dd>
-                          {selected.paymentDueDay
-                            ? `Ngày ${selected.paymentDueDay} hằng tháng`
-                            : "Chưa thiết lập"}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt>Hình thức thuê</dt>
-                        <dd>
-                          {selected.tenancyMode === "CoTenancy"
-                            ? "Đồng thuê"
-                            : selected.tenancyMode === "Single"
-                              ? "Thuê đơn"
-                              : selected.tenancyMode || "Theo hợp đồng"}
-                        </dd>
-                      </div>
-                    </dl>
-
-                    {selected.note && (
-                      <div className="tn-contract-note">
-                        <strong>Ghi chú từ chủ trọ</strong>
-                        <p>{selected.note}</p>
-                      </div>
-                    )}
-                    {selected.closureReason && (
-                      <div className="tn-contract-note tc-note--closure">
-                        <strong>Lý do kết thúc</strong>
-                        <p>{selected.closureReason}</p>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {activeDetailTab === "members" && (
-                  <div className="tc-tab-panel" role="tabpanel">
-                    <div className="tn-contract-people tc-people-section">
-                      <h4>
-                        <UserRound size={17} aria-hidden="true" />{" "}
-                        {selected.workflow === "Invitation"
-                          ? "Người được mời"
-                          : "Thành viên hợp đồng"}{" "}
-                        <span>{selectedMembers.length}</span>
-                      </h4>
-                      {selectedMembers.length ? (
-                        <ul>
-                          {selectedMembers.map((tenant) => (
-                            <li key={tenant.id}>
-                              <span
-                                className="tn-contract-avatar"
-                                aria-hidden="true"
-                              >
-                                {tenant.fullName
-                                  ?.trim()
-                                  .slice(0, 1)
-                                  .toLocaleUpperCase("vi-VN") || "N"}
-                              </span>
-                              <div className="tc-member-body">
-                                <div className="tc-member-top">
-                                  <strong>{tenant.fullName}</strong>
-                                  {tenant.isContactPerson && (
-                                    <span className="tc-member-pill">
-                                      Người liên hệ
-                                    </span>
-                                  )}
-                                </div>
-                                <small>
-                                  {tenant.role === "AuthorizedOccupant"
-                                    ? "Người nhà"
-                                    : "Người đồng đứng tên hợp đồng"}
-                                  {" · "}
-                                  {selected.workflow === "Invitation"
-                                    ? "Dự kiến vào ở"
-                                    : "Vào ở"}{" "}
-                                  {formatDate(tenant.joinDate)}
-                                  {tenant.leaveDate
-                                    ? ` · Đã rời ${formatDate(tenant.leaveDate)}`
-                                    : ""}
-                                </small>
-                                {selected.workflow === "Invitation" && (
-                                  <small
-                                    className={
-                                      tenant.invitationAcceptedOfferVersion ===
-                                      selected.offerVersion
-                                        ? "tc-invite-ok"
-                                        : "tc-invite-pending"
-                                    }
-                                  >
-                                    {tenant.invitationAcceptedOfferVersion ===
-                                    selected.offerVersion
-                                      ? "Đã xác nhận tham gia"
-                                      : "Chưa xác nhận tham gia"}
-                                  </small>
-                                )}
-                              </div>
-                            </li>
-                          ))}
-                        </ul>
-                      ) : (
-                        <p>Chưa có người thuê được ghi nhận.</p>
-                      )}
-                      {selected.workflow === "Invitation" && (
-                        <p className="tn-contract-member-count">
-                          Thành viên phòng hiện tại: {selected.memberCount ?? 0}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {activeDetailTab === "documents" && selectedHasDocs && (
-                  <div className="tc-tab-panel" role="tabpanel">
-                    <ContractDocuments
-                      contractId={selected.id}
-                      offerVersion={selected.offerVersion}
-                    />
-                  </div>
-                )}
-
-                {activeDetailTab === "rules" && selectedHasRules && (
-                  <div className="tc-tab-panel" role="tabpanel">
-                    <TenantRules
-                      filterContractId={selected.id}
-                      embedded
-                      onAccepted={() => setRulesRevision((v) => v + 1)}
-                    />
-                  </div>
-                )}
-              </article>
-            ) : (
-              <section className="tn-card tn-contract-state">
-                <FileText size={28} aria-hidden="true" />
-                <strong>Chọn một hợp đồng để xem chi tiết</strong>
-                <p>
-                  {hasActiveFilters && !filteredContracts.length
-                    ? "Không có hợp đồng khớp với bộ lọc hiện tại."
-                    : "Nhấn vào hợp đồng ở danh sách bên trái để xem điều khoản, thành viên và tài liệu."}
-                </p>
-              </section>
-            )}
-          </div>
-        </div>
+              )}
+            </>
+          ) : (
+            <div className="tc-filter-empty">
+              <FileText size={24} aria-hidden="true" />
+              <strong>Không có hợp đồng phù hợp</strong>
+              <p>Thử đổi từ khóa tìm kiếm hoặc chọn bộ lọc khác.</p>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  className="tn-action tn-action--secondary"
+                  onClick={clearFilters}
+                >
+                  Xóa bộ lọc
+                </button>
+              )}
+            </div>
+          )}
+        </section>
       ) : (
         <section className="tn-card tn-contract-state">
           <FileText size={29} aria-hidden="true" />
@@ -1286,43 +1550,7 @@ export default function TenantContracts({ notify }) {
         </section>
       )}
 
-      {rulesModalOpen && (
-        <div
-          className="tc-modal-backdrop"
-          role="presentation"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) setRulesModalOpen(false);
-          }}
-        >
-          <section
-            className="tc-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="tc-rules-modal-title"
-          >
-            <div className="tc-modal-head">
-              <div>
-                <span className="rules-kicker">THỎA THUẬN CỦA BẠN</span>
-                <h2 id="tc-rules-modal-title">Nội quy & điều khoản khu trọ</h2>
-              </div>
-              <button
-                type="button"
-                className="tc-modal-close"
-                onClick={() => setRulesModalOpen(false)}
-                aria-label="Đóng bảng nội quy"
-              >
-                <X size={18} aria-hidden="true" />
-              </button>
-            </div>
-            <div className="tc-modal-body">
-              <TenantRules
-                embedded
-                onAccepted={() => setRulesRevision((v) => v + 1)}
-              />
-            </div>
-          </section>
-        </div>
-      )}
+      {rulesModalNode}
     </div>
   );
 }

@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronLeft,
   ChevronRight,
   ImagePlus,
   Trash2,
+  Upload,
   ZoomIn,
 } from "lucide-react";
 import {
@@ -14,6 +15,7 @@ import {
   uploadRoomImage,
 } from "../../services/api/RoomApi";
 import ImageLightbox from "../common/ImageLightbox";
+import SelectedFilePreview from "../common/SelectedFilePreview";
 import "./roomImageGallery.css";
 
 const MAX_IMAGES = 20;
@@ -21,7 +23,9 @@ const MAX_FILE_SIZE = 10 * 1024 * 1024;
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 export default function RoomImageGallery({ propertyId, roomId, notify }) {
+  const fileInput = useRef(null);
   const [images, setImages] = useState([]);
+  const [pendingFiles, setPendingFiles] = useState([]);
   const [urls, setUrls] = useState({});
   const [failedImages, setFailedImages] = useState({});
   const [loading, setLoading] = useState(true);
@@ -105,7 +109,7 @@ export default function RoomImageGallery({ propertyId, roomId, notify }) {
     if (idx >= 0) setLightboxIndex(idx);
   }
 
-  async function upload(event) {
+  function selectFiles(event) {
     const files = Array.from(event.target.files || []);
     event.target.value = "";
     if (!files.length) return;
@@ -128,6 +132,13 @@ export default function RoomImageGallery({ propertyId, roomId, notify }) {
       return;
     }
 
+    setError("");
+    setPendingFiles(files);
+  }
+
+  async function upload() {
+    if (!pendingFiles.length || busy) return;
+    const files = pendingFiles;
     setBusy(true);
     setError("");
     let uploaded = 0;
@@ -142,6 +153,7 @@ export default function RoomImageGallery({ propertyId, roomId, notify }) {
         `${uploaded ? `Đã tải lên ${uploaded}/${files.length} ảnh. ` : ""}${cause.message}`,
       );
     } finally {
+      setPendingFiles(files.slice(uploaded));
       try {
         await refresh();
       } catch (cause) {
@@ -199,13 +211,14 @@ export default function RoomImageGallery({ propertyId, roomId, notify }) {
         </div>
         <label className="room-gallery__upload">
           <ImagePlus size={16} aria-hidden="true" />
-          <span>{busy ? "Đang xử lý..." : "Thêm ảnh"}</span>
+          <span>{pendingFiles.length ? "Đổi ảnh đã chọn" : "Thêm ảnh"}</span>
           <input
+            ref={fileInput}
             type="file"
             accept="image/jpeg,image/png,image/webp"
             multiple
             disabled={busy || loading || images.length >= MAX_IMAGES}
-            onChange={upload}
+            onChange={selectFiles}
           />
         </label>
       </div>
@@ -228,14 +241,48 @@ export default function RoomImageGallery({ propertyId, roomId, notify }) {
         </p>
       )}
 
+      {pendingFiles.length > 0 && (
+        <div className="room-gallery__pending">
+          <strong role="status">Đã chọn {pendingFiles.length} ảnh</strong>
+          <ul aria-label="Ảnh phòng đã chọn">
+            {pendingFiles.map((file, index) => (
+              <li key={index}>
+                <SelectedFilePreview file={file} />
+              </li>
+            ))}
+          </ul>
+          <div className="room-gallery__pending-actions">
+            <button
+              type="button"
+              className="contract-button contract-button--ghost"
+              disabled={busy}
+              onClick={() => {
+                setPendingFiles([]);
+                setError("");
+                fileInput.current?.focus();
+              }}
+            >
+              Bỏ chọn
+            </button>
+            <button
+              type="button"
+              className="room-gallery__upload"
+              disabled={busy}
+              onClick={upload}
+            >
+              <Upload size={16} aria-hidden="true" />
+              {busy ? "Đang tải ảnh…" : `Tải lên ${pendingFiles.length} ảnh`}
+            </button>
+          </div>
+        </div>
+      )}
+
       {loading ? (
         <p role="status" className="room-gallery__state">
           Đang tải danh sách ảnh...
         </p>
       ) : images.length === 0 ? (
-        <p className="room-gallery__state">
-          Phòng chưa có ảnh. Chọn “Thêm ảnh” để tải ảnh lên.
-        </p>
+        !pendingFiles.length && <p className="room-gallery__state">Phòng chưa có ảnh.</p>
       ) : (
         <div className="room-gallery__grid">
           {images.map((image, index) => {

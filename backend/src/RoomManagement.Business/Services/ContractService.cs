@@ -400,7 +400,7 @@ public sealed class ContractService
   public async Task<ContractTenant> AddTenantByUserAsync(
       Guid propertyId, Guid contractId, AddContractTenantByUserInput input, CancellationToken ct)
   {
-    await PropertyOperatorAsync(propertyId, ct);
+    var context = await PropertyOperatorAsync(propertyId, ct);
     var contract = await GetAsync(propertyId, contractId, ct);
     if (contract.Status is not (ContractStatus.Draft or ContractStatus.Active) ||
         string.IsNullOrWhiteSpace(input.UserId) ||
@@ -411,7 +411,14 @@ public sealed class ContractService
       throw new BusinessException(BusinessErrorType.Validation,
           "CONTRACT_TENANT_INVALID", "Người thuê hoặc ngày tham gia không hợp lệ.");
     return await _store.AddTenantByUserAsync(contract, input.UserId.Trim(), input.JoinDate,
-        input.IsContactPerson, input.Role, ct);
+        input.IsContactPerson, input.Role, ct, context.ActorUserId);
+  }
+
+  public async Task RemovePendingTenantAsync(Guid propertyId, Guid contractId, Guid linkId, CancellationToken ct)
+  {
+    var context = await PropertyOperatorAsync(propertyId, ct);
+    var contract = await GetAsync(propertyId, contractId, ct);
+    await _store.RemovePendingTenantSafelyAsync(contract, linkId, context.ActorUserId, ct);
   }
 
   public async Task<Contract> SendOfferAsync(Guid propertyId, Guid contractId, CancellationToken ct)
@@ -469,7 +476,7 @@ public sealed class ContractService
     await _store.ExpireDueAsync(VietnamDate.Today, ct);
     var context = await PropertyOperatorAsync(propertyId, ct);
     var contract = await GetAsync(propertyId, contractId, ct);
-    if (contract.Workflow == ContractWorkflow.Invitation && contract.OfferResponseDeadline is null)
+    if (contract.Workflow == ContractWorkflow.Invitation && contract.OfferVersion <= 1)
       throw new BusinessException(BusinessErrorType.InvalidOperation, "CONTRACT_AUTO_ACTIVATION",
           "Hợp đồng theo luồng lời mời tự có hiệu lực sau khi người đại diện xác nhận.");
     var room = await _store.GetRoomAsync(contract.RoomId, ct);

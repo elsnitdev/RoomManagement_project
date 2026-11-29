@@ -1,92 +1,28 @@
-import { useLayoutEffect, useRef } from "react";
+import { useState } from "react";
+import {
+  formatMoneyInput,
+  formatRawMoneyInput,
+  parseMoneyInput,
+} from "./moneyFormat";
 
-function formatIntegerDots(digits) {
-  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-}
-
-export function formatMoneyInput(value, { allowDecimal = false } = {}) {
-  if (value === null || value === undefined || value === "") return "";
-  const str = String(value).trim();
-  if (!str) return "";
-
-  if (!allowDecimal) {
-    const digits = str.replace(/\D/g, "");
-    if (!digits) return "";
-    const normalized = digits.replace(/^0+(?=\d)/, "");
-    return formatIntegerDots(normalized);
-  }
-
-  const [rawInt = "", rawDec] = str.split(".");
-  const intDigits = rawInt.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
-  const formattedInt = intDigits ? formatIntegerDots(intDigits) : rawDec !== undefined ? "0" : "";
-  if (rawDec === undefined) return formattedInt;
-  const decDigits = rawDec.replace(/\D/g, "").slice(0, 2);
-  return decDigits ? `${formattedInt},${decDigits}` : `${formattedInt},`;
-}
-
-export function parseMoneyInput(inputValue, { allowDecimal = false } = {}) {
-  const str = String(inputValue ?? "");
-  if (!str.trim()) return "";
-
-  if (!allowDecimal) {
-    const digits = str.replace(/\D/g, "");
-    if (!digits) return "";
-    return digits.replace(/^0+(?=\d)/, "");
-  }
-
-  const cleaned = str.replace(/\./g, "").replace(/[^0-9,]/g, "");
-  if (!cleaned) return "";
-  const commaIdx = cleaned.indexOf(",");
-  if (commaIdx === -1) {
-    return cleaned.replace(/^0+(?=\d)/, "");
-  }
-  const intPart = cleaned.slice(0, commaIdx).replace(/^0+(?=\d)/, "") || "0";
-  const decPart = cleaned.slice(commaIdx + 1).replace(/,/g, "").slice(0, 2);
-  return decPart ? `${intPart}.${decPart}` : `${intPart}.`;
-}
+export { formatMoneyInput, formatRawMoneyInput, parseMoneyInput };
 
 export default function MoneyInput({
   value,
   onChange,
   onValueChange,
+  onFocus,
+  onBlur,
   allowDecimal = false,
   ...rest
 }) {
-  const inputRef = useRef(null);
-  const nextCursorDigitsRef = useRef(null);
+  const [isFocused, setIsFocused] = useState(false);
+  const [editingText, setEditingText] = useState("");
 
+  // Biến 2 (hiển thị): tự động định dạng theo biến 1 (value)
   const displayValue = formatMoneyInput(value, { allowDecimal });
 
-  useLayoutEffect(() => {
-    const targetDigits = nextCursorDigitsRef.current;
-    if (targetDigits === null || !inputRef.current) return;
-    nextCursorDigitsRef.current = null;
-    const el = inputRef.current;
-    if (document.activeElement !== el) return;
-
-    const text = el.value;
-    let seen = 0;
-    let pos = text.length;
-    for (let i = 0; i < text.length; i += 1) {
-      if (/\d|,/.test(text[i])) {
-        seen += 1;
-      }
-      if (seen >= targetDigits) {
-        pos = i + 1;
-        break;
-      }
-    }
-    if (targetDigits === 0) pos = 0;
-    el.setSelectionRange(pos, pos);
-  }, [displayValue]);
-
-  function handleChange(event) {
-    const rawText = event.target.value;
-    const selectionStart = event.target.selectionStart ?? rawText.length;
-    const beforeCursor = rawText.slice(0, selectionStart);
-    nextCursorDigitsRef.current = (beforeCursor.match(/\d|,/g) || []).length;
-
-    const parsed = parseMoneyInput(rawText, { allowDecimal });
+  function emitParsed(parsed, event) {
     if (onValueChange) {
       onValueChange(parsed);
     }
@@ -95,14 +31,49 @@ export default function MoneyInput({
     }
   }
 
+  function handleFocus(event) {
+    setIsFocused(true);
+    setEditingText(formatRawMoneyInput(value, { allowDecimal }));
+    onFocus?.(event);
+  }
+
+  function handleChange(event) {
+    const rawText = event.target.value;
+    // Không tự chèn dấu '.' vào DOM khi đang gõ để tránh xung đột bộ gõ tiếng Việt (IME)
+    setEditingText(rawText);
+    const parsed = parseMoneyInput(rawText, { allowDecimal });
+    emitParsed(parsed, event);
+  }
+
+  function handleBlur(event) {
+    setIsFocused(false);
+    const parsed = parseMoneyInput(editingText, { allowDecimal });
+    const finalized = parsed.endsWith(".") ? parsed.slice(0, -1) : parsed;
+    if (finalized !== String(value ?? "")) {
+      emitParsed(finalized, event);
+    }
+    onBlur?.(event);
+  }
+
+  const showPreview =
+    isFocused && Boolean(displayValue) && displayValue !== editingText.trim();
+
   return (
-    <input
-      {...rest}
-      ref={inputRef}
-      type="text"
-      inputMode={allowDecimal ? "decimal" : "numeric"}
-      value={displayValue}
-      onChange={handleChange}
-    />
+    <span className="bill-money-field">
+      <input
+        {...rest}
+        type="text"
+        inputMode={allowDecimal ? "decimal" : "numeric"}
+        value={isFocused ? editingText : displayValue}
+        onFocus={handleFocus}
+        onChange={handleChange}
+        onBlur={handleBlur}
+      />
+      {showPreview && (
+        <span className="bill-money-preview" aria-live="polite">
+          = {displayValue} ₫
+        </span>
+      )}
+    </span>
   );
 }

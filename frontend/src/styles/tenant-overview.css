@@ -328,14 +328,14 @@
 
 .to-balance-value {
   font-size: clamp(24px, 2.4vw, 30px);
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.03em;
   line-height: 1.15;
   color: var(--to-ink);
 }
 
 .to-balance-value.is-danger {
-  color: #b42318;
+  color: #ca544c;
 }
 
 .to-billing-meta {

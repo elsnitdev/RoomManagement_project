@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { FileText, Trash2, Upload } from "lucide-react";
 import { contractApi } from "../../services/api/contractApi";
+import SelectedFilePreview from "../common/SelectedFilePreview";
 import {
   CONTRACT_DOCUMENT_ACCEPT,
   validateContractFiles,
@@ -176,6 +177,7 @@ export default function ContractDocuments({
               type="file"
               accept={CONTRACT_DOCUMENT_ACCEPT}
               multiple
+              disabled={busy}
               onChange={(event) => {
                 const files = Array.from(event.target.files || []);
                 setSelectedFiles(files);
@@ -191,6 +193,15 @@ export default function ContractDocuments({
             <Upload size={16} aria-hidden="true" />{" "}
             {busy ? "Đang tải lên…" : "Tải tệp lên"}
           </button>
+          {selectedFiles.length > 0 && (
+            <ul className="ct-documents__selected" aria-label="Tệp hợp đồng đã chọn">
+              {selectedFiles.map((file, index) => (
+                <li key={index}>
+                  <SelectedFilePreview file={file} />
+                </li>
+              ))}
+            </ul>
+          )}
         </form>
       )}
       {error && (

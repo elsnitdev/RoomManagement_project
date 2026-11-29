@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { Gauge, SlidersHorizontal } from "lucide-react";
 import { billingApi } from "../../services/api/billingApi";
 import BillingInputs from "./BillingInputs";
 import MeterReadingImport from "./MeterReadingImport";
-import { previousBillingMonth } from "./billingPeriod";
+import { previousBillingMonth, shiftBillingMonth } from "./billingPeriod";
 import "../../styles/billing-live.css";
 
 export default function LandlordUtilities({ initialPropertyId, initialTab, context }) {
@@ -12,7 +13,10 @@ export default function LandlordUtilities({ initialPropertyId, initialTab, conte
   const [propertyId, setPropertyId] = useState(initialPropertyId || "");
   const [tab, setTab] = useState(initialTab === "inputs" ? "inputs" : "meters");
   const [month, setMonth] = useState(() =>
-    initialTab === "meters" && /^\d{4}-(0[1-9]|1[0-2])$/.test(context) ? context : previousBillingMonth());
+    initialTab === "meters" && /^(20\d{2}|2100)-(0[1-9]|1[0-2])$/.test(context) ? context : null);
+  const selectDefaultMonth = useCallback((previous, complete) => {
+    setMonth((selected) => selected ?? (complete ? shiftBillingMonth(previous, 1) : previous));
+  }, []);
   const [roomId, setRoomId] = useState(initialTab === "inputs" ? context : "");
   const [saving, setSaving] = useState(false);
 
@@ -32,13 +36,14 @@ export default function LandlordUtilities({ initialPropertyId, initialTab, conte
   }, [retry]);
 
   return (
-    <div className="bill-page">
+    <div className="bill-page utility-workspace">
       <header className="bill-header">
         <div><h1>Điện nước và dịch vụ</h1></div>
         <label>
           Khu trọ
           <select value={propertyId} disabled={saving || !properties?.length} onChange={(event) => {
             setRoomId("");
+            setMonth(null);
             setPropertyId(event.target.value);
           }}>
             <option value="">Chọn khu trọ</option>
@@ -47,9 +52,9 @@ export default function LandlordUtilities({ initialPropertyId, initialTab, conte
         </label>
       </header>
       <div className="bill-tabs bill-tabs--billing" role="group" aria-label="Điện nước và dịch vụ">
-        {[["meters", "Chỉ số điện nước"], ["inputs", "Giá và dịch vụ"]].map(([id, label]) => (
+        {[["meters", "Chỉ số điện nước", Gauge], ["inputs", "Giá và dịch vụ", SlidersHorizontal]].map(([id, label, Icon]) => (
           <button key={id} type="button" aria-pressed={tab === id} className={tab === id ? "is-active" : ""}
-            disabled={saving} onClick={() => setTab(id)}>{label}</button>
+            disabled={saving} onClick={() => setTab(id)}><Icon size={17} aria-hidden="true" />{label}</button>
         ))}
       </div>
       {error ? (
@@ -65,7 +70,8 @@ export default function LandlordUtilities({ initialPropertyId, initialTab, conte
       ) : !propertyId ? (
         <p className="bill-empty">Chọn khu trọ để quản lý điện nước và dịch vụ.</p>
       ) : tab === "meters" ? (
-        <MeterReadingImport key={propertyId} propertyId={propertyId} month={month} onMonthChange={setMonth}
+        <MeterReadingImport key={propertyId} propertyId={propertyId} month={month ?? previousBillingMonth()} onMonthChange={setMonth}
+          onInitialReadings={month === null ? selectDefaultMonth : undefined}
           saving={saving} onSavingChange={setSaving} />
       ) : (
         <UtilitySettings key={propertyId} propertyId={propertyId}

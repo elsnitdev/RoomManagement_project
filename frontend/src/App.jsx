@@ -481,10 +481,16 @@ export default function App() {
               notify={notify}
             />
           ) : activeRole === "tenant" && page === "billing" ? (
-            <TenantBilling key={roomId || "list"} initialInvoiceId={roomId} />
+            <TenantBilling
+              key={roomId || "list"}
+              invoiceId={roomId}
+              initialInvoiceId={roomId}
+              navigate={navigate}
+            />
           ) : activeRole === "tenant" ? (
             <Tenant
               page={page}
+              detailId={roomId}
               user={user}
               updateUser={updateUser}
               navigate={navigate}

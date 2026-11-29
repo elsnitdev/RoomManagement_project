@@ -50,6 +50,16 @@
   width: 100%;
 }
 
+.ct-documents__selected {
+  display: grid;
+  gap: 6px;
+  flex: 1 0 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 @media (max-width: 640px) {
   .ct-documents__list li {
     flex-wrap: wrap;

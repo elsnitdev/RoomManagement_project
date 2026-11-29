@@ -87,6 +87,7 @@ export default function EarlyExitSettlementPage({ propertyId, contractId, naviga
         setOverview(ov)
         setStep(current => {
           if (ov.contractStatus === 'Terminated' || ov.phase === 'Closed') return 5
+          if (current === 4 && ov.financialBlockers?.length) return 3
           if (ov.phase === 'Handover') return 1
           if (ov.phase === 'PrepareInvoice') return current === 0 || current === 1 ? 2 : current
           if (ov.phase === 'Complete') return current === 0 ? 4 : current
@@ -451,6 +452,7 @@ export default function EarlyExitSettlementPage({ propertyId, contractId, naviga
       setRevision(v => v + 1)
     } catch (cause) {
       setError(cause.message || 'Không thể hoàn tất hợp đồng.')
+      if (cause.status === 409) setRevision(v => v + 1)
     } finally {
       setBusy(false)
     }
@@ -476,17 +478,19 @@ export default function EarlyExitSettlementPage({ propertyId, contractId, naviga
   const [badgeCls, badgeLabel] = STATUS_META[contractStatus] || ['ee-status--terminated', contractStatus || 'Đang tải']
   const finalIssued = monthly?.status === 'Issued'
   const hasDraft = Boolean(overview?.hasDraftInvoices)
+  const canClose = allowed('CompleteSettlement') ||
+    (closeWithDebtMode && allowed('CompleteSettlementWithDebt'))
   const canStep = n => {
     if (n === 1) return true
     if (n === 2) return !pendingMoveOut
     if (n === 3) return !pendingMoveOut && finalIssued
-    if (n === 4) return !pendingMoveOut && finalIssued && !hasDraft && missingMonthlyPeriods.length === 0 && (outstanding <= 0 || closeWithDebtMode)
+    if (n === 4) return canClose
     return false
   }
   const doneStep = n => {
     if (n === 1) return !pendingMoveOut
     if (n === 2) return finalIssued && !hasDraft && missingMonthlyPeriods.length === 0
-    if (n === 3) return finalIssued && !hasDraft && (outstanding <= 0 || closeWithDebtMode)
+    if (n === 3) return canClose
     if (n === 4) return contractStatus === 'Terminated'
     return false
   }
@@ -729,6 +733,7 @@ export default function EarlyExitSettlementPage({ propertyId, contractId, naviga
                     backToDetail()
                   }}
                   onProceedCloseWithDebt={() => { setCloseWithDebtMode(true); setStep(4) }}
+                  onOpenInvoice={id => navigate(`landlord/billing/${id}`)}
                   onBack={() => setStep(2)}
                   onNext={() => { setCloseWithDebtMode(false); setStep(4) }}
                   onRefresh={() => setRevision(v => v + 1)}

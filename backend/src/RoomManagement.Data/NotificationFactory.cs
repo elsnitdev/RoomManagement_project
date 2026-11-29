@@ -15,6 +15,24 @@ internal static class NotificationFactory
                            where link.ContractId == contractId && link.LeaveDate == null &&
                                  user.IsActive && user.DeletedAt == null
                            select user.Id).Distinct().ToListAsync(ct);
+        await AddForTenantsAsync(db, users, contractId, type, title, message, eventKey, invoiceId, actorUserId, ct);
+    }
+
+    public static async Task AddForInvoiceRecipientsAsync(RoomManagementDbContext db, Invoice invoice,
+        string title, string message, string actorUserId, CancellationToken ct)
+    {
+        var users = await (from recipient in InvoiceAccessQueries.Recipients(db)
+                           join user in db.Users.AsNoTracking() on recipient.UserId equals user.Id
+                           where recipient.InvoiceId == invoice.Id && user.IsActive && user.DeletedAt == null
+                           select user.Id).Distinct().ToListAsync(ct);
+        await AddForTenantsAsync(db, users, invoice.ContractId, "InvoiceIssued", title, message,
+            $"invoice-issued:{invoice.Id}", invoice.Id, actorUserId, ct);
+    }
+
+    private static async Task AddForTenantsAsync(RoomManagementDbContext db, IReadOnlyList<string> users,
+        Guid contractId, string type, string title, string message, string eventKey, Guid? invoiceId,
+        string? actorUserId, CancellationToken ct)
+    {
         var propertyId = await (from contract in db.Contracts.AsNoTracking()
                                 join room in db.Rooms.AsNoTracking() on contract.RoomId equals room.Id
                                 where contract.Id == contractId

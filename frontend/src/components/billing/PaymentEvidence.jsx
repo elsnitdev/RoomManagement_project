@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { Trash2, ZoomIn } from "lucide-react";
 import { billingApi } from "../../services/api/billingApi";
 import ImageLightbox from "../common/ImageLightbox";
+import SelectedFilePreview from "../common/SelectedFilePreview";
 
 const maxSize = 10 * 1024 * 1024;
 const maxImages = 4;
@@ -19,21 +20,9 @@ function formatFileSize(bytes) {
 }
 
 function EvidencePreview({ file, onRemove, disabled }) {
-  const [preview, setPreview] = useState("");
-
-  useEffect(() => {
-    const url = URL.createObjectURL(file);
-    setPreview(url);
-    return () => URL.revokeObjectURL(url);
-  }, [file]);
-
   return (
     <div className="bill-evidence-preview">
-      {preview && <img src={preview} alt="" />}
-      <div className="bill-evidence-preview__meta">
-        <strong title={file.name}>{file.name}</strong>
-        <span>{formatFileSize(file.size)}</span>
-      </div>
+      <SelectedFilePreview file={file} detail={formatFileSize(file.size)} />
       <button
         type="button"
         className="bill-evidence-preview__remove"

@@ -16,10 +16,11 @@ using RoomManagement.Data;
 using RoomManagement.Domain;
 using RoomManagement.Domain.Entities;
 using RoomManagement.Domain.Enums;
+using Xunit.Abstractions;
 
 namespace RoomManagement.Tests;
 
-public sealed class FinalSettlementFinanceApiTests
+public sealed class FinalSettlementFinanceApiTests(ITestOutputHelper output)
 {
     [SqlServerFact]
     public async Task Final_reconciliation_limits_deposit_and_records_additional_charges_and_discounts()
@@ -201,6 +202,59 @@ public sealed class FinalSettlementFinanceApiTests
             Assert.Equal(1000000m - used, held);
             Assert.True(held >= 0);
             Assert.Equal(2, await db.DepositApplications.CountAsync(x => x.ContractId == contractId));
+        }
+
+        var pendingId = Guid.NewGuid();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<RoomManagementDbContext>();
+            var ownerId = (await db.Properties.SingleAsync(x => x.Id == propertyId)).OwnerUserId;
+            var monthlyDue = (await db.InvoiceBalances.SingleAsync(x => x.InvoiceId == monthlyId)).RemainingAmount;
+            await new PaymentStore(db).RecordReceivedAsync(monthlyId, ownerId,
+                new(monthlyDue + 50_000m, PaymentMethod.Cash, null, null, null, Guid.NewGuid()), default);
+            db.Payments.Add(new Payment { Id = pendingId, InvoiceId = damageId, ClaimedAmount = 100_000m,
+                PaymentMethod = PaymentMethod.Cash, Status = PaymentStatus.Pending, PaidAt = DateTime.UtcNow,
+                SubmittedByUserId = tenantIds[0], IdempotencyKey = "final-finance-pending", CreatedAt = DateTime.UtcNow });
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync($"/api/invoices/{damageId}/adjustments", new
+        { type = "AdditionalCharge", amount = 100_000, reason = "Chi phí sửa bổ sung", idempotencyKey = "final-damage-extra" })).StatusCode);
+        var closePath = $"/api/properties/{propertyId}/contracts/{contractId}/complete-settlement";
+        Task<HttpResponseMessage> Close(bool withDebt) => client.PostAsJsonAsync(closePath,
+            new { depositDisposition = "Forfeited", refundAmount = 0, note = "Xác nhận giữ cọc; theo dõi nợ còn lại", allowUnpaidClose = withDebt });
+
+        var blockedOverview = (await client.GetFromJsonAsync<JsonElement>(overviewPath)).GetProperty("data");
+        Assert.Equal("Collect", blockedOverview.GetProperty("phase").GetString());
+        Assert.Equal(50_000m, blockedOverview.GetProperty("creditToRefund").GetDecimal());
+        Assert.Equal(1, blockedOverview.GetProperty("pendingPaymentCount").GetInt32());
+        Assert.Equal(2, blockedOverview.GetProperty("financialBlockers").GetArrayLength());
+        Assert.DoesNotContain(blockedOverview.GetProperty("allowedActions").EnumerateArray(), x => x.GetString()!.StartsWith("CompleteSettlement"));
+        await AssertBlocked(false, "CONTRACT_CREDIT_TO_REFUND");
+        await AssertBlocked(true, "CONTRACT_CREDIT_TO_REFUND");
+        output.WriteLine($"Overview | credit={blockedOverview.GetProperty("creditToRefund").GetDecimal()}, pending={blockedOverview.GetProperty("pendingPaymentCount").GetInt32()}, blockers=2, phase=Collect");
+
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync($"/api/invoices/{monthlyId}/overpayment-refunds",
+            new { amount = 50_000, idempotencyKey = Guid.NewGuid() })).StatusCode);
+        await AssertBlocked(true, "CONTRACT_PAYMENTS_PENDING");
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"/api/payments/{pendingId}/review",
+            new { status = "Failed", reason = "Đối soát chưa nhận tiền" })).StatusCode);
+        await AssertBlocked(false, "CONTRACT_FINANCIALS_OPEN");
+        var ready = (await client.GetFromJsonAsync<JsonElement>(overviewPath)).GetProperty("data");
+        Assert.Equal(0, ready.GetProperty("financialBlockers").GetArrayLength());
+        Assert.Contains(ready.GetProperty("allowedActions").EnumerateArray(), x => x.GetString() == "CompleteSettlementWithDebt");
+        var closed = await Close(true);
+        Assert.Equal(HttpStatusCode.OK, closed.StatusCode);
+        var closedStatus = (await closed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("status").GetString();
+        Assert.Equal("Terminated", closedStatus);
+        output.WriteLine($"Refunded 50000; rejected pending claim; due={ready.GetProperty("outstandingAmount").GetDecimal()} | close with debt={closed.StatusCode}, {closedStatus}");
+
+        async Task AssertBlocked(bool withDebt, string expected)
+        {
+            var response = await Close(withDebt);
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+            var code = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString();
+            Assert.Equal(expected, code);
+            output.WriteLine($"Close | allowUnpaidClose={withDebt} | {response.StatusCode}, {code}");
         }
     }
     private static async Task SignInAsync(HttpClient client, string login, string password)

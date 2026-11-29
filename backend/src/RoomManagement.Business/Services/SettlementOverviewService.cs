@@ -16,6 +16,11 @@ public sealed class SettlementOverviewService(ContractService contracts, IInvoic
             _ => "Closed"
         };
 
+    public static bool CanCompleteWithDebt(ContractStatus status, bool finalIssued,
+        bool hasDraftInvoices, int missingPeriodsCount, bool hasUnpaidIssued) =>
+        status == ContractStatus.PendingSettlement && finalIssued && !hasDraftInvoices &&
+        missingPeriodsCount == 0 && hasUnpaidIssued;
+
     public async Task<SettlementOverview> GetAsync(Guid propertyId, Guid contractId, CancellationToken ct)
     {
         var detail = await contracts.GetDetailAsync(propertyId, contractId, ct);
@@ -41,7 +46,11 @@ public sealed class SettlementOverviewService(ContractService contracts, IInvoic
         var finalIssued = final?.Invoice.Status == InvoiceStatus.Issued;
         var hasDraftInvoices = rows.Any(x => x.Invoice.Status == InvoiceStatus.Draft);
         var hasUnpaidIssued = rows.Any(x => x.Invoice.Status == InvoiceStatus.Issued && x.Balance.RemainingAmount > 0);
-        var pending = hasDraftInvoices || hasUnpaidIssued;
+        var blockers = rows.Where(x => x.Invoice.Status == InvoiceStatus.Issued &&
+            (x.Balance.RemainingAmount < 0 || x.PendingPaymentCount > 0))
+            .Select(x => new SettlementInvoiceBlocker(x.Invoice.Id, x.Invoice.InvoiceCode,
+                Math.Max(0, -x.Balance.RemainingAmount), x.PendingPaymentCount)).ToList();
+        var pending = hasDraftInvoices || hasUnpaidIssued || blockers.Count > 0;
         var phase = DeterminePhase(contract.Status, finalIssued, pending, missingPeriods.Count > 0);
         var actions = new List<string>();
         if (phase == "Handover")
@@ -72,7 +81,8 @@ public sealed class SettlementOverviewService(ContractService contracts, IInvoic
             {
                 actions.Add("CompleteSettlement");
             }
-            else if (finalIssued && !hasDraftInvoices && missingPeriods.Count == 0 && hasUnpaidIssued)
+            else if (blockers.Count == 0 && CanCompleteWithDebt(contract.Status, finalIssued, hasDraftInvoices,
+                missingPeriods.Count, hasUnpaidIssued))
             {
                 actions.Add("CompleteSettlementWithDebt");
             }
@@ -81,7 +91,9 @@ public sealed class SettlementOverviewService(ContractService contracts, IInvoic
         return new SettlementOverview(contractId, contract.Status,
             period is null ? null : (short)period.Value.Year,
             period is null ? null : (byte)period.Value.Month, phase, final?.Invoice.Id,
-            rows, detail.OutstandingAmount, detail.DepositHeld, detail.HasDraftInvoices,
-            detail.HasSettlement, actions, missingPeriods);
+            rows, rows.Where(x => x.Invoice.Status == InvoiceStatus.Issued && x.Balance.RemainingAmount > 0)
+                .Sum(x => x.Balance.RemainingAmount), detail.DepositHeld, hasDraftInvoices,
+            detail.HasSettlement, actions, missingPeriods, blockers.Sum(x => x.CreditToRefund),
+            blockers.Sum(x => x.PendingPaymentCount), blockers);
     }
 }

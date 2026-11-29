@@ -8,6 +8,8 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -16,10 +18,11 @@ using RoomManagement.Data;
 using RoomManagement.Domain;
 using RoomManagement.Domain.Entities;
 using RoomManagement.Domain.Enums;
+using Xunit.Abstractions;
 
 namespace RoomManagement.Tests;
 
-public sealed class ContractInvitationSqlServerTests
+public sealed class ContractInvitationSqlServerTests(ITestOutputHelper output)
 {
     [SqlServerFact]
     public Task Invitation_without_rules_or_file_confirms_members_independently_and_waits_for_start_date() =>
@@ -30,10 +33,233 @@ public sealed class ContractInvitationSqlServerTests
         RunInvitationScenarioAsync(0);
 
     [SqlServerFact]
-    public Task Resent_invitation_rejection_blocks_timeout_and_silence_requires_operator_approval() =>
+    public Task Resent_invitation_waits_for_current_confirmation_even_after_the_old_deadline() =>
         RunInvitationScenarioAsync(2, testResend: true);
 
-    private static async Task RunInvitationScenarioAsync(int startOffsetDays, bool testResend = false)
+    [SqlServerFact]
+    public async Task Active_contract_add_member_sends_invitation_allows_landlord_or_manager_cancel_and_counts_only_after_accept()
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        var otp = new TestRegistrationOtpSender();
+        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Testing");
+            builder.UseSetting("ConnectionStrings:RoomManagement", database.ConnectionString);
+            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["ConnectionStrings:RoomManagement"] = database.ConnectionString,
+                    ["InitialAdmin:Password"] = "",
+                    ["Jwt:Issuer"] = "RoomManagement.Tests",
+                    ["Jwt:Audience"] = "RoomManagement.Tests.Client",
+                    ["Jwt:SigningKey"] = ApiFactory.SigningKey,
+                    ["Jwt:AccessTokenMinutes"] = "15"
+                }));
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IObjectStorage>();
+                services.AddSingleton<IObjectStorage, TestStorage>();
+                services.AddSingleton<IEmailOtpSender>(otp);
+            });
+        });
+        using var client = factory.CreateClient();
+
+        var tenantAccounts = new[]
+        {
+            (Name: "Người Đại Diện", Phone: "0987654401", Citizen: "079200066601"),
+            (Name: "Người Thêm Sau", Phone: "0987654402", Citizen: "079200066602")
+        };
+        foreach (var tenant in tenantAccounts)
+        {
+            var email = $"{tenant.Phone}@example.test";
+            var response = await otp.RegisterTenantAsync(client, email, new
+            {
+                fullName = tenant.Name, phoneNumber = tenant.Phone, citizenId = tenant.Citizen,
+                email, dateOfBirth = "1998-05-15", address = "TP.HCM",
+                password = "Password123!", confirmPassword = "Password123!"
+            });
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        }
+
+        var propertyId = Guid.NewGuid();
+        var roomId = Guid.NewGuid();
+        string ownerId;
+        string managerId;
+        string[] tenantIds;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<RoomManagementDbContext>();
+            var hasher = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.IPasswordHasher<AppUser>>();
+            var owner = new AppUser
+            {
+                Id = Guid.NewGuid().ToString(), UserName = "activeAddOwner", NormalizedUserName = "ACTIVEADDOWNER",
+                Role = UserRoles.Landlord, IsActive = true, LandlordCode = "LI00000002", CreatedAt = DateTime.UtcNow
+            };
+            owner.PasswordHash = hasher.HashPassword(owner, "Pass123!");
+            ownerId = owner.Id;
+
+            var manager = new AppUser
+            {
+                Id = Guid.NewGuid().ToString(), UserName = "activeAddManager", NormalizedUserName = "ACTIVEADDMANAGER",
+                Role = UserRoles.Manager, IsActive = true, LandlordUserId = owner.Id, CreatedAt = DateTime.UtcNow
+            };
+            manager.PasswordHash = hasher.HashPassword(manager, "Pass123!");
+            managerId = manager.Id;
+
+            db.Users.AddRange(owner, manager);
+            db.Properties.Add(new Property
+            {
+                Id = propertyId, OwnerUserId = owner.Id,
+                Name = "Khu trọ thêm người", Address = "TP.HCM", CreatedAt = DateTime.UtcNow
+            });
+            db.PropertyManagerAssignments.Add(new PropertyManagerAssignment
+            {
+                Id = Guid.NewGuid(), ManagerUserId = manager.Id, PropertyId = propertyId,
+                AssignedByUserId = owner.Id, AssignedAt = DateTime.UtcNow
+            });
+            db.Rooms.Add(new Room
+            {
+                Id = roomId, PropertyId = propertyId, RoomNumber = "B201",
+                MaxOccupants = 2, BasePrice = 3500000, Status = RoomStatus.Available, CreatedAt = DateTime.UtcNow
+            });
+            await db.SaveChangesAsync();
+            tenantIds = await db.Users.Where(x => tenantAccounts.Select(t => t.Phone).Contains(x.PhoneNumber!))
+                .OrderBy(x => x.PhoneNumber).Select(x => x.Id).ToArrayAsync();
+        }
+        Assert.Equal(2, tenantIds.Length);
+
+        // 1. Landlord creates and activates contract with Tenant 1 (with deposit invoice)
+        await SignInAsync(client, "activeAddOwner", "Pass123!");
+        var start = RoomManagement.Business.Services.VietnamDate.Today;
+        var end = new DateOnly(start.Year, start.Month, 1).AddMonths(2).AddDays(-1);
+        var create = await client.PostAsJsonAsync($"/api/properties/{propertyId}/contracts", new
+        {
+            roomId, contractCode = "ACT-B201", startDate = start, endDate = end,
+            monthlyRent = 3500000, depositAmount = 1000000, tenancyMode = "CoTenancy"
+        });
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        var createdData = (await create.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
+        var contractId = createdData.GetProperty("id").GetGuid();
+        var depositInvoiceId = createdData.GetProperty("depositInvoiceId").GetGuid();
+
+        var addRep = await client.PostAsJsonAsync($"/api/properties/{propertyId}/contracts/{contractId}/tenants/by-user", new
+        {
+            userId = tenantIds[0], joinDate = start, isContactPerson = true, role = "ContractParty"
+        });
+        Assert.Equal(HttpStatusCode.Created, addRep.StatusCode);
+
+        var sent = await client.PostAsync($"/api/properties/{propertyId}/contracts/{contractId}/send-offer", null);
+        Assert.Equal(HttpStatusCode.OK, sent.StatusCode);
+        var offer = (await sent.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
+        var version = offer.GetProperty("offerVersion").GetInt32();
+        var hash = offer.GetProperty("offerTermsHash").GetString()!;
+
+        await SignInAsync(client, tenantAccounts[0].Phone, "Password123!");
+        var confirmRep = await client.PostAsJsonAsync($"/api/me/contracts/{contractId}/confirm", new
+        { offerVersion = version, termsHash = hash });
+        Assert.Equal(HttpStatusCode.OK, confirmRep.StatusCode);
+        Assert.Equal("Active", (await confirmRep.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("status").GetString());
+
+        // 2. Landlord adds Tenant 2 to Active contract -> invitation sent automatically, not officially counted yet
+        await SignInAsync(client, "activeAddOwner", "Pass123!");
+        var addSecond = await client.PostAsJsonAsync($"/api/properties/{propertyId}/contracts/{contractId}/tenants/by-user", new
+        {
+            userId = tenantIds[1], joinDate = start, isContactPerson = false, role = "ContractParty"
+        });
+        Assert.Equal(HttpStatusCode.Created, addSecond.StatusCode);
+        var secondLink = (await addSecond.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
+        var secondLinkId = secondLink.GetProperty("id").GetGuid();
+        Assert.Equal(JsonValueKind.Null, secondLink.GetProperty("invitationAcceptedOfferVersion").ValueKind);
+
+        var detailPending = (await client.GetFromJsonAsync<JsonElement>($"/api/properties/{propertyId}/contracts/{contractId}")).GetProperty("data");
+        Assert.Equal(1, detailPending.GetProperty("currentOccupantCount").GetInt32());
+        Assert.Equal(1, detailPending.GetProperty("memberCount").GetInt32());
+        Assert.Equal(2, detailPending.GetProperty("tenants").GetArrayLength());
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<RoomManagementDbContext>();
+            var inviteNotif = await db.UserNotifications.SingleOrDefaultAsync(x =>
+                x.ContractId == contractId && x.UserId == tenantIds[1] && x.Type == "ContractInvitation");
+            Assert.NotNull(inviteNotif);
+            Assert.Equal(ownerId, inviteNotif!.ActorUserId);
+        }
+
+        // 2b. Unconfirmed Tenant 2 MUST NOT see invoices or submit payment requests before accepting
+        await SignInAsync(client, tenantAccounts[1].Phone, "Password123!");
+        var invoicesBeforeAccept = await client.GetFromJsonAsync<JsonElement>("/api/me/invoices");
+        Assert.Empty(invoicesBeforeAccept.GetProperty("data").EnumerateArray());
+        var invoiceDetailBeforeAccept = await client.GetAsync($"/api/me/invoices/{depositInvoiceId}");
+        Assert.Equal(HttpStatusCode.NotFound, invoiceDetailBeforeAccept.StatusCode);
+        var payBeforeAccept = await client.PostAsJsonAsync($"/api/me/invoices/{depositInvoiceId}/payments", new
+        {
+            amount = 500000, method = "BankTransfer", paidAt = DateTimeOffset.UtcNow,
+            transactionCode = "UNCONFIRMED-PAY-1", note = "Thử thanh toán trước khi duyệt",
+            idempotencyKey = Guid.NewGuid()
+        });
+        Assert.Equal(HttpStatusCode.NotFound, payBeforeAccept.StatusCode);
+
+        // 3. Manager proactively cancels pending invitation -> member removed & cannot join
+        await SignInAsync(client, "activeAddManager", "Pass123!");
+        var cancelResp = await client.DeleteAsync($"/api/properties/{propertyId}/contracts/{contractId}/tenants/{secondLinkId}");
+        Assert.Equal(HttpStatusCode.NoContent, cancelResp.StatusCode);
+
+        var detailAfterCancel = (await client.GetFromJsonAsync<JsonElement>($"/api/properties/{propertyId}/contracts/{contractId}")).GetProperty("data");
+        Assert.Equal(1, detailAfterCancel.GetProperty("tenants").GetArrayLength());
+        Assert.Equal(1, detailAfterCancel.GetProperty("currentOccupantCount").GetInt32());
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<RoomManagementDbContext>();
+            var cancelNotif = await db.UserNotifications.SingleOrDefaultAsync(x =>
+                x.ContractId == contractId && x.UserId == tenantIds[1] && x.Type == "ContractInvitationCancelled");
+            Assert.NotNull(cancelNotif);
+            Assert.Equal(managerId, cancelNotif!.ActorUserId);
+        }
+
+        await SignInAsync(client, tenantAccounts[1].Phone, "Password123!");
+        var joinAfterCancel = await client.PostAsJsonAsync($"/api/me/contracts/{contractId}/join", new
+        { offerVersion = version, termsHash = hash });
+        Assert.Equal(HttpStatusCode.NotFound, joinAfterCancel.StatusCode);
+
+        // 4. Manager re-adds Tenant 2 -> Tenant 2 accepts -> officially counted, and cannot be cancelled afterwards
+        await SignInAsync(client, "activeAddManager", "Pass123!");
+        var reAdd = await client.PostAsJsonAsync($"/api/properties/{propertyId}/contracts/{contractId}/tenants/by-user", new
+        {
+            userId = tenantIds[1], joinDate = start, isContactPerson = false, role = "ContractParty"
+        });
+        Assert.Equal(HttpStatusCode.Created, reAdd.StatusCode);
+        var reAddedLinkId = (await reAdd.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("id").GetGuid();
+
+        await SignInAsync(client, tenantAccounts[1].Phone, "Password123!");
+        var accept = await client.PostAsJsonAsync($"/api/me/contracts/{contractId}/join", new
+        { offerVersion = version, termsHash = hash });
+        Assert.Equal(HttpStatusCode.OK, accept.StatusCode);
+
+        // 4b. After accepting, Tenant 2 CAN view invoice and declare payment
+        var invoicesAfterAccept = await client.GetFromJsonAsync<JsonElement>("/api/me/invoices");
+        Assert.Contains(invoicesAfterAccept.GetProperty("data").EnumerateArray(),
+            inv => inv.GetProperty("id").GetGuid() == depositInvoiceId);
+        var payAfterAccept = await client.PostAsJsonAsync($"/api/me/invoices/{depositInvoiceId}/payments", new
+        {
+            amount = 500000, method = "BankTransfer", paidAt = DateTimeOffset.UtcNow,
+            transactionCode = "CONFIRMED-PAY-1", note = "Thanh toán sau khi đồng ý hợp đồng",
+            idempotencyKey = Guid.NewGuid()
+        });
+        Assert.Equal(HttpStatusCode.Created, payAfterAccept.StatusCode);
+
+        await SignInAsync(client, "activeAddOwner", "Pass123!");
+        var detailAccepted = (await client.GetFromJsonAsync<JsonElement>($"/api/properties/{propertyId}/contracts/{contractId}")).GetProperty("data");
+        Assert.Equal(2, detailAccepted.GetProperty("currentOccupantCount").GetInt32());
+        Assert.Equal(2, detailAccepted.GetProperty("memberCount").GetInt32());
+
+        var cancelAfterAccept = await client.DeleteAsync($"/api/properties/{propertyId}/contracts/{contractId}/tenants/{reAddedLinkId}");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, cancelAfterAccept.StatusCode);
+        Assert.Equal("INVITATION_ALREADY_ACCEPTED", (await cancelAfterAccept.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        output.WriteLine("Active contract add -> pending not counted -> manager cancel -> re-add -> tenant accept -> officially counted & cancel blocked: PASSED");
+    }
+
+    private async Task RunInvitationScenarioAsync(int startOffsetDays, bool testResend = false)
     {
         await using var database = await SqlServerDatabase.CreateAsync();
         var otp = new TestRegistrationOtpSender();
@@ -193,9 +419,8 @@ public sealed class ContractInvitationSqlServerTests
             Assert.Equal(HttpStatusCode.OK, resend.StatusCode);
             var revised = (await resend.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
             var revisedVersion = revised.GetProperty("offerVersion").GetInt32();
-            var deadline = revised.GetProperty("offerResponseDeadline").GetDateTime();
             Assert.Equal(version + 1, revisedVersion);
-            Assert.InRange(deadline, DateTime.UtcNow.AddDays(3).AddMinutes(-1), DateTime.UtcNow.AddDays(3));
+            Assert.Equal(JsonValueKind.Null, revised.GetProperty("offerResponseDeadline").ValueKind);
 
             await SignInAsync(client, tenantAccounts[0].Phone, "Password123!");
             var rejectPath = $"/api/me/contracts/{contractId}/reject";
@@ -206,9 +431,7 @@ public sealed class ContractInvitationSqlServerTests
 
             using (var scope = factory.Services.CreateScope())
             {
-                var store = scope.ServiceProvider.GetRequiredService<IContractStore>();
                 var db = scope.ServiceProvider.GetRequiredService<RoomManagementDbContext>();
-                await store.ExpireOfferResponsesAsync(deadline, CancellationToken.None);
                 var rejected = await db.Contracts.AsNoTracking().SingleAsync(x => x.Id == contractId);
                 Assert.Equal(ContractStatus.Draft, rejected.Status);
                 Assert.Equal("Cần trao đổi lại", rejected.TenantRejectionReason);
@@ -227,36 +450,75 @@ public sealed class ContractInvitationSqlServerTests
             var sentAgain = await client.PostAsync(path + "/send-offer", null);
             Assert.Equal(HttpStatusCode.OK, sentAgain.StatusCode);
             var current = (await sentAgain.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
-            var nextDeadline = current.GetProperty("offerResponseDeadline").GetDateTime();
             var nextVersion = current.GetProperty("offerVersion").GetInt32();
+            var nextHash = current.GetProperty("offerTermsHash").GetString();
             Assert.Equal(revisedVersion + 1, nextVersion);
+            Assert.Equal(JsonValueKind.Null, current.GetProperty("offerResponseDeadline").ValueKind);
             using (var scope = factory.Services.CreateScope())
             {
-                var store = scope.ServiceProvider.GetRequiredService<IContractStore>();
                 var db = scope.ServiceProvider.GetRequiredService<RoomManagementDbContext>();
-                await store.ExpireOfferResponsesAsync(nextDeadline.AddTicks(-1), CancellationToken.None);
-                Assert.Equal(ContractStatus.PendingTenantConfirmation,
-                    await db.Contracts.Where(x => x.Id == contractId).Select(x => x.Status).SingleAsync());
-                await store.ExpireOfferResponsesAsync(nextDeadline, CancellationToken.None);
-                await store.ExpireOfferResponsesAsync(nextDeadline.AddMinutes(1), CancellationToken.None);
-                var timedOut = await db.Contracts.AsNoTracking().SingleAsync(x => x.Id == contractId);
-                Assert.Equal(ContractStatus.PendingOperatorConfirmation, timedOut.Status);
-                Assert.Null(timedOut.TenantConfirmedAt);
-                Assert.NotNull(timedOut.OfferResponseTimedOutAt);
-                Assert.Equal(1, await db.ContractOfferEvents.CountAsync(x => x.ContractId == contractId &&
-                    x.Action == "TenantResponseTimedOut" && x.OfferVersion == nextVersion));
+                var aged = DateTime.UtcNow.AddDays(-4);
+                await db.Contracts.Where(x => x.Id == contractId).ExecuteUpdateAsync(setters => setters
+                    .SetProperty(x => x.OfferSentAt, (DateTime?)aged));
                 var types = await db.UserNotifications.Where(x => x.ContractId == contractId)
                     .Select(x => x.Type).Distinct().ToListAsync();
-                foreach (var type in new[] { "ContractOfferResent", "ContractOfferRejected", "ContractOfferTimedOut" })
+                foreach (var type in new[] { "ContractOfferResent", "ContractOfferRejected" })
                 {
                     Assert.Contains(type, types);
                     Assert.Contains(type + "Operator", types);
                 }
+                Assert.DoesNotContain("ContractOfferTimedOut", types);
             }
+            var agedOffer = (await client.GetFromJsonAsync<JsonElement>(path)).GetProperty("data");
+            var beforeConfirm = await client.PostAsync(path + "/activate", null);
+            Assert.Equal("PendingTenantConfirmation", agedOffer.GetProperty("status").GetString());
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, beforeConfirm.StatusCode);
+            Assert.Equal("CONTRACT_CANNOT_ACTIVATE", (await beforeConfirm.Content.ReadFromJsonAsync<JsonElement>())
+                .GetProperty("code").GetString());
+            output.WriteLine($"Resend v{nextVersion}, sent 4 days ago | status={agedOffer.GetProperty("status").GetString()} | approve={beforeConfirm.StatusCode}");
+
+            using (var scope = factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<RoomManagementDbContext>();
+                var migrator = db.GetService<IMigrator>();
+                await migrator.MigrateAsync("20261123085733_AddRegistrationEmailChallenges");
+                var historicalTime = DateTime.UtcNow.AddDays(-1);
+                await db.Contracts.Where(x => x.Id == contractId).ExecuteUpdateAsync(setters => setters
+                    .SetProperty(x => x.Status, ContractStatus.PendingOperatorConfirmation)
+                    .SetProperty(x => x.OfferResponseDeadline, (DateTime?)historicalTime)
+                    .SetProperty(x => x.OfferResponseTimedOutAt, (DateTime?)historicalTime));
+                db.ContractOfferEvents.Add(new ContractOfferEvent
+                {
+                    Id = Guid.NewGuid(), ContractId = contractId, OfferVersion = nextVersion,
+                    Action = "TenantResponseTimedOut", TermsHash = nextHash!, SnapshotJson = "{}",
+                    ActorUserId = "system", CreatedAt = historicalTime
+                });
+                await db.SaveChangesAsync();
+                await migrator.MigrateAsync();
+                var migrated = await db.Contracts.AsNoTracking().SingleAsync(x => x.Id == contractId);
+                var events = await db.ContractOfferEvents.CountAsync(x => x.ContractId == contractId && x.Action == "TenantResponseTimedOut");
+                Assert.Equal(ContractStatus.PendingTenantConfirmation, migrated.Status);
+                Assert.Null(migrated.OfferResponseDeadline);
+                Assert.Null(migrated.OfferResponseTimedOutAt);
+                Assert.Equal(1, events);
+                output.WriteLine($"Legacy timed-out offer v{nextVersion} | migrated={migrated.Status} | retained timeout events={events}");
+            }
+
+            await SignInAsync(client, tenantAccounts[0].Phone, "Password123!");
+            var confirmPath = $"/api/me/contracts/{contractId}/confirm";
+            var staleConfirm = await client.PostAsJsonAsync(confirmPath, new { offerVersion = version, termsHash = hash });
+            Assert.Equal(HttpStatusCode.Conflict, staleConfirm.StatusCode);
+            var confirmedCurrent = await client.PostAsJsonAsync(confirmPath, new { offerVersion = nextVersion, termsHash = nextHash });
+            Assert.Equal(HttpStatusCode.OK, confirmedCurrent.StatusCode);
+            var waiting = (await confirmedCurrent.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("status").GetString();
+            Assert.Equal("PendingOperatorConfirmation", waiting);
+            output.WriteLine($"Confirm v{version} | {staleConfirm.StatusCode}; confirm v{nextVersion} | {confirmedCurrent.StatusCode}, {waiting}");
+            await SignInAsync(client, "invitationOwner", "Pass123!");
             var approval = await client.PostAsync(path + "/activate", null);
             Assert.Equal(HttpStatusCode.OK, approval.StatusCode);
-            Assert.Equal("PendingStart", (await approval.Content.ReadFromJsonAsync<JsonElement>())
-                .GetProperty("data").GetProperty("status").GetString());
+            var approved = (await approval.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("status").GetString();
+            Assert.Equal("PendingStart", approved);
+            output.WriteLine($"Approve confirmed v{nextVersion}, future start | {approval.StatusCode}, {approved}");
             return;
         }
 

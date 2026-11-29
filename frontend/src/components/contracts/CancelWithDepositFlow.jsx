@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { contractApi } from "../../services/api/contractApi";
+import SelectedFilePreview from "../common/SelectedFilePreview";
 
 const money = (value) =>
   `${Number(value || 0).toLocaleString("vi-VN")} đ`;
@@ -334,14 +335,17 @@ export default function CancelWithDepositFlow({
               )}
 
               {refundAmount > 0 && (
-                <label>
-                  Ảnh bằng chứng chuyển khoản hoàn cọc (tùy chọn)
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    onChange={(event) => setEvidenceFile(event.target.files?.[0] || null)}
-                  />
-                </label>
+                <>
+                  <label>
+                    Ảnh bằng chứng chuyển khoản hoàn cọc (tùy chọn)
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={(event) => setEvidenceFile(event.target.files?.[0] || null)}
+                    />
+                  </label>
+                  {evidenceFile && <SelectedFilePreview file={evidenceFile} />}
+                </>
               )}
 
               <label>
@@ -409,9 +413,7 @@ export default function CancelWithDepositFlow({
                   </p>
                 )}
                 {refundAmount > 0 && evidenceFile && (
-                  <p>
-                    Ảnh bằng chứng: <strong>{evidenceFile.name}</strong>
-                  </p>
+                  <SelectedFilePreview file={evidenceFile} detail="Ảnh bằng chứng hoàn cọc" />
                 )}
               </div>
 

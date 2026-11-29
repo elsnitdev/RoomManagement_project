@@ -13,7 +13,7 @@ export default function Step3Receivables({
   pendingPaymentUpload, onRetryPaymentUpload,
   onAutoApplyDeposit, onApplyDeposit, onRecordPayment, onAddAdjustment,
   onWaiveAllRemaining, onPauseWaiting, onProceedCloseWithDebt,
-  onBack, onNext, onRefresh,
+  onBack, onNext, onRefresh, onOpenInvoice,
 }) {
   const [openAction, setOpenAction] = useState(null)
   const [depAmount, setDepAmount] = useState('')
@@ -32,9 +32,9 @@ export default function Step3Receivables({
   const activeInvoices = invoices.filter(
     row => row.type !== 'Deposit' && ['Draft', 'Issued'].includes(row.status),
   )
-  const hasDraft = Boolean(overview?.hasDraftInvoices) || activeInvoices.some(r => r.status === 'Draft')
-  const allCleared = !hasDraft && missingMonthlyPeriods.length === 0 && outstanding <= 0
-  const canDefer = !hasDraft && missingMonthlyPeriods.length === 0 && outstanding > 0
+  const allCleared = allowed('CompleteSettlement')
+  const canDefer = allowed('CompleteSettlementWithDebt')
+  const financialBlockers = overview?.financialBlockers || []
 
   function toggleAction(inv, kind) {
     if (openAction?.invoiceId === inv.id && openAction?.kind === kind) {
@@ -113,6 +113,29 @@ export default function Step3Receivables({
           </button>
         )}
       </div>
+
+      <p>Còn phải thu <strong>{formatMoney(outstanding)}</strong> · Tiền dư phải hoàn{' '}
+        <strong>{formatMoney(overview?.creditToRefund ?? 0)}</strong> · Chờ duyệt{' '}
+        <strong>{overview?.pendingPaymentCount ?? 0} khoản</strong>
+      </p>
+      {financialBlockers.length > 0 && (
+        <div className="ee-alert ee-alert--danger">
+          <div>
+            <strong>Xử lý hoàn tiền dư và duyệt các khoản thanh toán trước khi đóng hợp đồng.</strong>
+            <ul>
+              {financialBlockers.map(blocker => (
+                <li key={blocker.invoiceId}>
+                  <button type="button" className="ee-link-btn" onClick={() => onOpenInvoice(blocker.invoiceId)}>
+                    {blocker.invoiceCode}
+                  </button>
+                  {blocker.creditToRefund > 0 && ` · Phải hoàn ${formatMoney(blocker.creditToRefund)}`}
+                  {blocker.pendingPaymentCount > 0 && ` · ${blocker.pendingPaymentCount} khoản chờ duyệt`}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
 
       {allCleared && (
         <div className="ee-alert ee-alert--success">

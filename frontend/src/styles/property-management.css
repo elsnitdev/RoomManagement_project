@@ -37,7 +37,7 @@
   display: block;
   color: #3f6bc0;
   font-size: 10px;
-  font-weight: 850;
+  font-weight: 600;
   letter-spacing: .12em
 }
 
@@ -344,7 +344,7 @@
   padding: 6px 10px;
   font-size: 11px;
   line-height: 1.25;
-  font-weight: 800
+  font-weight: 700
 }
 
 .pm-status:before {
@@ -2797,6 +2797,7 @@
     opacity: 0;
     transform: translateY(-4px);
   }
+
   to {
     opacity: 1;
     transform: translateY(0);

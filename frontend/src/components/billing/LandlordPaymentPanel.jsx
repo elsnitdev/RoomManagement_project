@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { billingApi } from "../../services/api/billingApi";
-import { formatVietnamDate } from "./paymentDate";
+import { formatPaymentActor, formatVietnamDate } from "./paymentDate";
 import { EvidenceManager, EvidenceSelector } from "./PaymentEvidence";
 import MoneyInput from "./MoneyInput";
 
@@ -59,8 +59,13 @@ function ReviewPayment({ payment, amountDue, busy, onReview }) {
   return (
     <li className="bill-payment-review">
       <strong>
-        {payment.submittedByName || "Người thuê"} · Đã khai{" "}
-        {money(payment.claimedAmount)}
+        Người gửi yêu cầu:{" "}
+        {formatPaymentActor(
+          payment.submittedByName,
+          payment.submittedByRole,
+          "Người thuê",
+        )}{" "}
+        · Đã khai {money(payment.claimedAmount)}
       </strong>
       <span>
         {payment.method === "Cash" ? "Đã giao tiền mặt" : "Đã chuyển khoản"} ·{" "}
@@ -447,36 +452,70 @@ export default function LandlordPaymentPanel({
           </p>
         ) : payments.length ? (
           <ul className="bill-payment-list">
-            {payments.map((item) => (
-              <li key={item.id}>
-                <strong>
-                  {item.status === "Success"
-                    ? `Thực nhận ${money(item.verifiedAmount)}`
-                    : `Đã khai ${money(item.claimedAmount)}`}
-                </strong>
-                <span className="bill-payment-status" data-status={item.status}>
-                  {statusText[item.status] || item.status}
-                </span>
-                <span>
-                  {item.submittedByName ||
-                    (item.submittedByUserId &&
-                    item.submittedByUserId !== item.verifiedByUserId
-                      ? "Người thuê"
-                      : "Chủ trọ")}{" "}
-                  · {item.method === "Cash" ? "Tiền mặt" : "Chuyển khoản"}
-                </span>
-                <small>
-                  {item.verifiedAt
-                    ? "Xác nhận: " + formatVietnamDate(item.verifiedAt, true)
-                    : item.paidAt
-                      ? "Ngày khai: " + formatVietnamDate(item.paidAt)
-                      : ""}
-                  {item.transactionCode && ` · Mã ${item.transactionCode}`}
-                </small>
-                {item.reviewReason && <small>Lý do: {item.reviewReason}</small>}
-                <EvidenceManager paymentId={item.id} readOnly={item.status !== "Success"} />
-              </li>
-            ))}
+            {payments.map((item) => {
+              const submitter = formatPaymentActor(
+                item.submittedByName,
+                item.submittedByRole,
+                item.submittedByUserId &&
+                  item.submittedByUserId !== item.verifiedByUserId
+                  ? "Người thuê"
+                  : "Chủ trọ",
+              );
+              const reviewer =
+                item.reviewedByName || item.reviewedByRole
+                  ? formatPaymentActor(
+                      item.reviewedByName,
+                      item.reviewedByRole,
+                      "",
+                    )
+                  : "";
+              const reviewedAt = item.reviewedAt || item.verifiedAt;
+              return (
+                <li key={item.id}>
+                  <strong>
+                    {item.status === "Success"
+                      ? `Thực nhận ${money(item.verifiedAmount)}`
+                      : `Đã khai ${money(item.claimedAmount)}`}
+                  </strong>
+                  <span
+                    className="bill-payment-status"
+                    data-status={item.status}
+                  >
+                    {statusText[item.status] || item.status}
+                  </span>
+                  <span>
+                    Người gửi yêu cầu: <strong>{submitter}</strong> ·{" "}
+                    {item.method === "Cash" ? "Tiền mặt" : "Chuyển khoản"}
+                  </span>
+                  {reviewer && (
+                    <span>
+                      {item.status === "Failed"
+                        ? "Người từ chối"
+                        : "Người duyệt"}
+                      : <strong>{reviewer}</strong>
+                      {reviewedAt
+                        ? ` · ${formatVietnamDate(reviewedAt, true)}`
+                        : ""}
+                    </span>
+                  )}
+                  <small>
+                    {reviewedAt && !reviewer
+                      ? "Xác nhận: " + formatVietnamDate(reviewedAt, true)
+                      : item.paidAt
+                        ? "Ngày khai: " + formatVietnamDate(item.paidAt)
+                        : ""}
+                    {item.transactionCode && ` · Mã ${item.transactionCode}`}
+                  </small>
+                  {item.reviewReason && (
+                    <small>Lý do: {item.reviewReason}</small>
+                  )}
+                  <EvidenceManager
+                    paymentId={item.id}
+                    readOnly={item.status !== "Success"}
+                  />
+                </li>
+              );
+            })}
           </ul>
         ) : (
           <p className="bill-empty">Chưa có khoản thanh toán.</p>

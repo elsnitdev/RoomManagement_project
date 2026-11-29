@@ -1,12 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  ArrowLeft,
   Calendar,
+  CheckCircle2,
+  CreditCard,
   DoorOpen,
   FilePlus,
+  FileText,
+  Pencil,
   Plus,
+  Receipt,
   RotateCcw,
+  Send,
   ShieldCheck,
   X,
+  XCircle,
 } from "lucide-react";
 import { billingApi } from "../../services/api/billingApi";
 import BillingPriorityBoard from "./BillingPriorityBoard";
@@ -22,12 +30,16 @@ import LandlordPaymentPanel from "./LandlordPaymentPanel";
 import InvoicePaymentHistory from "./InvoicePaymentHistory";
 import InvoiceActionDialog from "./InvoiceActionDialog";
 import OverpaymentRefund from "./OverpaymentRefund";
-import { paymentAppliedToInvoice } from "./invoiceDisplay";
+import { invoiceDisplayMetrics } from "./invoiceDisplay";
 import { previousBillingMonth } from "./billingPeriod";
 import "../../styles/billing-live.css";
 
 const money = (value) =>
   new Intl.NumberFormat("vi-VN").format(Number(value || 0)) + " ₫";
+const formatDate = (value) =>
+  value && /^\d{4}-\d{2}-\d{2}/.test(value)
+    ? value.slice(0, 10).split("-").reverse().join("/")
+    : value || "—";
 const errorOf = (error) => error?.message || "Không thể hoàn tất thao tác.";
 const monthLabel = (invoice) =>
   invoice.billingMonth
@@ -904,7 +916,11 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
                         </td>
                         <td>
                           <strong className="bill-amount-tabular">
-                            {money(item.amountDue)}
+                            {money(
+                              item.status === "Draft"
+                                ? item.baseTotal
+                                : item.amountDue,
+                            )}
                           </strong>
                         </td>
                         <td style={{ textAlign: "right" }}>
@@ -1072,6 +1088,19 @@ function InvoiceDetailPage({ invoiceId, navigate }) {
   }
 
   const summary = detail?.summary;
+  const metrics = useMemo(
+    () => (summary ? invoiceDisplayMetrics(summary, detail?.items) : null),
+    [summary, detail?.items],
+  );
+  const primaryTenantName =
+    detail?.tenants?.find((person) => person.isContactPerson)?.fullName ||
+    detail?.tenants?.[0]?.fullName ||
+    "Chưa có thông tin";
+  const roomDisplay =
+    location?.room.roomNumber || summary?.roomId?.slice(0, 8) || "—";
+  const isOverdue = summary?.displayStatus === "Overdue";
+  const isPaid = Boolean(metrics?.isIssued && metrics.amountDue <= 0);
+
   return (
     <div className="bill-page bill-page--detail">
       <button
@@ -1079,7 +1108,8 @@ function InvoiceDetailPage({ invoiceId, navigate }) {
         type="button"
         onClick={() => navigate("landlord/billing")}
       >
-        ← Danh sách hóa đơn
+        <ArrowLeft size={16} aria-hidden="true" />
+        <span>Danh sách hóa đơn</span>
       </button>
       <header className="bill-header bill-header--detail">
         <div>
@@ -1087,7 +1117,7 @@ function InvoiceDetailPage({ invoiceId, navigate }) {
           <h1>{summary ? invoiceTitle(summary) : "Hóa đơn"}</h1>
           <p>
             {summary
-              ? `${location?.property.name || "Khu trọ"} · Phòng ${location?.room.roomNumber || summary.roomId.slice(0, 8)} · ${monthLabel(summary)}`
+              ? `${location?.property.name || "Khu trọ"} · Phòng ${roomDisplay} · ${monthLabel(summary)}`
               : "Xem các khoản tiền và trạng thái thanh toán."}
           </p>
         </div>
@@ -1098,6 +1128,7 @@ function InvoiceDetailPage({ invoiceId, navigate }) {
               className="bill-detail-status"
               data-status={summary.displayStatus}
             >
+              <span className="bill-status-dot" aria-hidden="true" />
               {statusLabel[summary.displayStatus] || summary.displayStatus}
             </strong>
           </div>
@@ -1127,58 +1158,123 @@ function InvoiceDetailPage({ invoiceId, navigate }) {
           {success}
         </p>
       )}
-      {summary && (
+      {summary && metrics && (
         <>
           <div className="bill-detail-actions" aria-label="Xử lý hóa đơn">
-            <button
-              type="button"
-              className="bill-button"
-              disabled={
-                summary.status === "Cancelled" ||
-                (summary.status === "Issued" &&
-                  !["Monthly", "Damage", "Other"].includes(summary.type))
-              }
-              onClick={() =>
-                setSelectedAction(
-                  summary.status === "Draft" ? "edit" : "adjustment",
-                )
-              }
-            >
-              Phụ thu giảm trừ
-            </button>
-            <button
-              type="button"
-              className={`bill-button bill-button--secondary ${pendingPayments ? "bill-button--attention" : ""}`}
-              disabled={summary.status !== "Issued"}
-              onClick={() => setSelectedAction("review")}
-            >
-              Duyệt yêu cầu thanh toán
-              {pendingPayments > 0 && (
-                <span className="bill-action-count">{pendingPayments}</span>
+            <div className="bill-detail-actions__group">
+              {metrics.isDraft ? (
+                <>
+                  <button
+                    type="button"
+                    className="bill-button bill-button--icon"
+                    onClick={() => setSelectedAction("issue")}
+                  >
+                    <Send size={15} aria-hidden="true" />
+                    <span>Phát hành hóa đơn</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="bill-button bill-button--secondary bill-button--icon"
+                    onClick={() => setSelectedAction("edit")}
+                  >
+                    <Pencil size={15} aria-hidden="true" />
+                    <span>Chỉnh sửa khoản thu</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="bill-button bill-button--secondary bill-button--icon"
+                    disabled
+                    title="Chỉ ghi nhận thanh toán sau khi phát hành hóa đơn"
+                  >
+                    <CreditCard size={15} aria-hidden="true" />
+                    <span>Ghi nhận thanh toán</span>
+                  </button>
+                </>
+              ) : metrics.isIssued ? (
+                <>
+                  <button
+                    type="button"
+                    className="bill-button bill-button--icon"
+                    onClick={() => setSelectedAction("record")}
+                  >
+                    <CreditCard size={15} aria-hidden="true" />
+                    <span>Ghi nhận thanh toán</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`bill-button bill-button--icon ${pendingPayments ? "bill-button--attention" : "bill-button--secondary"}`}
+                    onClick={() => setSelectedAction("review")}
+                  >
+                    <CheckCircle2 size={15} aria-hidden="true" />
+                    <span>Duyệt yêu cầu thanh toán</span>
+                    {pendingPayments > 0 && (
+                      <span className="bill-action-count">
+                        {pendingPayments}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className="bill-button bill-button--secondary bill-button--icon"
+                    disabled={
+                      !["Monthly", "Damage", "Other"].includes(summary.type)
+                    }
+                    onClick={() => setSelectedAction("adjustment")}
+                  >
+                    <Plus size={15} aria-hidden="true" />
+                    <span>Phụ thu / Giảm trừ</span>
+                  </button>
+                  {metrics.creditToRefund > 0 && (
+                    <button
+                      type="button"
+                      className="bill-button bill-button--attention bill-button--icon"
+                      onClick={() => setSelectedAction("refund")}
+                    >
+                      <span>Hoàn tiền thu vượt</span>
+                    </button>
+                  )}
+                </>
+              ) : (
+                <span className="bill-detail-actions__cancelled">
+                  Hóa đơn đã hủy — không thể chỉnh sửa hoặc ghi nhận thanh toán.
+                </span>
               )}
-            </button>
-            <button
-              type="button"
-              className="bill-button bill-button--secondary"
-              disabled={summary.status !== "Issued"}
-              onClick={() => setSelectedAction("record")}
-            >
-              Ghi nhận thanh toán thủ công
-            </button>
+            </div>
+            {!metrics.isCancelled && (
+              <div className="bill-detail-actions__danger">
+                <button
+                  type="button"
+                  className="bill-button bill-button--danger bill-button--icon"
+                  onClick={() => setSelectedAction("cancel")}
+                >
+                  <XCircle size={15} aria-hidden="true" />
+                  <span>Hủy hóa đơn</span>
+                </button>
+              </div>
+            )}
             {pendingPayments > 0 && (
               <p className="bill-action-note" role="status">
                 Có {pendingPayments} yêu cầu thanh toán đang chờ duyệt.
               </p>
             )}
           </div>
-          <section className="bill-card" aria-labelledby="bill-detail-title">
-            <div className="bill-detail-head">
-              <h2 id="bill-detail-title">Thông tin hóa đơn</h2>
+
+          <section
+            className="bill-card bill-summary-card"
+            aria-labelledby="bill-detail-title"
+          >
+            <div className="bill-detail-head bill-detail-head--bordered">
+              <div>
+                <h2 id="bill-detail-title">Tổng quan hóa đơn</h2>
+                <p className="bill-card-sub">
+                  Tóm tắt số tiền, tiến độ thanh toán và thông tin phòng
+                </p>
+              </div>
               {location && (
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "12px", alignItems: "center" }}>
-                  {summary?.contractId && (
+                <div className="bill-nav-actions">
+                  {summary.contractId && (
                     <button
-                      className="bill-link"
+                      className="bill-button bill-button--secondary bill-btn-compact"
                       type="button"
                       onClick={() =>
                         navigate(
@@ -1186,11 +1282,12 @@ function InvoiceDetailPage({ invoiceId, navigate }) {
                         )
                       }
                     >
-                      Xem hợp đồng
+                      <FileText size={14} aria-hidden="true" />
+                      <span>Xem hợp đồng</span>
                     </button>
                   )}
                   <button
-                    className="bill-link"
+                    className="bill-button bill-button--secondary bill-btn-compact"
                     type="button"
                     onClick={() =>
                       navigate(
@@ -1198,72 +1295,149 @@ function InvoiceDetailPage({ invoiceId, navigate }) {
                       )
                     }
                   >
-                    Xem hóa đơn của phòng này
+                    <Receipt size={14} aria-hidden="true" />
+                    <span>Xem hóa đơn phòng này</span>
                   </button>
                 </div>
               )}
             </div>
-            {Number(summary.creditToRefund) > 0 ? (
-              <div className="bill-flow-hero bill-flow-hero--credit">
-                <div className="bill-flow-hero__column">
-                  <span>
-                    {summary.type === "Deposit" ? "TIỀN CỌC" : "HÓA ĐƠN"}
-                  </span>
-                  <strong>{money(0)}</strong>
-                  <small>Đã thanh toán thành công</small>
+
+            <div className="bill-context-strip">
+              <div>
+                <span className="bill-context-strip__label">
+                  Khu trọ · Phòng
+                </span>
+                <span className="bill-context-strip__value">
+                  {location?.property.name || "Đang cập nhật"} · P.{roomDisplay}
+                </span>
+              </div>
+              <div>
+                <span className="bill-context-strip__label">
+                  Người thuê chính
+                </span>
+                <span className="bill-context-strip__value">
+                  {primaryTenantName}
+                </span>
+              </div>
+              <div>
+                <span className="bill-context-strip__label">
+                  Hạn thanh toán
+                </span>
+                <span
+                  className={`bill-context-strip__value ${isOverdue ? "bill-context-strip__value--danger" : ""}`}
+                >
+                  {formatDate(summary.dueDate)}
+                </span>
+              </div>
+              <div>
+                <span className="bill-context-strip__label">
+                  Kỳ / Số khoản mục
+                </span>
+                <span className="bill-context-strip__value">
+                  {monthLabel(summary)} · {(detail.items || []).length} khoản
+                </span>
+              </div>
+            </div>
+
+            {metrics.isDraft ? (
+              <div className="bill-hero bill-hero--draft">
+                <div className="bill-hero__row">
+                  <div>
+                    <span className="bill-hero__eyebrow bill-hero__eyebrow--primary">
+                      BẢN NHÁP · TỔNG DỰ KIẾN CẦN THU
+                    </span>
+                    <div className="bill-hero__amount bill-amount-tabular">
+                      {money(metrics.draftTotal)}
+                    </div>
+                    <p className="bill-hero__sub">
+                      Hóa đơn chưa được phát hành — người thuê chưa nhìn thấy
+                      hóa đơn này.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="bill-button bill-button--icon"
+                    onClick={() => setSelectedAction("issue")}
+                  >
+                    <span>Phát hành ngay →</span>
+                  </button>
                 </div>
-                <div className="bill-flow-hero__column bill-flow-hero__credit">
-                  <span>TIỀN DƯ</span>
-                  <strong>{money(summary.creditToRefund)}</strong>
-                  <small>Cần đối soát và hoàn tiền</small>
+              </div>
+            ) : metrics.isCancelled ? (
+              <div className="bill-hero bill-hero--cancelled">
+                <div>
+                  <span className="bill-hero__eyebrow bill-hero__eyebrow--muted">
+                    HÓA ĐƠN ĐÃ HỦY
+                  </span>
+                  <div className="bill-hero__amount bill-hero__amount--cancelled bill-amount-tabular">
+                    {money(metrics.draftTotal)}
+                  </div>
+                  <p className="bill-hero__sub">
+                    Hóa đơn này đã bị hủy và không còn hiệu lực thu tiền.
+                  </p>
+                </div>
+              </div>
+            ) : metrics.creditToRefund > 0 ? (
+              <div className="bill-hero bill-hero--credit">
+                <div className="bill-hero__split">
+                  <div className="bill-hero__split-col">
+                    <span className="bill-hero__eyebrow bill-hero__eyebrow--success">
+                      {summary.type === "Deposit"
+                        ? "TRẠNG THÁI TIỀN CỌC"
+                        : "TRẠNG THÁI HÓA ĐƠN"}
+                    </span>
+                    <div className="bill-hero__amount bill-hero__amount--success bill-amount-tabular">
+                      {money(0)}
+                    </div>
+                    <p className="bill-hero__sub">
+                      Đã thanh toán đủ tổng hiệu lực{" "}
+                      {money(metrics.effectiveTotal)}
+                    </p>
+                  </div>
+                  <div className="bill-hero__split-col">
+                    <span className="bill-hero__eyebrow bill-hero__eyebrow--warning">
+                      TIỀN THU VƯỢT CẦN HOÀN
+                    </span>
+                    <div className="bill-hero__amount bill-hero__amount--warning bill-amount-tabular">
+                      {money(metrics.creditToRefund)}
+                    </div>
+                    <p className="bill-hero__sub">
+                      Cần đối soát và hoàn lại cho người thuê
+                    </p>
+                  </div>
                 </div>
               </div>
             ) : (
-              <div className="bill-flow-hero">
-                <span>
-                  {summary.type === "Deposit" ? "TIỀN CỌC" : "HÓA ĐƠN"}
-                </span>
-                <strong>{money(Math.max(0, Number(summary.amountDue)))}</strong>
-                <small>
-                  {Number(summary.amountDue) > 0
-                    ? "Còn phải thu"
-                    : "Đã thanh toán đủ"}
-                </small>
+              <div
+                className={`bill-hero ${isPaid ? "bill-hero--paid" : isOverdue ? "bill-hero--overdue" : "bill-hero--due"}`}
+              >
+                <div>
+                  <span
+                    className={`bill-hero__eyebrow ${isPaid ? "bill-hero__eyebrow--success" : isOverdue ? "bill-hero__eyebrow--danger" : "bill-hero__eyebrow--primary"}`}
+                  >
+                    {isPaid
+                      ? "ĐÃ THANH TOÁN ĐỦ"
+                      : isOverdue
+                        ? "QUÁ HẠN · CÒN PHẢI THU"
+                        : summary.type === "Deposit"
+                          ? "TIỀN CỌC · CÒN PHẢI THU"
+                          : "CÒN PHẢI THU"}
+                  </span>
+                  <div
+                    className={`bill-hero__amount bill-amount-tabular ${isPaid ? "bill-hero__amount--success" : isOverdue ? "bill-hero__amount--danger" : "bill-hero__amount--primary"}`}
+                  >
+                    {money(metrics.amountDue)}
+                  </div>
+                  <p className="bill-hero__sub">
+                    {isPaid
+                      ? "Hóa đơn đã hoàn tất thu tiền."
+                      : `Đã thanh toán ${money(metrics.totalSettled)} trên tổng hiệu lực ${money(metrics.effectiveTotal)}`}
+                  </p>
+                </div>
               </div>
             )}
-            <InvoiceSummary
-              summary={summary}
-              roomName={(id) =>
-                id === location?.room.id ? location.room.roomNumber : id
-              }
-            />
-          </section>
-          <section
-            className="bill-card bill-primary-context"
-            aria-labelledby="bill-primary-context-title"
-          >
-            <h2 id="bill-primary-context-title">Phòng và người thuê chính</h2>
-            <dl className="bill-summary">
-              <div>
-                <dt>Khu trọ</dt>
-                <dd>{location?.property.name || "Đang cập nhật"}</dd>
-              </div>
-              <div>
-                <dt>Phòng</dt>
-                <dd>
-                  {location?.room.roomNumber || summary.roomId.slice(0, 8)}
-                </dd>
-              </div>
-              <div>
-                <dt>Người thuê chính</dt>
-                <dd>
-                  {detail.tenants?.find((person) => person.isContactPerson)
-                    ?.fullName ||
-                    detail.tenants?.[0]?.fullName ||
-                    "Chưa có thông tin"}
-                </dd>
-              </div>
-            </dl>
+
+            <InvoiceSummary summary={summary} items={detail.items} />
           </section>
           <section className="bill-card" id="bill-invoices-list">
             <h2>Các khoản trên hóa đơn</h2>
@@ -1283,36 +1457,6 @@ function InvoiceDetailPage({ invoiceId, navigate }) {
             key={`${invoiceId}:${revision}`}
             invoiceId={invoiceId}
           />
-          {summary.status !== "Cancelled" && (
-            <div className="bill-detail-secondary-actions">
-              {summary.status === "Draft" && (
-                <button
-                  className="bill-link"
-                  type="button"
-                  onClick={() => setSelectedAction("issue")}
-                >
-                  Phát hành hóa đơn
-                </button>
-              )}
-              {summary.status === "Issued" &&
-                Number(summary.creditToRefund) > 0 && (
-                  <button
-                    className="bill-link"
-                    type="button"
-                    onClick={() => setSelectedAction("refund")}
-                  >
-                    Hoàn tiền thu vượt
-                  </button>
-                )}
-              <button
-                className="bill-link bill-link--danger"
-                type="button"
-                onClick={() => setSelectedAction("cancel")}
-              >
-                Hủy hóa đơn
-              </button>
-            </div>
-          )}
           {selectedAction && (
             <InvoiceActionDialog
               title={
@@ -1573,62 +1717,121 @@ export function InvoiceItems({ items = [] }) {
   );
 }
 
-export function InvoiceSummary({ summary, roomName }) {
-  const applied = paymentAppliedToInvoice(summary);
+export function InvoiceSummary({ summary, items = [] }) {
+  const m = invoiceDisplayMetrics(summary, items);
+  const isOverdue = summary.displayStatus === "Overdue";
+  const thirdBoxModifier =
+    m.creditToRefund > 0
+      ? "bill-kpi-box--warning"
+      : isOverdue
+        ? "bill-kpi-box--danger"
+        : m.isIssued && m.amountDue === 0
+          ? "bill-kpi-box--success"
+          : !m.isCancelled
+            ? "bill-kpi-box--primary"
+            : "";
+  const thirdValModifier =
+    m.creditToRefund > 0
+      ? "bill-text--warning"
+      : isOverdue
+        ? "bill-text--danger"
+        : m.isIssued && m.amountDue === 0
+          ? "bill-text--success"
+          : m.isCancelled
+            ? "bill-text--muted"
+            : "bill-text--primary";
+
+  const extraItems = [];
+  if (m.isIssued && m.totalPaid !== m.appliedPayment) {
+    extraItems.push({ label: "Tổng tiền đã nhận", value: money(m.totalPaid) });
+  }
+  if (m.isIssued && m.totalDepositApplied > 0) {
+    extraItems.push({
+      label: "Đã dùng cọc",
+      value: money(m.totalDepositApplied),
+    });
+  }
+  if (m.isIssued && m.totalRefunded > 0) {
+    extraItems.push({ label: "Đã hoàn tiền", value: money(m.totalRefunded) });
+  }
+
   return (
-    <dl className="bill-summary">
-      <div>
-        <dt>Mã</dt>
-        <dd>{summary.code}</dd>
+    <div className="bill-summary-v2">
+      <div className="bill-kpi-grid">
+        <div className="bill-kpi-box">
+          <span className="bill-kpi-box__label">
+            {m.isDraft ? "Tổng tạm tính (nháp)" : "Tổng hiệu lực"}
+          </span>
+          <strong className="bill-kpi-box__value bill-amount-tabular">
+            {money(m.effectiveTotal)}
+          </strong>
+          <span className="bill-kpi-box__sub">
+            {m.adjustmentDelta !== 0
+              ? `Gốc ${money(m.baseTotal)} · Điều chỉnh ${m.adjustmentDelta > 0 ? "+" : ""}${money(m.adjustmentDelta)}`
+              : `Tổng ban đầu: ${money(m.baseTotal)}`}
+          </span>
+        </div>
+
+        <div className="bill-kpi-box">
+          <span className="bill-kpi-box__label">Đã thanh toán vào hóa đơn</span>
+          <strong
+            className={`bill-kpi-box__value bill-amount-tabular ${m.totalSettled > 0 ? "bill-text--success" : ""}`}
+          >
+            {m.isDraft ? "—" : money(m.totalSettled)}
+          </strong>
+          <span className="bill-kpi-box__sub">
+            {m.isDraft
+              ? "Chưa phát sinh thanh toán"
+              : m.totalDepositApplied > 0
+                ? `Thanh toán ${money(m.appliedPayment)} · Dùng cọc ${money(m.totalDepositApplied)}`
+                : `Tổng tiền đã nhận: ${money(m.totalPaid)}`}
+          </span>
+        </div>
+
+        <div className={`bill-kpi-box ${thirdBoxModifier}`}>
+          <span className="bill-kpi-box__label">
+            {m.isDraft
+              ? "Dự kiến phải thu sau phát hành"
+              : m.creditToRefund > 0
+                ? "Tiền thu vượt cần hoàn"
+                : "Còn phải thu"}
+          </span>
+          <strong
+            className={`bill-kpi-box__value bill-amount-tabular ${thirdValModifier}`}
+          >
+            {m.creditToRefund > 0
+              ? money(m.creditToRefund)
+              : money(m.amountDue)}
+          </strong>
+          <span className="bill-kpi-box__sub">
+            {m.isDraft
+              ? "Có thể chỉnh sửa trước khi phát hành"
+              : m.creditToRefund > 0
+                ? "Đã thu vượt tổng hiệu lực"
+                : m.amountDue > 0
+                  ? `Hạn: ${formatDate(summary.dueDate)}`
+                  : m.isCancelled
+                    ? "Hóa đơn đã hủy"
+                    : "Không còn công nợ"}
+          </span>
+        </div>
       </div>
-      <div>
-        <dt>Phòng</dt>
-        <dd>{roomName?.(summary.roomId) || "Xem trong hợp đồng"}</dd>
-      </div>
-      <div>
-        <dt>Trạng thái</dt>
-        <dd>{statusLabel[summary.displayStatus] || summary.displayStatus}</dd>
-      </div>
-      <div>
-        <dt>Hạn thanh toán</dt>
-        <dd>{summary.dueDate}</dd>
-      </div>
-      <div>
-        <dt>Tổng ban đầu</dt>
-        <dd>{money(summary.baseTotal)}</dd>
-      </div>
-      <div>
-        <dt>Tổng hiệu lực</dt>
-        <dd>{money(summary.effectiveTotal)}</dd>
-      </div>
-      <div>
-        <dt>Tổng tiền đã nhận</dt>
-        <dd>{money(summary.totalPaid)}</dd>
-      </div>
-      <div>
-        <dt>Đã thanh toán vào hóa đơn</dt>
-        <dd>{money(applied)}</dd>
-      </div>
-      <div>
-        <dt>Đã hoàn tiền</dt>
-        <dd>{money(summary.totalRefunded)}</dd>
-      </div>
-      <div>
-        <dt>Đã dùng cọc</dt>
-        <dd>{money(summary.totalDepositApplied)}</dd>
-      </div>
-      <div>
-        <dt>Còn phải thu</dt>
-        <dd>
-          <strong>{money(summary.amountDue)}</strong>
-        </dd>
-      </div>
-      {Number(summary.creditToRefund) > 0 && (
-        <div>
-          <dt>Tiền thu vượt cần hoàn</dt>
-          <dd>{money(summary.creditToRefund)}</dd>
+
+      {extraItems.length > 0 && (
+        <div className="bill-extra-ledger">
+          {extraItems.map((entry, idx) => (
+            <span key={entry.label} className="bill-extra-ledger__item">
+              {idx > 0 && (
+                <span className="bill-extra-ledger__sep" aria-hidden="true">
+                  •
+                </span>
+              )}
+              {entry.label}:{" "}
+              <strong className="bill-amount-tabular">{entry.value}</strong>
+            </span>
+          ))}
         </div>
       )}
-    </dl>
+    </div>
   );
 }

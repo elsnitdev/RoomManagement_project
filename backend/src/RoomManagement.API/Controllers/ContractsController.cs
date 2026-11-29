@@ -159,6 +159,13 @@ public sealed class ContractsController : ControllerBase
         Ok(new ApiResponse<ContractTenantResponse>(ContractTenantResponse.From(
             await _service.LeaveAsync(propertyId, contractId, linkId, request.LeaveDate, ct, request.ReplacementLinkId))));
 
+    [HttpDelete("{contractId:guid}/tenants/{linkId:guid}")]
+    public async Task<IActionResult> RemovePendingTenant(Guid propertyId, Guid contractId, Guid linkId, CancellationToken ct)
+    {
+        await _service.RemovePendingTenantAsync(propertyId, contractId, linkId, ct);
+        return NoContent();
+    }
+
     [HttpPost("{contractId:guid}/activate")]
     public async Task<IActionResult> Activate(Guid propertyId, Guid contractId, CancellationToken ct) =>
         Ok(new ApiResponse<ContractResponse>(ContractResponse.From(

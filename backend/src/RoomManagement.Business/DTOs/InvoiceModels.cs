@@ -51,7 +51,10 @@ public static class InvoiceReviewVersion
 }
 public sealed record InvoiceBalanceResult(decimal EffectiveAmount, decimal TotalPaid,
     decimal TotalRefunded, decimal TotalDepositApplied, decimal RemainingAmount);
-public sealed record InvoiceSummaryResult(Invoice Invoice, InvoiceBalanceResult Balance);
+public sealed record InvoiceSummaryResult(Invoice Invoice, InvoiceBalanceResult Balance)
+{
+    public int PendingPaymentCount { get; init; }
+}
 public sealed record InvoiceTenantResult(string FullName, string? PhoneNumber, string? Email,
     bool IsContactPerson, DateOnly JoinDate, DateOnly? LeaveDate);
 public sealed record InvoiceDetailResult(Invoice Invoice,

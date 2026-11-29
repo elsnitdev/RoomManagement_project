@@ -62,9 +62,10 @@ public sealed class InvoiceStore : IInvoiceStore
 
     public Task<bool> CanTenantDeclarePaymentAsync(Guid invoiceId, string tenantUserId, DateOnly today, CancellationToken ct) =>
         TenantInvoices(tenantUserId).AnyAsync(invoice => invoice.Id == invoiceId &&
-            _db.ContractTenants.Any(link => link.ContractId == invoice.ContractId &&
-                (link.LeaveDate == null || link.LeaveDate >= today) &&
-                _db.TenantProfiles.Any(profile => profile.Id == link.TenantId && profile.UserId == tenantUserId)), ct);
+            (invoice.InvoiceType != InvoiceType.Deposit ||
+             InvoiceAccessQueries.CurrentDepositMembers(_db, tenantUserId, today)
+                 .Any(link => link.ContractId == invoice.ContractId)) &&
+            _db.InvoiceBalances.Any(balance => balance.InvoiceId == invoice.Id && balance.RemainingAmount > 0), ct);
 
     /// <inheritdoc />
     public Task<Contract?> GetOwnedContractAsync(Guid propertyId, Guid contractId, string ownerId, CancellationToken ct) =>
@@ -105,8 +106,11 @@ public sealed class InvoiceStore : IInvoiceStore
                           join balance in _db.InvoiceBalances.AsNoTracking() on invoice.Id equals balance.InvoiceId
                           where invoice.ContractId == contractId && invoice.Status != InvoiceStatus.Cancelled
                           orderby invoice.IssueDate descending, invoice.Id descending
-                          select new { Invoice = invoice, Balance = balance }).ToListAsync(ct);
-        return rows.Select(x => new InvoiceSummaryResult(x.Invoice, Balance(x.Balance))).ToList();
+                          select new { Invoice = invoice, Balance = balance,
+                              Pending = _db.Payments.Count(payment => payment.InvoiceId == invoice.Id &&
+                                  payment.Status == PaymentStatus.Pending) }).ToListAsync(ct);
+        return rows.Select(x => new InvoiceSummaryResult(x.Invoice, Balance(x.Balance))
+            { PendingPaymentCount = x.Pending }).ToList();
     }
 
     /// <inheritdoc />
@@ -375,16 +379,18 @@ public sealed class InvoiceStore : IInvoiceStore
         }
         invoice.IssueDate = today;
         invoice.Status = InvoiceStatus.Issued;
-        if (invoice.InvoiceType == InvoiceType.Monthly)
+        var monthly = invoice.InvoiceType == InvoiceType.Monthly;
+        if (monthly || invoice.CreationSource == InvoiceAccessQueries.SettlementSource)
         {
             var roomNumber = await _db.Rooms.AsNoTracking()
                 .Where(x => x.Id == invoice.RoomId).Select(x => x.RoomNumber).SingleOrDefaultAsync(ct);
             var roomLabel = string.IsNullOrWhiteSpace(roomNumber) ? string.Empty : $" - Phòng {roomNumber}";
             var roomText = string.IsNullOrWhiteSpace(roomNumber) ? string.Empty : $" cho phòng {roomNumber}";
-            await NotificationFactory.AddForContractMembersAsync(_db, invoice.ContractId,
-                "InvoiceIssued", $"Hóa đơn {invoice.InvoiceCode}{roomLabel} đã phát hành",
-                $"Hóa đơn tháng {invoice.BillingMonth}/{invoice.BillingYear} (mã {invoice.InvoiceCode}){roomText} đã phát hành. Số tiền: {invoice.TotalAmount:N0} đ. Hạn thanh toán: {invoice.DueDate:dd/MM/yyyy}.",
-                $"invoice-issued:{invoice.Id}", invoice.Id, ownerId, ct);
+            var invoiceLabel = monthly ? $"Hóa đơn tháng {invoice.BillingMonth}/{invoice.BillingYear}" : "Hóa đơn phí bàn giao";
+            await NotificationFactory.AddForInvoiceRecipientsAsync(_db, invoice,
+                $"Hóa đơn {invoice.InvoiceCode}{roomLabel} đã phát hành",
+                $"{invoiceLabel} (mã {invoice.InvoiceCode}){roomText} đã phát hành. Số tiền: {invoice.TotalAmount:N0} đ. Hạn thanh toán: {invoice.DueDate:dd/MM/yyyy}.",
+                ownerId, ct);
         }
         await _db.SaveChangesAsync(ct);
         return invoice;

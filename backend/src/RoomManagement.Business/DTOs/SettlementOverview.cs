@@ -6,4 +6,8 @@ public sealed record SettlementOverview(Guid ContractId, ContractStatus Contract
     short? PeriodYear, byte? PeriodMonth, string Phase, Guid? FinalInvoiceId,
     IReadOnlyList<InvoiceSummaryResult> Invoices, decimal OutstandingAmount, decimal DepositHeld,
     bool HasDraftInvoices, bool HasSettlement, IReadOnlyList<string> AllowedActions,
-    IReadOnlyList<string> MissingMonthlyPeriods);
+    IReadOnlyList<string> MissingMonthlyPeriods, decimal CreditToRefund, int PendingPaymentCount,
+    IReadOnlyList<SettlementInvoiceBlocker> FinancialBlockers);
+
+public sealed record SettlementInvoiceBlocker(Guid InvoiceId, string InvoiceCode,
+    decimal CreditToRefund, int PendingPaymentCount);

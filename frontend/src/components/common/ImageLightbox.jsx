@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "react";
-import { ChevronLeft, ChevronRight, Download, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { ChevronLeft, ChevronRight, Download, ExternalLink, X } from "lucide-react";
 import "./imageLightbox.css";
 
 export default function ImageLightbox({
@@ -8,46 +9,47 @@ export default function ImageLightbox({
   onClose,
   onIndexChange,
 }) {
+  const dialogRef = useRef(null);
   const closeBtnRef = useRef(null);
+  const [failedSrc, setFailedSrc] = useState(null);
   const isOpen = items.length > 0 && index >= 0 && index < items.length;
   const current = isOpen ? items[index] : null;
   const hasMultiple = items.length > 1;
 
   useEffect(() => {
     if (!isOpen) return undefined;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const dialog = dialogRef.current;
+    const trigger = document.activeElement;
+    dialog.showModal();
     closeBtnRef.current?.focus();
-
-    function onKeyDown(event) {
-      if (event.key === "Escape") {
-        onClose?.();
-      } else if (event.key === "ArrowLeft" && hasMultiple) {
-        onIndexChange?.((index - 1 + items.length) % items.length);
-      } else if (event.key === "ArrowRight" && hasMultiple) {
-        onIndexChange?.((index + 1) % items.length);
-      }
-    }
-
-    window.addEventListener("keydown", onKeyDown);
     return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener("keydown", onKeyDown);
+      dialog.close();
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
     };
-  }, [isOpen, hasMultiple, index, items.length, onClose, onIndexChange]);
+  }, [isOpen]);
 
   if (!isOpen || !current) return null;
 
   const title = current.title || current.downloadName || "Xem ảnh";
+  const isPdf = current.type === "application/pdf";
 
-  return (
-    <div
+  return createPortal(
+    <dialog
+      ref={dialogRef}
       className="img-lightbox-backdrop"
-      role="dialog"
-      aria-modal="true"
       aria-label={title}
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose?.();
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose?.();
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") event.stopPropagation();
+        if (!hasMultiple || isPdf) return;
+        if (event.key === "ArrowLeft") {
+          onIndexChange?.((index - 1 + items.length) % items.length);
+        } else if (event.key === "ArrowRight") {
+          onIndexChange?.((index + 1) % items.length);
+        }
       }}
     >
       <header className="img-lightbox__toolbar">
@@ -62,6 +64,18 @@ export default function ImageLightbox({
           )}
         </div>
         <div className="img-lightbox__actions">
+          {isPdf && (
+            <a
+              className="img-lightbox__btn img-lightbox__btn--download"
+              href={current.src}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Mở PDF trong tab mới"
+            >
+              <ExternalLink size={17} aria-hidden="true" />
+              <span>Mở PDF</span>
+            </a>
+          )}
           <a
             className="img-lightbox__btn img-lightbox__btn--download"
             href={current.src}
@@ -75,7 +89,7 @@ export default function ImageLightbox({
             ref={closeBtnRef}
             type="button"
             className="img-lightbox__btn img-lightbox__btn--close"
-            aria-label="Đóng xem ảnh"
+            aria-label={isPdf ? "Đóng xem PDF" : "Đóng xem ảnh"}
             onClick={onClose}
           >
             <X size={19} aria-hidden="true" />
@@ -102,7 +116,25 @@ export default function ImageLightbox({
           </button>
         )}
 
-        <img className="img-lightbox__image" src={current.src} alt={title} />
+        {isPdf ? (
+          <object
+            className="img-lightbox__pdf"
+            data={current.src}
+            type="application/pdf"
+            aria-label={title}
+          >
+            <p>Chọn “Mở PDF” để xem tệp trong tab mới.</p>
+          </object>
+        ) : failedSrc === current.src ? (
+          <p role="status">Không thể hiển thị ảnh này.</p>
+        ) : (
+          <img
+            className="img-lightbox__image"
+            src={current.src}
+            alt={title}
+            onError={() => setFailedSrc(current.src)}
+          />
+        )}
 
         {hasMultiple && (
           <button
@@ -115,6 +147,7 @@ export default function ImageLightbox({
           </button>
         )}
       </div>
-    </div>
+    </dialog>,
+    document.body,
   );
 }

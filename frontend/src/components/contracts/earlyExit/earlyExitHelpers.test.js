@@ -63,4 +63,27 @@ test('buildSettlementChecklist reflects closeWithDebtMode cleanly', () => {
   const withDebt = buildSettlementChecklist({ overview: baseOverview, monthly, closeWithDebtMode: true })
   assert.equal(withDebt[3].done, true)
   assert.equal(withDebt[3].warn, false)
+
+  for (const blocker of [{ creditToRefund: 50_000 }, { pendingPaymentCount: 1 }]) {
+    const blocked = buildSettlementChecklist({ overview: { ...baseOverview, ...blocker }, monthly, closeWithDebtMode: true })
+    assert.equal(blocked[3].done, false)
+    assert.equal(blocked[3].warn, true)
+  }
+})
+
+test('computeLedgerMetrics adds preview total when monthly draft is not yet created', () => {
+  const result = computeLedgerMetrics({
+    contract: { depositAmount: 3000000, depositHeld: 3000000 },
+    overview: {
+      depositHeld: 3000000,
+      invoices: [
+        { id: 'old-1', type: 'Monthly', status: 'Issued', effectiveTotal: 500000, totalPaid: 0, totalDepositApplied: 0, totalRefunded: 0, amountDue: 500000 },
+      ],
+    },
+    preview: { totalAmount: 2010000 },
+    monthly: null,
+  })
+  assert.equal(result.totalReceivable, 2510000)
+  assert.equal(result.totalDue, 2510000)
+  assert.equal(result.projectedNet, 490000)
 })

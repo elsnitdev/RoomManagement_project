@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { contractApi } from "../../services/api/contractApi";
 import ImageLightbox from "../common/ImageLightbox";
+import SelectedFilePreview from "../common/SelectedFilePreview";
 import "./contractRules.css";
 
 const errorText = (error) =>
@@ -345,9 +346,11 @@ function Evidence({ contractId, linkId, propertyId, canUpload }) {
               <input
                 type="file"
                 accept="image/jpeg,image/png,image/webp,application/pdf"
+                disabled={busy}
                 onChange={(event) => setFile(event.target.files?.[0] || null)}
               />
             </label>
+            {file && <SelectedFilePreview file={file} />}
             <button
               type="submit"
               className="contract-button contract-button--secondary"

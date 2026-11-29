@@ -12,6 +12,11 @@ public sealed record RecordReceivedPaymentInput(decimal Amount, PaymentMethod Me
     DateTimeOffset? PaidAt, string? TransactionCode, string? Note, Guid IdempotencyKey);
 
 public sealed record OwnerPaymentResult(Payment Payment, string? SubmittedByName,
-    string? ReviewReason);
+    string? ReviewReason, string? SubmittedByRole = null,
+    string? ReviewedByUserId = null, string? ReviewedByName = null,
+    string? ReviewedByRole = null, DateTime? ReviewedAt = null);
 
-public sealed record TenantPaymentResult(Payment Payment, string? ReviewReason);
+public sealed record TenantPaymentResult(Payment Payment, string? ReviewReason,
+    string? SubmittedByName = null, string? SubmittedByRole = null,
+    string? ReviewedByUserId = null, string? ReviewedByName = null,
+    string? ReviewedByRole = null, DateTime? ReviewedAt = null);

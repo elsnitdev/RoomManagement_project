@@ -7,10 +7,11 @@ using RoomManagement.Data;
 using RoomManagement.Domain;
 using RoomManagement.Domain.Entities;
 using RoomManagement.Domain.Enums;
+using Xunit.Abstractions;
 
 namespace RoomManagement.Tests;
 
-public sealed class ContractDepositCreationTests
+public sealed class ContractDepositCreationTests(ITestOutputHelper output)
 {
     [SqlServerFact]
     public async Task Sending_offer_reports_overlapping_contract_before_occupied_room_status()
@@ -56,12 +57,16 @@ public sealed class ContractDepositCreationTests
         var existingContractId = Guid.NewGuid();
         var profileId = Guid.NewGuid();
         const string tenantUserId = "multi-contract-tenant";
+        const string occupantUserId = "atomic-create-occupant";
         await using (var db = database.CreateContext())
         {
             db.Users.Add(new AppUser { Id = tenantUserId, UserName = tenantUserId,
                 NormalizedUserName = tenantUserId.ToUpperInvariant(), PasswordHash = "test-hash",
                 Role = UserRoles.Tenant, IsActive = true, FullName = "Người thuê",
                 PhoneNumber = "0912345678", CreatedAt = DateTime.UtcNow });
+            db.Users.Add(new AppUser { Id = occupantUserId, UserName = occupantUserId,
+                NormalizedUserName = occupantUserId.ToUpperInvariant(), PasswordHash = "test-hash",
+                Role = UserRoles.Tenant, IsActive = true, FullName = "Người ở cùng", CreatedAt = DateTime.UtcNow });
             db.Rooms.Add(new Room { Id = otherRoomId, PropertyId = propertyId, RoomNumber = "B202",
                 BasePrice = 3_000_000, MaxOccupants = 2, CreatedAt = DateTime.UtcNow });
             db.TenantProfiles.Add(new TenantProfile { Id = profileId, UserId = tenantUserId,
@@ -80,24 +85,37 @@ public sealed class ContractDepositCreationTests
 
         await using (var db = database.CreateContext())
         {
-            var created = await Service(db, ownerId).CreateAsync(propertyId,
-                Input(roomId, "CT-SECOND-ROOM") with
-                {
-                    Members = [new CreateContractMemberInput(tenantUserId, true)]
-                }, CancellationToken.None);
-            Assert.Single(await db.ContractTenants.Where(t => t.ContractId == created.Contract.Id).ToListAsync());
-            var invalid = Input(roomId, "CT-NO-USER") with
+            var input = Input(roomId, "CT-SECOND-ROOM") with
             {
-                Members = [new CreateContractMemberInput("missing-user", true)]
+                TenancyMode = ContractTenancyMode.PrimaryTenantWithFamily,
+                DepositPaymentStatus = InitialDepositPaymentStatus.Paid,
+                DepositPaymentMethod = PaymentMethod.Cash,
+                Members = [new(tenantUserId, true), new(occupantUserId, false, ContractTenantRole.AuthorizedOccupant)]
             };
+            var created = await Service(db, ownerId).CreateAsync(propertyId, input, default);
+            var members = await db.ContractTenants.Where(t => t.ContractId == created.Contract.Id).ToListAsync();
+            Assert.Equal(2, members.Count);
+            Assert.Single(members, member => member.IsContactPerson && member.Role == ContractTenantRole.ContractParty);
+            Assert.Single(members, member => !member.IsContactPerson && member.Role == ContractTenantRole.AuthorizedOccupant);
+            var deposit = await db.Invoices.SingleAsync(x => x.Id == created.DepositInvoiceId);
+            var payment = await db.Payments.SingleAsync(x => x.InvoiceId == deposit.Id);
+            Assert.Equal(InvoiceStatus.Issued, deposit.Status);
+            Assert.Equal(input.DepositAmount, payment.VerifiedAmount);
+            output.WriteLine($"Create with 2 members and paid deposit {input.DepositAmount:F0} | {created.Contract.Status}, members={members.Count}, invoice={deposit.Status}, payment={payment.Status}");
+            var invalid = input with { ContractCode = "CT-NO-USER",
+                Members = [new(tenantUserId, true), new("missing-user", false, ContractTenantRole.AuthorizedOccupant)] };
             var error = await Assert.ThrowsAsync<BusinessException>(() =>
                 Service(db, ownerId).CreateAsync(propertyId, invalid, CancellationToken.None));
             Assert.Equal("TENANT_NOT_FOUND", error.Code);
+            output.WriteLine($"Create with valid representative and missing occupant | {error.Code}");
         }
         await using (var db = database.CreateContext())
         {
             Assert.False(await db.Contracts.AnyAsync(c => c.ContractCode == "CT-NO-USER"));
             Assert.Single(await db.Invoices.ToListAsync());
+            Assert.Single(await db.Payments.ToListAsync());
+            Assert.Equal(3, await db.ContractTenants.CountAsync());
+            output.WriteLine("Invalid request | added contracts=0, members=0, invoices=0, payments=0");
         }
     }
 

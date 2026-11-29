@@ -1,6 +1,5 @@
 using Microsoft.EntityFrameworkCore;
 using RoomManagement.Business.Services;
-using RoomManagement.Business.Interfaces;
 using RoomManagement.Data;
 using RoomManagement.Domain.Enums;
 
@@ -26,8 +25,6 @@ public sealed class ContractExpiryWorker : BackgroundService
             {
                 using var scope = _scopes.CreateScope();
                 var now = DateTime.UtcNow;
-                await scope.ServiceProvider.GetRequiredService<IContractStore>()
-                    .ExpireOfferResponsesAsync(now, stoppingToken);
                 if (now >= nextLifecycleCheck)
                 {
                     var db = scope.ServiceProvider.GetRequiredService<RoomManagementDbContext>();

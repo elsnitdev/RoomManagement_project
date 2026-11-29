@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   AlertCircle,
   ArrowRight,
@@ -13,6 +14,7 @@ import {
   Home,
   MapPin,
   PenLine,
+  Plus,
   RotateCcw,
   Search,
   Send,
@@ -213,8 +215,14 @@ function RoomPage({ room, property, navigate }) {
   );
 }
 
-function ContractsPage({ notify }) {
-  return <TenantContracts notify={notify} />;
+function ContractsPage({ contractId, navigate, notify }) {
+  return (
+    <TenantContracts
+      contractId={contractId}
+      navigate={navigate}
+      notify={notify}
+    />
+  );
 }
 
 const tenantStatusMap = {
@@ -292,7 +300,7 @@ function TenantRequestDetailModal({ request, onClose }) {
     tone: "neutral",
   };
 
-  return (
+  return createPortal(
     <div
       className="tn-modal-backdrop"
       role="dialog"
@@ -389,7 +397,8 @@ function TenantRequestDetailModal({ request, onClose }) {
           </button>
         </footer>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -410,6 +419,30 @@ function RequestsPage({ notify }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [historyPage, setHistoryPage] = useState(1);
   const [selectedRequest, setSelectedRequest] = useState(null);
+  const [showCreateModal, setShowCreateModal] = useState(false);
+
+  useEffect(() => {
+    if (!showCreateModal) return;
+    const onKeyDown = (event) => {
+      if (event.key === "Escape" && !submitting) {
+        setShowCreateModal(false);
+        setError("");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showCreateModal, submitting]);
+
+  function openCreateModal() {
+    setError("");
+    setShowCreateModal(true);
+  }
+
+  function closeCreateModal() {
+    if (submitting) return;
+    setShowCreateModal(false);
+    setError("");
+  }
 
   const loadData = async (signal) => {
     setLoading(true);
@@ -562,6 +595,7 @@ function RequestsPage({ notify }) {
       setSelectedPreset("repair");
       setCustomTitle("");
       setContent("");
+      setShowCreateModal(false);
       setSelectedRequest(created);
       notify?.("Đã gửi yêu cầu tới chủ trọ thành công.");
     } catch (e) {
@@ -639,209 +673,27 @@ function RequestsPage({ notify }) {
         </div>
       </section>
 
-      <div className="tn-request-layout">
-        {/* Cột trái: Form tạo yêu cầu */}
-        <section className="tn-card tn-request-form-card">
-          <div className="tn-section-head">
-            <div>
-              <span className="tn-card-kicker">GỬI TỚI CHỦ TRỌ</span>
-              <h2>Tạo yêu cầu mới</h2>
-            </div>
-            <div className="tn-req-head-badge">
-              <Wrench size={16} aria-hidden="true" />
-            </div>
-          </div>
-          <p className="tn-small-note">
-            Chọn chủ trọ / phòng áp dụng, phân loại yêu cầu và điền chi tiết
-            tình trạng để chủ trọ hỗ trợ bạn nhanh nhất.
-          </p>
-
-          <form onSubmit={submit} noValidate className="tn-req-form">
-            {/* Thanh chủ trọ / phòng áp dụng */}
-            <div className="tn-req-form-group">
-              {activeStays.length === 0 ? (
-                <div className="tn-req-stay-box tn-req-stay-box--empty">
-                  <AlertCircle size={18} aria-hidden="true" />
-                  <div>
-                    <strong>Chưa có hợp đồng thuê hoạt động</strong>
-                    <p>
-                      Bạn cần có phòng đang thuê để gửi yêu cầu hỗ trợ tới chủ
-                      trọ.
-                    </p>
-                  </div>
-                </div>
-              ) : activeStays.length === 1 ? (
-                <div className="tn-req-stay-box tn-req-stay-box--single">
-                  <Building2
-                    size={20}
-                    className="tn-req-stay-box__icon"
-                    aria-hidden="true"
-                  />
-                  <div className="tn-req-stay-box__info">
-                    <small>CHỦ TRỌ TIẾP NHẬN YÊU CẦU</small>
-                    <strong>
-                      {activeStays[0].propertyName} · Phòng{" "}
-                      {activeStays[0].roomNumber}
-                    </strong>
-                    <p>
-                      Yêu cầu sẽ được chuyển trực tiếp tới chủ trọ quản lý khu
-                      này.
-                    </p>
-                  </div>
-                  <span className="tn-req-stay-box__badge">Đang thuê</span>
-                </div>
-              ) : (
-                <label className="tn-req-label">
-                  <span>
-                    Khu trọ & phòng áp dụng{" "}
-                    <span className="tn-req-required">*</span>
-                  </span>
-                  <div className="tb-title-filters">
-                    <select
-                      value={selectedContractId}
-                      onChange={(e) => {
-                        setSelectedContractId(e.target.value);
-                        setError("");
-                      }}
-                      required
-                    >
-                      <option value="">
-                        -- Chọn khu trọ & phòng bạn muốn gửi yêu cầu --
-                      </option>
-                      {activeStays.map((stay) => (
-                        <option key={stay.contractId} value={stay.contractId}>
-                          {stay.propertyName} — Phòng {stay.roomNumber}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </label>
-              )}
-            </div>
-
-            {/* Selection loại yêu cầu chung (3 loại chung + Khác) */}
-            <div className="tn-req-form-group">
-              <label className="tn-req-label">
-                <span>
-                  Phân loại yêu cầu <span className="tn-req-required">*</span>
-                </span>
-              </label>
-              <div
-                className="tn-req-presets-grid"
-                role="radiogroup"
-                aria-label="Phân loại yêu cầu"
-              >
-                {REQUEST_PRESETS.map((preset) => {
-                  const Icon = preset.icon;
-                  const isActive = selectedPreset === preset.id;
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={isActive}
-                      className={`tn-req-preset-btn ${isActive ? "is-active" : ""}`}
-                      onClick={() => handleSelectPreset(preset)}
-                    >
-                      <span className="tn-req-preset-btn__icon">
-                        <Icon size={16} aria-hidden="true" />
-                      </span>
-                      <div className="tn-req-preset-btn__text">
-                        <strong>{preset.label}</strong>
-                        <small>{preset.description}</small>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="tn-req-form-group">
-              {selectedPreset === "other" ? (
-                <label className="tn-req-label">
-                  <div className="tn-req-label-row">
-                    <span>
-                      Tiêu đề yêu cầu <span className="tn-req-required">*</span>
-                    </span>
-                  </div>
-                  <input
-                    value={customTitle}
-                    onChange={(event) => {
-                      setCustomTitle(event.target.value);
-                      setError("");
-                    }}
-                    maxLength={250}
-                    placeholder="Ví dụ: Đăng ký thêm xe máy, xin cấp lại chìa khóa..."
-                    required
-                    autoFocus
-                  />
-                </label>
-              ) : (
-                <div className="tn-req-title-preview">
-                  <div className="tn-req-title-preview__content">
-                    <small>Tiêu đề áp dụng</small>
-                    <strong>
-                      {getRequestDisplayTitle(currentPreset.titleCode)}
-                    </strong>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Nội dung chi tiết */}
-            <div className="tn-req-form-group">
-              <label className="tn-req-label">
-                <div className="tn-req-label-row">
-                  <span>
-                    Nội dung chi tiết <span className="tn-req-required">*</span>
-                  </span>
-                  <small className="tn-req-char-count">
-                    {content.length}/4000
-                  </small>
-                </div>
-                <textarea
-                  className="nt-textarea"
-                  value={content}
-                  onChange={(event) => {
-                    setContent(event.target.value);
-                    setError("");
-                  }}
-                  maxLength={4000}
-                  rows={5}
-                  placeholder={currentPreset.placeholder}
-                  required
-                />
-              </label>
-            </div>
-
-            {error && (
-              <p className="tn-form-error" role="alert">
-                <AlertCircle size={15} aria-hidden="true" />
-                {error}
-              </p>
-            )}
-
-            <button
-              className="tn-submit tn-req-submit-btn"
-              type="submit"
-              disabled={submitting}
-            >
-              <Send size={15} aria-hidden="true" />
-              {submitting ? "Đang gửi yêu cầu..." : "Gửi yêu cầu tới chủ trọ"}
-            </button>
-          </form>
-        </section>
-
-        {/* Cột phải: Danh sách yêu cầu đã gửi & bộ lọc */}
+      <div className="tn-request-layout tn-request-layout--single">
+        {/* Danh sách yêu cầu đã gửi & bộ lọc */}
         <section className="tn-card tn-request-history-card">
           <div className="tn-section-head">
             <div>
               <span className="tn-card-kicker">THEO DÕI TRẠNG THÁI</span>
               <h2>Yêu cầu đã gửi</h2>
             </div>
-            <span className="tn-req-count-badge">
-              {filtered.length} / {requests.length} yêu cầu
-            </span>
+            <div className="tn-req-history-head-actions">
+              <span className="tn-req-count-badge">
+                {filtered.length} / {requests.length} yêu cầu
+              </span>
+              <button
+                type="button"
+                className="tn-submit tn-req-create-btn"
+                onClick={openCreateModal}
+              >
+                <Plus size={16} aria-hidden="true" />
+                <span>Tạo yêu cầu</span>
+              </button>
+            </div>
           </div>
 
           {/* Thanh phân bổ tìm kiếm & bộ lọc */}
@@ -1093,6 +945,243 @@ function RequestsPage({ notify }) {
           )}
         </section>
       </div>
+
+      {/* Popup tạo yêu cầu mới */}
+      {showCreateModal &&
+        createPortal(
+          <div
+            className="tn-modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="tn-req-create-title"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) closeCreateModal();
+            }}
+          >
+          <div className="tn-modal tn-req-create-modal">
+            <header className="tn-modal-head">
+              <div className="tn-modal-head__info">
+                <span className="tn-card-kicker">GỬI TỚI CHỦ TRỌ</span>
+                <h2 id="tn-req-create-title">Tạo yêu cầu mới</h2>
+              </div>
+              <button
+                type="button"
+                className="tn-modal-close"
+                onClick={closeCreateModal}
+                disabled={submitting}
+                aria-label="Đóng"
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </header>
+
+            <div className="tn-modal-body tn-req-create-modal__body">
+              <p className="tn-small-note">
+                Chọn chủ trọ / phòng áp dụng, phân loại yêu cầu và điền chi tiết
+                tình trạng để chủ trọ hỗ trợ bạn nhanh nhất.
+              </p>
+
+              <form
+                id="tn-create-request-form"
+                onSubmit={submit}
+                noValidate
+                className="tn-req-form"
+              >
+                {/* Thanh chủ trọ / phòng áp dụng */}
+                <div className="tn-req-form-group">
+                  {activeStays.length === 0 ? (
+                    <div className="tn-req-stay-box tn-req-stay-box--empty">
+                      <AlertCircle size={18} aria-hidden="true" />
+                      <div>
+                        <strong>Chưa có hợp đồng thuê hoạt động</strong>
+                        <p>
+                          Bạn cần có phòng đang thuê để gửi yêu cầu hỗ trợ tới
+                          chủ trọ.
+                        </p>
+                      </div>
+                    </div>
+                  ) : activeStays.length === 1 ? (
+                    <div className="tn-req-stay-box tn-req-stay-box--single">
+                      <Building2
+                        size={20}
+                        className="tn-req-stay-box__icon"
+                        aria-hidden="true"
+                      />
+                      <div className="tn-req-stay-box__info">
+                        <small>CHỦ TRỌ TIẾP NHẬN YÊU CẦU</small>
+                        <strong>
+                          {activeStays[0].propertyName} · Phòng{" "}
+                          {activeStays[0].roomNumber}
+                        </strong>
+                        <p>
+                          Yêu cầu sẽ được chuyển trực tiếp tới chủ trọ quản lý
+                          khu này.
+                        </p>
+                      </div>
+                      <span className="tn-req-stay-box__badge">Đang thuê</span>
+                    </div>
+                  ) : (
+                    <label className="tn-req-label">
+                      <span>
+                        Khu trọ & phòng áp dụng{" "}
+                        <span className="tn-req-required">*</span>
+                      </span>
+                      <div className="tb-title-filters">
+                        <select
+                          value={selectedContractId}
+                          onChange={(e) => {
+                            setSelectedContractId(e.target.value);
+                            setError("");
+                          }}
+                          required
+                        >
+                          <option value="">
+                            -- Chọn khu trọ & phòng bạn muốn gửi yêu cầu --
+                          </option>
+                          {activeStays.map((stay) => (
+                            <option
+                              key={stay.contractId}
+                              value={stay.contractId}
+                            >
+                              {stay.propertyName} — Phòng {stay.roomNumber}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </label>
+                  )}
+                </div>
+
+                {/* Selection loại yêu cầu chung (3 loại chung + Khác) */}
+                <div className="tn-req-form-group">
+                  <label className="tn-req-label">
+                    <span>
+                      Phân loại yêu cầu{" "}
+                      <span className="tn-req-required">*</span>
+                    </span>
+                  </label>
+                  <div
+                    className="tn-req-presets-grid"
+                    role="radiogroup"
+                    aria-label="Phân loại yêu cầu"
+                  >
+                    {REQUEST_PRESETS.map((preset) => {
+                      const Icon = preset.icon;
+                      const isActive = selectedPreset === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={isActive}
+                          className={`tn-req-preset-btn ${isActive ? "is-active" : ""}`}
+                          onClick={() => handleSelectPreset(preset)}
+                        >
+                          <span className="tn-req-preset-btn__icon">
+                            <Icon size={16} aria-hidden="true" />
+                          </span>
+                          <div className="tn-req-preset-btn__text">
+                            <strong>{preset.label}</strong>
+                            <small>{preset.description}</small>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="tn-req-form-group">
+                  {selectedPreset === "other" ? (
+                    <label className="tn-req-label">
+                      <div className="tn-req-label-row">
+                        <span>
+                          Tiêu đề yêu cầu{" "}
+                          <span className="tn-req-required">*</span>
+                        </span>
+                      </div>
+                      <input
+                        value={customTitle}
+                        onChange={(event) => {
+                          setCustomTitle(event.target.value);
+                          setError("");
+                        }}
+                        maxLength={250}
+                        placeholder="Ví dụ: Đăng ký thêm xe máy, xin cấp lại chìa khóa..."
+                        required
+                        autoFocus
+                      />
+                    </label>
+                  ) : (
+                    <div className="tn-req-title-preview">
+                      <div className="tn-req-title-preview__content">
+                        <small>Tiêu đề áp dụng</small>
+                        <strong>
+                          {getRequestDisplayTitle(currentPreset.titleCode)}
+                        </strong>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Nội dung chi tiết */}
+                <div className="tn-req-form-group">
+                  <label className="tn-req-label">
+                    <div className="tn-req-label-row">
+                      <span>
+                        Nội dung chi tiết{" "}
+                        <span className="tn-req-required">*</span>
+                      </span>
+                      <small className="tn-req-char-count">
+                        {content.length}/4000
+                      </small>
+                    </div>
+                    <textarea
+                      className="nt-textarea"
+                      value={content}
+                      onChange={(event) => {
+                        setContent(event.target.value);
+                        setError("");
+                      }}
+                      maxLength={4000}
+                      rows={5}
+                      placeholder={currentPreset.placeholder}
+                      required
+                    />
+                  </label>
+                </div>
+
+                {error && (
+                  <p className="tn-form-error" role="alert">
+                    <AlertCircle size={15} aria-hidden="true" />
+                    {error}
+                  </p>
+                )}
+              </form>
+            </div>
+
+            <footer className="tn-modal-foot tn-req-create-modal__foot">
+              <button
+                type="button"
+                className="tn-action tn-action--secondary"
+                onClick={closeCreateModal}
+                disabled={submitting}
+              >
+                Hủy
+              </button>
+              <button
+                className="tn-submit tn-req-submit-btn"
+                type="submit"
+                form="tn-create-request-form"
+                disabled={submitting || activeStays.length === 0}
+              >
+                <Send size={15} aria-hidden="true" />
+                {submitting ? "Đang gửi yêu cầu..." : "Gửi yêu cầu tới chủ trọ"}
+              </button>
+            </footer>
+          </div>
+        </div>,
+          document.body,
+        )}
 
       {/* Modal chi tiết yêu cầu khi click vào item */}
       {selectedRequest && (
@@ -1620,6 +1709,7 @@ function ProfilePage({ user, profile, onSave, updateUser, notify }) {
 
 export default function Tenant({
   page = "overview",
+  detailId = "",
   user,
   updateUser,
   navigate,
@@ -1681,7 +1771,11 @@ export default function Tenant({
   if (page === "contracts")
     return (
       <div className="tn-page">
-        <ContractsPage notify={notify} />
+        <ContractsPage
+          contractId={detailId}
+          navigate={navigate}
+          notify={notify}
+        />
       </div>
     );
   if (page === "requests")

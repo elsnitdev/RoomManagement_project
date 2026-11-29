@@ -171,6 +171,7 @@ export default function RoomDetailPage({
             <div className="rd-main">
               <div className="content-card rd-gallery-card">
                 <RoomImageGallery
+                  key={`${propertyId}:${roomId}`}
                   propertyId={propertyId}
                   roomId={roomId}
                   notify={notify}

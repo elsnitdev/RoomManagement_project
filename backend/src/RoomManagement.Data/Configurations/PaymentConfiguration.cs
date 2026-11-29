@@ -6,6 +6,8 @@ namespace RoomManagement.Data.Configurations;
 
 public sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
 {
+    internal const string TransactionCodeIndex = "UX_Payments_TransactionCode";
+
     public void Configure(EntityTypeBuilder<Payment> builder)
     {
         builder.ToTable("Payments", "dbo", table =>
@@ -35,7 +37,7 @@ public sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
         builder.HasOne<AppUser>().WithMany().HasForeignKey(e => e.VerifiedByUserId).OnDelete(DeleteBehavior.NoAction).HasConstraintName("FK_Payments_VerifiedBy");
         builder.HasIndex(e => new { e.InvoiceId, e.Status }).HasDatabaseName("IX_Payments_Invoice_Status");
         builder.HasIndex(e => new { e.SubmittedByUserId, e.InvoiceId }).HasDatabaseName("IX_Payments_Submitter_Invoice");
-        builder.HasIndex(e => e.TransactionCode).HasDatabaseName("UX_Payments_TransactionCode").IsUnique().HasFilter(@"TransactionCode IS NOT NULL");
+        builder.HasIndex(e => e.TransactionCode).HasDatabaseName(TransactionCodeIndex).IsUnique().HasFilter(@"TransactionCode IS NOT NULL");
         builder.HasIndex(e => e.IdempotencyKey).HasDatabaseName("UX_Payments_IdempotencyKey").IsUnique();
     }
 }

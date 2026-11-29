@@ -166,4 +166,110 @@ public sealed class EarlyExitStoreTests
                 x.DepositDisposition == "NoDeposit"));
         }
     }
+
+    [SqlServerFact]
+    public async Task Complete_settlement_with_unpaid_debt_records_outstanding_and_allows_post_close_payment()
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        var today = VietnamDate.Today;
+        var start = new DateOnly(today.Year, today.Month, 1);
+        var ownerId = "unpaid-close-owner";
+        var propertyId = Guid.NewGuid();
+        var roomId = Guid.NewGuid();
+        var contractId = Guid.NewGuid();
+        var depositId = Guid.NewGuid();
+        var monthlyId = Guid.NewGuid();
+        var draftOneOffId = Guid.NewGuid();
+
+        await using var db = database.CreateContext();
+        db.Users.Add(new AppUser
+        {
+            Id = ownerId, UserName = ownerId, NormalizedUserName = ownerId.ToUpperInvariant(),
+            PasswordHash = "test", Role = UserRoles.Landlord, IsActive = true, CreatedAt = DateTime.UtcNow
+        });
+        db.Properties.Add(new Property
+        {
+            Id = propertyId, OwnerUserId = ownerId, Name = "Khu thử",
+            Address = "Địa chỉ", IsActive = true, CreatedAt = DateTime.UtcNow
+        });
+        db.Rooms.Add(new Room
+        {
+            Id = roomId, PropertyId = propertyId, RoomNumber = "P508",
+            BasePrice = 3_000_000, MaxOccupants = 2, CreatedAt = DateTime.UtcNow
+        });
+        var contract = new Contract
+        {
+            Id = contractId, RoomId = roomId, ContractCode = "HD-UNPAID-01",
+            StartDate = start, HandoverOn = today, MonthlyRent = 3_000_000, DepositAmount = 3_000_000,
+            PaymentDueDay = 5, Status = ContractStatus.PendingSettlement, CreatedAt = DateTime.UtcNow
+        };
+        db.Contracts.Add(contract);
+        db.Invoices.AddRange(
+            new Invoice
+            {
+                Id = depositId, ContractId = contractId, RoomId = roomId, InvoiceCode = "DEP-508",
+                InvoiceType = InvoiceType.Deposit, IssueDate = start, DueDate = start, TotalAmount = 3_000_000,
+                Status = InvoiceStatus.Issued, CreatedAt = DateTime.UtcNow
+            },
+            new Invoice
+            {
+                Id = monthlyId, ContractId = contractId, RoomId = roomId, InvoiceCode = "INV-508",
+                InvoiceType = InvoiceType.Monthly, BillingYear = (short)today.Year, BillingMonth = (byte)today.Month,
+                IssueDate = today, DueDate = today, TotalAmount = 1_800_000, Status = InvoiceStatus.Issued,
+                CreatedAt = DateTime.UtcNow
+            },
+            new Invoice
+            {
+                Id = draftOneOffId, ContractId = contractId, RoomId = roomId, InvoiceCode = "DRAFT-508",
+                InvoiceType = InvoiceType.Damage, IssueDate = today, DueDate = today, TotalAmount = 200_000,
+                Status = InvoiceStatus.Draft, CreatedAt = DateTime.UtcNow
+            });
+        db.Payments.Add(new Payment
+        {
+            Id = Guid.NewGuid(), InvoiceId = depositId, ClaimedAmount = 3_000_000,
+            VerifiedAmount = 3_000_000, PaymentMethod = PaymentMethod.Cash, Status = PaymentStatus.Success,
+            PaidAt = DateTime.UtcNow, VerifiedAt = DateTime.UtcNow, VerifiedByUserId = ownerId,
+            IdempotencyKey = Guid.NewGuid().ToString("N"), CreatedAt = DateTime.UtcNow
+        });
+        await db.SaveChangesAsync();
+
+        var store = new ContractStore(db);
+
+        // 1. Còn hóa đơn nháp: dù allowUnpaidClose = true vẫn phải chặn
+        var draftBlocked = await Assert.ThrowsAsync<BusinessException>(() =>
+            store.CompleteSettlementAsync(contract, "Forfeited", 0, "Có lý do", CancellationToken.None, ownerId, allowUnpaidClose: true));
+        Assert.Equal("CONTRACT_FINANCIALS_OPEN", draftBlocked.Code);
+
+        // Hủy hóa đơn nháp để chỉ còn công nợ đã phát hành
+        var draftInvoice = await db.Invoices.SingleAsync(x => x.Id == draftOneOffId);
+        draftInvoice.Status = InvoiceStatus.Cancelled;
+        await db.SaveChangesAsync();
+
+        // 2. Mặc định allowUnpaidClose = false vẫn phải chặn công nợ > 0
+        var blocked = await Assert.ThrowsAsync<BusinessException>(() =>
+            store.CompleteSettlementAsync(contract, "Forfeited", 0, "Giữ cọc", CancellationToken.None));
+        Assert.Equal("CONTRACT_FINANCIALS_OPEN", blocked.Code);
+
+        // 3. Bật allowUnpaidClose = true nhưng thiếu lý do -> lỗi validation
+        var missingNote = await Assert.ThrowsAsync<BusinessException>(() =>
+            store.CompleteSettlementAsync(contract, "Forfeited", 0, null, CancellationToken.None, ownerId, allowUnpaidClose: true));
+        Assert.Equal("CONTRACT_SETTLEMENT_INVALID", missingNote.Code);
+
+        // 4. Bật allowUnpaidClose = true + có lý do -> đóng HĐ thành công, lưu đúng OutstandingAmount
+        await store.CompleteSettlementAsync(contract, "Forfeited", 0,
+            "Giữ cọc do chấm dứt sớm; khách chưa trả kỳ cuối", CancellationToken.None, ownerId, allowUnpaidClose: true);
+        var settlement = await db.ContractSettlements.SingleAsync(x => x.ContractId == contractId);
+        Assert.Equal(ContractStatus.Terminated, contract.Status);
+        Assert.Equal(1_800_000m, settlement.OutstandingAmount);
+        Assert.Equal(3_000_000m, settlement.ForfeitedAmount);
+        Assert.Equal(0m, settlement.RefundAmount);
+
+        // 5. Sau khi đóng HĐ (Terminated), vẫn ghi nhận thanh toán thu hồi nợ trên hóa đơn đã phát hành được
+        var paymentStore = new PaymentStore(db);
+        await paymentStore.RecordReceivedAsync(monthlyId, ownerId,
+            new(1_800_000m, PaymentMethod.BankTransfer, null, "VCB-DEBT-01", "Thu hồi nợ sau tất toán", Guid.NewGuid()),
+            CancellationToken.None, ownerId);
+        var remaining = (await db.InvoiceBalances.SingleAsync(x => x.InvoiceId == monthlyId)).RemainingAmount;
+        Assert.Equal(0m, remaining);
+    }
 }

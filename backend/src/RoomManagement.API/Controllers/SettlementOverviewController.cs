@@ -18,13 +18,15 @@ public sealed class SettlementOverviewController(SettlementOverviewService servi
         short? PeriodYear, byte? PeriodMonth, string Phase, Guid? FinalInvoiceId,
         IReadOnlyList<InvoiceSummaryResponse> Invoices, decimal OutstandingAmount, decimal DepositHeld,
         bool HasDraftInvoices, bool HasSettlement, IReadOnlyList<string> AllowedActions,
-        IReadOnlyList<string> MissingMonthlyPeriods)
+        IReadOnlyList<string> MissingMonthlyPeriods, decimal CreditToRefund, int PendingPaymentCount,
+        IReadOnlyList<SettlementInvoiceBlocker> FinancialBlockers)
     {
         public static SettlementOverviewResponse From(SettlementOverview value) => new(
             value.ContractId, value.ContractStatus, value.PeriodYear, value.PeriodMonth,
             value.Phase, value.FinalInvoiceId, value.Invoices.Select(InvoiceSummaryResponse.From).ToList(),
             value.OutstandingAmount, value.DepositHeld, value.HasDraftInvoices, value.HasSettlement,
-            value.AllowedActions, value.MissingMonthlyPeriods);
+            value.AllowedActions, value.MissingMonthlyPeriods, value.CreditToRefund,
+            value.PendingPaymentCount, value.FinancialBlockers);
     }
 
     [HttpGet]

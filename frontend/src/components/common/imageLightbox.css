@@ -1,12 +1,29 @@
 .img-lightbox-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 90;
-  display: grid;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
   grid-template-rows: auto minmax(0, 1fr);
   background: rgba(15, 23, 42, 0.84);
   backdrop-filter: blur(4px);
   color: #ffffff;
+}
+
+.img-lightbox-backdrop[open] {
+  display: grid;
+}
+
+body:has(.img-lightbox-backdrop[open]) {
+  overflow: hidden;
+}
+
+.img-lightbox-backdrop::backdrop {
+  background: transparent;
 }
 
 .img-lightbox__toolbar {
@@ -85,20 +102,27 @@
 .img-lightbox__stage {
   position: relative;
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   padding: 20px 68px;
   min-height: 0;
 }
 
 .img-lightbox__image {
-  max-width: 90vw;
-  max-height: 82vh;
+  max-width: 100%;
+  max-height: 100%;
   width: auto;
   height: auto;
   object-fit: contain;
   border-radius: 10px;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
   user-select: none;
+}
+
+.img-lightbox__pdf {
+  width: min(100%, 960px);
+  height: 100%;
+  border-radius: 8px;
 }
 
 .img-lightbox__nav {
@@ -156,11 +180,6 @@
 
   .img-lightbox__stage {
     padding: 12px;
-  }
-
-  .img-lightbox__image {
-    max-width: 96vw;
-    max-height: 78vh;
   }
 
   .img-lightbox__nav {

@@ -20,30 +20,57 @@ public sealed class JwtTokenService
         this.clock = clock;
     }
 
-    public LoginResponse Create(UserDto user)
+    public LoginResponse Create(UserDto user, DateTimeOffset? sessionStartedAt = null)
     {
         var settings = options.Value;
         var now = clock.GetUtcNow();
-        var expiresAt = now.AddMinutes(settings.AccessTokenMinutes);
+        var authTime = sessionStartedAt ?? now;
+        var sessionExpireAt = authTime.AddHours(settings.MaxSessionHours);
+        var nextExpiresAt = now.AddMinutes(settings.AccessTokenMinutes);
+        var expiresAt = nextExpiresAt < sessionExpireAt ? nextExpiresAt : sessionExpireAt;
+
         var token = new JwtSecurityToken(
             issuer: settings.Issuer,
             audience: settings.Audience,
             claims: new Claim[]
             {
-                new Claim(JwtRegisteredClaimNames.Sub, user.Id),
+              new Claim(JwtRegisteredClaimNames.Sub, user.Id),
                 new Claim("role", user.Role),
-                new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
+                new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+                new Claim(JwtRegisteredClaimNames.AuthTime, authTime.ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64)
             },
-            notBefore: now.UtcDateTime,
+             notBefore: now.UtcDateTime,
             expires: expiresAt.UtcDateTime,
             signingCredentials: new SigningCredentials(
                 new SymmetricSecurityKey(Encoding.UTF8.GetBytes(settings.SigningKey)), SecurityAlgorithms.HmacSha256));
-
         return new LoginResponse
         {
             AccessToken = new JwtSecurityTokenHandler().WriteToken(token),
             ExpiresAt = expiresAt,
             User = UserResponse.FromDto(user)
         };
+        // var settings = options.Value;
+        // var now = clock.GetUtcNow();
+        // var expiresAt = now.AddMinutes(settings.AccessTokenMinutes);
+        // var token = new JwtSecurityToken(
+        //     issuer: settings.Issuer,
+        //     audience: settings.Audience,
+        //     claims: new Claim[]
+        //     {
+        //         new Claim(JwtRegisteredClaimNames.Sub, user.Id),
+        //         new Claim("role", user.Role),
+        //         new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
+        //     },
+        //     notBefore: now.UtcDateTime,
+        //     expires: expiresAt.UtcDateTime,
+        //     signingCredentials: new SigningCredentials(
+        //         new SymmetricSecurityKey(Encoding.UTF8.GetBytes(settings.SigningKey)), SecurityAlgorithms.HmacSha256));
+
+        // return new LoginResponse
+        // {
+        //     AccessToken = new JwtSecurityTokenHandler().WriteToken(token),
+        //     ExpiresAt = expiresAt,
+        //     User = UserResponse.FromDto(user)
+        // };
     }
 }

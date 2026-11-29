@@ -22,35 +22,103 @@ export function toCreateContractRequest(form) {
   }
 }
 
-const NON_BLOCKING_STATUSES = new Set(['Cancelled', 'Expired', 'Terminated'])
+export function toCreateContractMembers(selectedMembers, familyMode) {
+  return selectedMembers.map(({ userId }, index) => ({
+    userId,
+    isContactPerson: index === 0,
+    role: index === 0 || !familyMode ? 'ContractParty' : 'AuthorizedOccupant',
+  }))
+}
 
-export function unavailableTenantIds(contracts = [], startDate = null, endDate = null, currentDetail = null) {
-  const unavailable = new Set()
+export function occupiedRoomsByMember(contractsInProperty, selectedMembers, today) {
+  const currentContracts = contractsInProperty.filter(contract =>
+    ['Active', 'PendingMoveOut'].includes(contract.status) &&
+    contract.startDate <= today && (!contract.endDate || contract.endDate >= today))
 
-  if (currentDetail?.tenants) {
-    for (const member of currentDetail.tenants) {
-      if (!member.leaveDate && (member.tenantId || member.id)) {
-        unavailable.add(member.tenantId || member.id)
-      }
+  return selectedMembers.flatMap(selected => {
+    const rooms = new Map()
+    for (const contract of currentContracts) {
+      const isCurrentMember = contract.tenants?.some(member =>
+        (member.tenantId === selected.id || (selected.userId && member.userId === selected.userId)) &&
+        (member.joinDate || contract.startDate) <= today && (!member.leaveDate || member.leaveDate >= today) &&
+        (contract.workflow !== 'Invitation' || member.invitationAcceptedOfferVersion === contract.offerVersion))
+      if (isCurrentMember) rooms.set(contract.roomId, contract.roomNumber)
+    }
+    return rooms.size ? [{ name: selected.fullName, rooms: [...rooms.values()] }] : []
+  })
+}
+
+export function isPendingInvitationMember(contract, member) {
+  return Boolean(
+    contract?.workflow === 'Invitation' &&
+      member &&
+      !member.leaveDate &&
+      member.invitationAcceptedOfferVersion !== contract.offerVersion,
+  )
+}
+
+export function canCancelPendingMember(contract, member) {
+  if (!contract || !member || member.leaveDate) return false
+  if (contract.status === 'Draft') return true
+  if (contract.status === 'Active' && contract.workflow === 'Invitation') {
+    return isPendingInvitationMember(contract, member) && !member.isContactPerson
+  }
+  return false
+}
+
+export function summarizeContractMembers(contract) {
+  const tenants = contract?.tenants || []
+  let officialCount = 0
+  let pendingCount = 0
+  let leftCount = 0
+  for (const item of tenants) {
+    if (item.leaveDate) {
+      leftCount += 1
+    } else if (isPendingInvitationMember(contract, item)) {
+      pendingCount += 1
+    } else {
+      officialCount += 1
+    }
+  }
+  return {
+    officialCount,
+    pendingCount,
+    leftCount,
+    activeSlotCount: officialCount + pendingCount,
+  }
+}
+
+export function buildAddContractMemberCall(detail, member, { joinDate, role }) {
+  if (!member) {
+    throw new Error('Vui lòng chọn người thuê cần thêm.')
+  }
+  const hasActiveMembers = Boolean(
+    detail?.tenants?.some((tenant) => !tenant.leaveDate),
+  )
+  const isContactPerson = !hasActiveMembers
+  const useUserEndpoint =
+    Boolean(member.userId) &&
+    (detail?.workflow === 'Invitation' || Boolean(member.isLookupAccount))
+
+  if (useUserEndpoint) {
+    return {
+      method: 'addTenantByUser',
+      body: {
+        userId: member.userId,
+        joinDate,
+        isContactPerson,
+        role,
+      },
     }
   }
 
-  for (const contract of contracts || []) {
-    if (!contract || NON_BLOCKING_STATUSES.has(contract.status)) continue
-    if (currentDetail?.id && contract.id === currentDetail.id) continue
-    const contractEnd = contract.handoverOn || contract.endDate || null
-
-    for (const member of contract.tenants || []) {
-      const tenantId = member.tenantId || member.id
-      if (!tenantId) continue
-      const memberStart = member.joinDate || contract.startDate || null
-      const memberEnd = member.leaveDate || contractEnd
-      const overlaps =
-        (!memberEnd || !startDate || startDate <= memberEnd) &&
-        (!endDate || !memberStart || memberStart <= endDate)
-      if (overlaps) unavailable.add(tenantId)
-    }
+  return {
+    method: 'addTenant',
+    body: {
+      tenantId: member.id,
+      joinDate,
+      isContactPerson,
+      role,
+    },
   }
-
-  return unavailable
 }

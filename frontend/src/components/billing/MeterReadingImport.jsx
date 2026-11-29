@@ -8,6 +8,10 @@ import {
 } from "react";
 import {
   AlertTriangle,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  ChevronDown,
   Download,
   Droplets,
   FileSpreadsheet,
@@ -16,6 +20,7 @@ import {
 } from "lucide-react";
 import { billingApi } from "../../services/api/billingApi";
 import InvoiceActionDialog from "./InvoiceActionDialog";
+import { previousBillingMonth, shiftBillingMonth } from "./billingPeriod";
 import "./meter-reading-import.css";
 
 const utilities = [
@@ -34,12 +39,6 @@ const utilities = [
     expectedCurrent: "expectedWaterCurrent",
   },
 ];
-const roomStatusLabels = {
-  updated: "Đã cập nhật",
-  partial: "Cập nhật một phần",
-  missing: "Chưa cập nhật",
-  review: "Cần xử lý",
-};
 const importStatusLabels = {
   Edited: "Chưa kiểm tra",
   Missing: "Chưa nhập",
@@ -80,17 +79,31 @@ function parseReading(raw) {
   return { value: amount };
 }
 
-function roomStatus(row) {
-  const recorded = utilities.filter(({ key }) => isRecorded(row[key])).length;
-  if (recorded === utilities.length) return "updated";
-  if (recorded) return "partial";
-  if (
-    utilities.some(({ key }) =>
-      ["Error", "NeedsReview"].includes(row[key].status),
-    )
-  )
-    return "review";
-  return "missing";
+function getInlineReadings(row, draft) {
+  const fields = Object.fromEntries(utilities.map(({ key }) => [
+    key,
+    {
+      opening: String(row[key].previousValue ?? ""),
+      closing: draft?.[key] ?? String(isRecorded(row[key]) ? row[key].currentValue : ""),
+    },
+  ]));
+  const parsed = parseManualReadings(row, fields);
+  return utilities.map((utility) => {
+    const { key } = utility;
+    const info = parsed[key];
+    const value = fields[key].closing;
+    const editable = info.editable && info.cell.previousValue != null;
+    const cleared = !value.trim() && isRecorded(info.cell);
+    return {
+      ...utility,
+      ...info,
+      value,
+      editable,
+      cleared,
+      consumption: value.trim() ? info.consumption : null,
+      changed: editable && draft?.[key] != null && info.closingValue !== (isRecorded(info.cell) ? info.cell.currentValue : null),
+    };
+  });
 }
 
 function makeCommitBatch(rows, period, edits) {
@@ -159,48 +172,44 @@ function RoomReadings({
   propertyId,
   year,
   month,
-  revision,
+  result,
+  current,
+  locked,
+  onRetry,
+  drafts,
+  onDraftChange,
+  onDraftReset,
   onEditRoom,
   saving,
+  onSavingChange,
+  onChanged,
+  onSuccess,
 }) {
-  const [result, setResult] = useState(null);
-  const [retry, setRetry] = useState(0);
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState("all");
+  const [incompleteOnly, setIncompleteOnly] = useState(false);
   const [page, setPage] = useState(1);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    billingApi
-      .meterImportReadings(propertyId, { year, month }, controller.signal)
-      .then((data) => {
-        if (!controller.signal.aborted)
-          setResult({ rows: data.rows, revision, retry });
-      })
-      .catch((error) => {
-        if (controller.signal.aborted) return;
-        const message =
-          error.status === 404 && !error.details?.code
-            ? "Backend đang chạy chưa có API danh sách chỉ số. Hãy khởi động lại backend rồi chọn Thử lại."
-            : error.message || "Không thể tải chỉ số.";
-        setResult({ error: message, revision, retry });
-      });
-    return () => controller.abort();
-  }, [propertyId, year, month, revision, retry]);
+  const { busy, apiError, setApiError, saveRoomKey, confirmState, setConfirmState, handleSave, handleConfirmCommit } = useManualMeterSave({
+    propertyId,
+    period: { year, month },
+    onSavingChange,
+    onChanged,
+    onSuccess,
+  });
 
   const rows = result?.rows;
-  console.log(rows);
-  const current = result?.revision === revision && result?.retry === retry;
-  const visible = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase("vi");
-    return (rows ?? []).filter(
-      (row) =>
-        `${row.roomNumber} ${row.contractCode || ""}`
-          .toLocaleLowerCase("vi")
-          .includes(query) &&
-        (filter === "all" || roomStatus(row) === filter),
-    );
-  }, [rows, search, filter]);
+  const readings = useMemo(() => (rows ?? []).map((row) => {
+    const inputs = getInlineReadings(row, locked ? undefined : drafts[rowKey(row)]);
+    const incomplete = inputs.some(({ value, closingError }) => !value.trim() || closingError);
+    return { row, inputs, incomplete };
+  }), [rows, drafts, locked]);
+  const roomCount = new Set(readings.map(({ row }) => row.roomId)).size;
+  const incompleteCount = new Set(readings
+    .filter(({ incomplete }) => incomplete)
+    .map(({ row }) => row.roomId)).size;
+  const query = search.trim().toLocaleLowerCase("vi");
+  const visible = readings.filter(({ row, inputs, incomplete }) =>
+    `${row.roomNumber} ${row.contractCode || ""}`.toLocaleLowerCase("vi").includes(query) &&
+    (locked || !incompleteOnly || incomplete || inputs.some(({ changed }) => changed)));
   const totalPages = Math.max(1, Math.ceil(visible.length / pageSize));
   const currentPage = Math.min(page, totalPages);
 
@@ -218,6 +227,7 @@ function RoomReadings({
               Tìm phòng
               <input
                 type="search"
+                placeholder="Phòng hoặc hợp đồng"
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value);
@@ -225,23 +235,19 @@ function RoomReadings({
                 }}
               />
             </label>
-            <label className="bill-field meter-import__field">
-              Trạng thái
-              <select
-                value={filter}
-                onChange={(event) => {
-                  setFilter(event.target.value);
+            {!locked && (
+              <button
+                className="meter-row-action meter-incomplete-filter"
+                type="button"
+                aria-pressed={incompleteOnly}
+                onClick={() => {
+                  setIncompleteOnly(!incompleteOnly);
                   setPage(1);
                 }}
               >
-                <option value="all">Tất cả</option>
-                {Object.entries(roomStatusLabels).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
+                Chỉ hiện phòng chưa nhập
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -258,7 +264,7 @@ function RoomReadings({
           <button
             className="bill-button bill-button--secondary"
             type="button"
-            onClick={() => setRetry((value) => value + 1)}
+            onClick={onRetry}
           >
             Thử lại
           </button>
@@ -266,6 +272,10 @@ function RoomReadings({
       )}
       {current && rows && (
         <>
+          <div className="meter-completion" role="status">
+            <span>Đã nhập: {roomCount - incompleteCount}/{roomCount} phòng</span>
+            <span>Còn {incompleteCount} phòng chưa nhập</span>
+          </div>
           {visible.length ? (
             <div
               className="bill-table-wrap meter-import__table-wrap"
@@ -276,79 +286,106 @@ function RoomReadings({
               <table className="bill-table meter-import__table meter-import__table--list">
                 <thead>
                   <tr>
-                    <th scope="col">Phòng</th>
-                    {utilities.map(({ key, title, unit }) => (
-                      <th key={key} scope="col">
-                        {title} ({unit})
-                      </th>
-                    ))}
-                    <th scope="col">Trạng thái</th>
+                    <th scope="col">Tên phòng</th>
+                    {utilities.flatMap(({ key, title, unit }) => [
+                      <th key={key + "-opening"} scope="col">{title} đầu ({unit})</th>,
+                      <th key={key + "-closing"} scope="col">{title} sau ({unit})</th>,
+                    ])}
+                    <th scope="col">Tổng sử dụng</th>
+                    <th scope="col">Chức năng</th>
                   </tr>
                 </thead>
                 <tbody>
                   {visible
                     .slice((currentPage - 1) * pageSize, currentPage * pageSize)
-                    .map((row) => {
-                      const status = roomStatus(row);
-                      const reason =
-                        status === "partial"
-                          ? "Thiếu " +
-                            utilities
-                              .filter(({ key }) => !isRecorded(row[key]))
-                              .map(({ title }) => title.toLocaleLowerCase("vi"))
-                              .join(", ")
-                          : status === "review"
-                            ? utilities
-                                .map(({ key }) => row[key])
-                                .find((cell) =>
-                                  ["Error", "NeedsReview"].includes(
-                                    cell.status,
-                                  ),
-                                )?.message
-                            : null;
+                    .map(({ row, inputs, incomplete }) => {
+                      const id = rowKey(row);
+                      const roomLabel = row.contractCode ? `phòng ${row.roomNumber}, hợp đồng ${row.contractCode}` : `phòng ${row.roomNumber}`;
+                      const invalid = inputs.some((input) => input.openingError || input.closingError || input.cleared);
+                      const canSave = inputs.some((input) => input.changed && input.closingValue != null);
+                      const savingRow = busy && saveRoomKey === id;
+                      const showOpeningAction = inputs.some(({ cell }) => cell.canEnterOpening && cell.previousValue == null);
+
                       return (
-                        <tr key={rowKey(row)}>
+                        <tr key={id} className={incomplete ? "row-incomplete" : undefined}>
                           <th scope="row" className="meter-import__room">
                             {row.roomNumber}
-                            {row.contractCode && (
-                              <small>Hợp đồng {row.contractCode}</small>
-                            )}
+                            {row.contractCode && <small>Hợp đồng {row.contractCode}</small>}
                           </th>
-                          {utilities.map(({ key }) => (
-                            <td className="meter-import__value" key={key}>
-                              {format(
-                                isRecorded(row[key])
-                                  ? row[key].currentValue
-                                  : null,
-                              )}
-                              {!isRecorded(row[key]) &&
-                                row[key].previousValue != null && (
-                                  <small>
-                                    Đầu kỳ: {format(row[key].previousValue)}
-                                  </small>
+                          {inputs.flatMap(({ key, title, unit, cell, editable, value, cleared, closingError }) => {
+                            const reviewMessage = !editable && cell.status === "NeedsReview"
+                              ? cell.message || "Cần kiểm tra chỉ số."
+                              : "";
+                            const message = closingError || (cleared ? "Nhập lại chỉ số hoặc bấm Hoàn tác." : reviewMessage);
+                            const messageId = "meter-error-" + id + "-" + key;
+                            const fieldClass = closingError ? "is-invalid" : value.trim() ? "is-filled" : "is-empty";
+                            return [
+                              <td key={key + "-opening"} className="meter-import__value meter-opening">
+                                {format(cell.previousValue)}
+                              </td>,
+                              <td key={key + "-closing"} className="meter-import__value">
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  maxLength={24}
+                                  className={`meter-inline-input ${fieldClass}`}
+                                  value={value}
+                                  placeholder="Chưa nhập..."
+                                  aria-label={`${title} sau (${unit}), ${roomLabel}`}
+                                  aria-invalid={Boolean(closingError) || undefined}
+                                  aria-describedby={message ? messageId : undefined}
+                                  readOnly={locked}
+                                  disabled={!locked && (!editable || saving || busy)}
+                                  onChange={locked ? undefined : (event) => {
+                                    if (saveRoomKey === id) setApiError("");
+                                    onDraftChange(id, key, event.target.value);
+                                  }}
+                                />
+                                {message && <small className="meter-inline-error" id={messageId}>{message}</small>}
+                              </td>,
+                            ];
+                          })}
+                          <td className="meter-import__value meter-usage">
+                            {inputs.every(({ consumption }) => consumption != null)
+                              ? inputs.map(({ consumption, unit }) => format(consumption) + " " + unit).join(" | ")
+                              : "--"}
+                          </td>
+                          <td className="meter-import__action">
+                            {locked ? "—" : (
+                              <div className="meter-row-actions">
+                                {inputs.some(({ editable }) => editable) && (
+                                  <button
+                                    className="meter-row-action"
+                                    type="button"
+                                    aria-label={`Lưu chỉ số, ${roomLabel}`}
+                                    disabled={saving || busy || invalid || !canSave}
+                                    onClick={() => handleSave(row, Object.fromEntries(inputs.map((input) => [
+                                      input.key, { ...input, editable: input.changed },
+                                    ])))}
+                                  >
+                                    {savingRow ? "Đang lưu…" : "Lưu"}
+                                  </button>
                                 )}
-                            </td>
-                          ))}
-                          <td className="meter-import__state">
-                            <span
-                              className="meter-import__state-label"
-                              data-state={status}
-                            >
-                              {roomStatusLabels[status]}
-                            </span>
-                            {reason && <small>{reason}</small>}
-                            {utilities.some(({ key }) =>
-                              canEditReading(row[key]),
-                            ) && (
-                              <button
-                                type="button"
-                                className="bill-link"
-                                disabled={saving}
-                                onClick={() => onEditRoom(row)}
-                                aria-label={`Nhập hoặc sửa chỉ số, phòng ${row.roomNumber}${row.contractCode ? `, hợp đồng ${row.contractCode}` : ""}`}
-                              >
-                                Nhập / sửa chỉ số
-                              </button>
+                                {showOpeningAction && (
+                                  <button className="meter-row-action" type="button" disabled={saving || busy}
+                                    aria-label={`Nhập đầu kỳ, ${roomLabel}`}
+                                    onClick={() => onEditRoom(row)}>
+                                    Nhập đầu kỳ
+                                  </button>
+                                )}
+                                {drafts[id] && (
+                                  <button className="meter-row-action" type="button" disabled={saving || busy}
+                                    onClick={() => {
+                                      if (saveRoomKey === id) setApiError("");
+                                      onDraftReset(row);
+                                    }}>
+                                    Hoàn tác
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                            {!locked && saveRoomKey === id && apiError && !confirmState && (
+                              <small className="meter-inline-error" role="alert">{apiError}</small>
                             )}
                           </td>
                         </tr>
@@ -371,6 +408,29 @@ function RoomReadings({
             onChange={setPage}
           />
         </>
+      )}
+      {!locked && confirmState && (
+        <InvoiceActionDialog
+          title={`Xác nhận lưu chỉ số phòng ${confirmState.room.roomNumber}`}
+          onClose={() => {
+            if (!busy) setConfirmState(null);
+          }}
+          footer={
+            <div className="bill-dialog__footer-actions">
+              <button type="button" className="meter-row-action" disabled={busy}
+                onClick={() => setConfirmState(null)}>
+                Quay lại
+              </button>
+              <button type="button" className="meter-row-action" disabled={busy}
+                onClick={handleConfirmCommit}>
+                {busy ? "Đang lưu…" : "Xác nhận lưu"}
+              </button>
+            </div>
+          }
+        >
+          <MeterSaveImpact confirmation={confirmState} />
+          {apiError && <p className="bill-error" role="alert">{apiError}</p>}
+        </InvoiceActionDialog>
       )}
     </section>
   );
@@ -444,54 +504,135 @@ function ImportReadingCell({ cell, room, utility, draft, disabled, onEdit }) {
   );
 }
 
-export default function MeterReadingImport({
-  propertyId,
-  month,
-  onMonthChange,
-  saving,
-  onSavingChange,
-}) {
+function PeriodPicker({ month, disabled, onChange }) {
+  const [year, monthNumber] = month.split("-").map(Number);
+  const [pickerYear, setPickerYear] = useState(null);
+  const group = useRef(null);
+  const trigger = useRef(null);
+  const firstField = useRef(null);
+  const open = pickerYear !== null;
+
+  useEffect(() => {
+    if (!open) return;
+    firstField.current?.focus();
+    function dismiss(event) {
+      if (!group.current?.contains(event.target)) setPickerYear(null);
+    }
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("focusin", dismiss);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("focusin", dismiss);
+    };
+  }, [open]);
+
+  function choose(value) {
+    setPickerYear(null);
+    onChange(value);
+  }
   return (
-    <MeterPeriod
-      key={propertyId + ":" + month}
-      propertyId={propertyId}
-      month={month}
-      onMonthChange={onMonthChange}
-      saving={saving}
-      onSavingChange={onSavingChange}
-    />
+    <div className="meter-period-picker" ref={group} role="group" aria-label="Kỳ ghi chỉ số"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && open) {
+          setPickerYear(null);
+          trigger.current.focus();
+        }
+      }}>
+      <button type="button" aria-label="Tháng trước" disabled={disabled || month <= "2000-01"}
+        onClick={() => choose(shiftBillingMonth(month, -1))}><ChevronLeft size={19} /></button>
+      <button type="button" className="meter-period-picker__trigger" ref={trigger} disabled={disabled}
+        aria-expanded={open} aria-label={`Chọn kỳ ghi chỉ số, tháng ${monthNumber} năm ${year}`}
+        onClick={() => setPickerYear(open ? null : year)}>
+        <CalendarDays size={18} /><span>Tháng {monthNumber} / {year}</span><ChevronDown size={15} />
+      </button>
+      <button type="button" aria-label="Tháng sau" disabled={disabled || month >= "2100-12"}
+        onClick={() => choose(shiftBillingMonth(month, 1))}><ChevronRight size={19} /></button>
+      {open && (
+        <div className="meter-period-picker__panel">
+          <label>Năm
+            <select ref={firstField} value={pickerYear} onChange={(event) => setPickerYear(Number(event.target.value))}>
+              {Array.from({ length: 101 }, (_, index) => 2000 + index).map((value) => <option key={value}>{value}</option>)}
+            </select>
+          </label>
+          <div className="meter-period-picker__months">
+            {Array.from({ length: 12 }, (_, index) => index + 1).map((value) => (
+              <button key={value} type="button" aria-pressed={pickerYear === year && value === monthNumber}
+                onClick={() => {
+                  choose(`${pickerYear}-${String(value).padStart(2, "0")}`);
+                  trigger.current.focus();
+                }}>Tháng {value}</button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
-function ManualMeterModal({
-  propertyId,
-  period,
-  room,
-  onClose,
-  onSavingChange,
-  onChanged,
-  onSuccess,
-}) {
-  const [drafts, setDrafts] = useState(() => ({
-    electricity: {
-      opening:
-        room.electricity?.previousValue != null
-          ? String(room.electricity.previousValue)
-          : "",
-      closing:
-        room.electricity?.currentValue != null
-          ? String(room.electricity.currentValue)
-          : "",
-    },
-    water: {
-      opening:
-        room.water?.previousValue != null
-          ? String(room.water.previousValue)
-          : "",
-      closing:
-        room.water?.currentValue != null ? String(room.water.currentValue) : "",
-    },
-  }));
+export default function MeterReadingImport(props) {
+  return (
+    <section className="bill-card meter-import" aria-labelledby="meter-import-title">
+      <MeterPeriod key={props.propertyId + ":" + props.month} {...props} />
+    </section>
+  );
+}
+
+function parseManualReadings(room, drafts) {
+  const result = {};
+  for (const utility of utilities) {
+    const cell = room[utility.key];
+    const editable = canEditReading(cell);
+    const draft = drafts[utility.key];
+    const closingParsed = editable
+      ? parseReading(draft.closing)
+      : { value: cell.currentValue };
+    const openingParsed = cell.canEnterOpening
+      ? parseReading(draft.opening)
+      : { value: cell.previousValue };
+
+    let rangeError = "";
+    if (
+      !closingParsed.error &&
+      !openingParsed.error &&
+      closingParsed.value != null &&
+      openingParsed.value != null &&
+      closingParsed.value < openingParsed.value
+    ) {
+      rangeError = "Chỉ số cuối kỳ phải lớn hơn hoặc bằng đầu kỳ.";
+    }
+
+    const missingOpeningError =
+      cell.canEnterOpening &&
+      closingParsed.value != null &&
+      openingParsed.value == null &&
+      !openingParsed.error
+        ? "Vui lòng nhập chỉ số đầu kỳ."
+        : "";
+
+    const consumption =
+      !closingParsed.error &&
+      !openingParsed.error &&
+      !rangeError &&
+      closingParsed.value != null &&
+      openingParsed.value != null
+        ? Number((closingParsed.value - openingParsed.value).toFixed(2))
+        : null;
+
+    result[utility.key] = {
+      cell,
+      editable,
+      openingValue: openingParsed.value,
+      openingError: openingParsed.error || missingOpeningError,
+      closingValue: closingParsed.value,
+      closingError: closingParsed.error || rangeError,
+      consumption,
+    };
+  }
+  return result;
+}
+
+function useManualMeterSave({ propertyId, period, onSavingChange, onChanged, onSuccess }) {
+  const [saveRoomKey, setSaveRoomKey] = useState(null);
   const [busy, setBusy] = useState(false);
   const [apiError, setApiError] = useState("");
   const [confirmState, setConfirmState] = useState(null);
@@ -499,80 +640,7 @@ function ManualMeterModal({
 
   useLayoutEffect(() => () => pending.current?.abort(), []);
 
-  function updateField(key, field, value) {
-    setApiError("");
-    setConfirmState(null);
-    setDrafts((current) => ({
-      ...current,
-      [key]: { ...current[key], [field]: value },
-    }));
-  }
-
-  const parsedByUtility = useMemo(() => {
-    const result = {};
-    for (const utility of utilities) {
-      const cell = room[utility.key];
-      const editable = canEditReading(cell);
-      const draft = drafts[utility.key];
-      const closingParsed = editable
-        ? parseReading(draft.closing)
-        : { value: cell.currentValue };
-      const openingParsed = cell.canEnterOpening
-        ? parseReading(draft.opening)
-        : { value: cell.previousValue };
-
-      let rangeError = "";
-      if (
-        !closingParsed.error &&
-        !openingParsed.error &&
-        closingParsed.value != null &&
-        openingParsed.value != null &&
-        closingParsed.value < openingParsed.value
-      ) {
-        rangeError = "Chỉ số cuối kỳ phải lớn hơn hoặc bằng đầu kỳ.";
-      }
-
-      const missingOpeningError =
-        cell.canEnterOpening &&
-        closingParsed.value != null &&
-        openingParsed.value == null &&
-        !openingParsed.error
-          ? "Vui lòng nhập chỉ số đầu kỳ."
-          : "";
-
-      const consumption =
-        !closingParsed.error &&
-        !openingParsed.error &&
-        !rangeError &&
-        closingParsed.value != null &&
-        openingParsed.value != null
-          ? Number((closingParsed.value - openingParsed.value).toFixed(2))
-          : null;
-
-      result[utility.key] = {
-        cell,
-        editable,
-        openingValue: openingParsed.value,
-        openingError: openingParsed.error || missingOpeningError,
-        closingValue: closingParsed.value,
-        closingError: closingParsed.error || rangeError,
-        consumption,
-      };
-    }
-    return result;
-  }, [room, drafts]);
-
-  const hasValidationError = utilities.some(
-    ({ key }) =>
-      parsedByUtility[key].openingError || parsedByUtility[key].closingError,
-  );
-  const hasAnyInput = utilities.some(
-    ({ key }) =>
-      parsedByUtility[key].editable &&
-      parsedByUtility[key].closingValue != null,
-  );
-
-  async function executeCommit(commitBody, controller) {
+  async function executeCommit(room, commitBody, controller) {
     const commitResult = await billingApi.meterImportCommit(
       propertyId,
       commitBody,
@@ -609,15 +677,26 @@ function ManualMeterModal({
       return;
     }
 
+    setConfirmState(null);
     onSuccess(
+      room,
       `Phòng ${room.roomNumber}: đã lưu ${outcome.saved} chỉ số${outcome.existing ? `, giữ nguyên ${outcome.existing} chỉ số đã có` : ""}.`,
     );
-    onClose();
   }
 
-  async function handleSave() {
+  async function handleSave(room, parsedByUtility) {
+    const hasValidationError = utilities.some(
+      ({ key }) =>
+        parsedByUtility[key].openingError || parsedByUtility[key].closingError,
+    );
+    const hasAnyInput = utilities.some(
+      ({ key }) =>
+        parsedByUtility[key].editable &&
+        parsedByUtility[key].closingValue != null,
+    );
     if (pending.current || hasValidationError || !hasAnyInput) return;
 
+    setSaveRoomKey(rowKey(room));
     const input = { roomId: room.roomId, contractId: room.contractId ?? null };
     for (const { key } of utilities) {
       const info = parsedByUtility[key];
@@ -686,18 +765,17 @@ function ManualMeterModal({
       }
 
       if (!utilities.some(({ key }) => commitRow[key] != null)) {
-        onSuccess(`Phòng ${room.roomNumber}: chỉ số không thay đổi.`);
-        onClose();
+        onSuccess(room, `Phòng ${room.roomNumber}: chỉ số không thay đổi.`);
         return;
       }
 
       const commitBody = { ...period, rows: [commitRow] };
       if (replacingCount > 0 || draftImpactCount > 0) {
-        setConfirmState({ commitBody, replacingCount, draftImpactCount });
+        setConfirmState({ room, commitBody, replacingCount, draftImpactCount });
         return;
       }
 
-      await executeCommit(commitBody, controller);
+      await executeCommit(room, commitBody, controller);
     } catch (cause) {
       if (!controller.signal.aborted) {
         setApiError(cause.message || "Không thể lưu chỉ số. Vui lòng thử lại.");
@@ -719,7 +797,7 @@ function ManualMeterModal({
     setApiError("");
     onSavingChange(true);
     try {
-      await executeCommit(confirmState.commitBody, controller);
+      await executeCommit(confirmState.room, confirmState.commitBody, controller);
     } catch (cause) {
       if (!controller.signal.aborted) {
         onChanged();
@@ -733,6 +811,79 @@ function ManualMeterModal({
       }
     }
   }
+
+  return { busy, apiError, setApiError, saveRoomKey, confirmState, setConfirmState, handleSave, handleConfirmCommit };
+}
+
+function MeterSaveImpact({ confirmation }) {
+  return (
+    <>
+      {confirmation.replacingCount > 0 && (
+        <p>Có {confirmation.replacingCount} chỉ số sẽ thay thế số đã lưu trước đó.</p>
+      )}
+      {confirmation.draftImpactCount > 0 && (
+        <p>Có {confirmation.draftImpactCount} chỉ số sẽ cập nhật tiền điện nước trong hóa đơn nháp.</p>
+      )}
+    </>
+  );
+}
+
+function ManualMeterModal({
+  propertyId,
+  period,
+  room,
+  inlineDraft,
+  checkingLock,
+  onClose,
+  onSavingChange,
+  onChanged,
+  onSuccess,
+}) {
+  const [drafts, setDrafts] = useState(() => ({
+    electricity: {
+      opening:
+        room.electricity?.previousValue != null
+          ? String(room.electricity.previousValue)
+          : "",
+      closing:
+        inlineDraft?.electricity ?? (room.electricity.currentValue != null ? String(room.electricity.currentValue) : ""),
+    },
+    water: {
+      opening:
+        room.water?.previousValue != null
+          ? String(room.water.previousValue)
+          : "",
+      closing:
+        inlineDraft?.water ?? (room.water.currentValue != null ? String(room.water.currentValue) : ""),
+    },
+  }));
+  const { busy, apiError, setApiError, confirmState, setConfirmState, handleSave, handleConfirmCommit } = useManualMeterSave({
+    propertyId, period, onSavingChange, onChanged,
+    onSuccess: (savedRoom, message) => {
+      onSuccess(savedRoom, message);
+      onClose();
+    },
+  });
+
+  function updateField(key, field, value) {
+    setApiError("");
+    setConfirmState(null);
+    setDrafts((current) => ({
+      ...current,
+      [key]: { ...current[key], [field]: value },
+    }));
+  }
+
+  const parsedByUtility = parseManualReadings(room, drafts);
+  const hasValidationError = utilities.some(
+    ({ key }) =>
+      parsedByUtility[key].openingError || parsedByUtility[key].closingError,
+  );
+  const hasAnyInput = utilities.some(
+    ({ key }) =>
+      parsedByUtility[key].editable &&
+      parsedByUtility[key].closingValue != null,
+  );
 
   function cardBadge(info) {
     if (!info.editable) return { label: "Đã khóa", tone: "neutral" };
@@ -766,7 +917,7 @@ function ManualMeterModal({
               <button
                 type="button"
                 className="bill-button"
-                disabled={busy}
+                disabled={busy || checkingLock}
                 onClick={handleConfirmCommit}
               >
                 {busy ? "Đang lưu…" : "Xác nhận lưu"}
@@ -785,8 +936,8 @@ function ManualMeterModal({
               <button
                 type="button"
                 className="bill-button"
-                disabled={busy || hasValidationError || !hasAnyInput}
-                onClick={handleSave}
+                disabled={busy || checkingLock || hasValidationError || !hasAnyInput}
+                onClick={() => handleSave(room, parsedByUtility)}
               >
                 {busy ? "Đang lưu…" : "Lưu chỉ số"}
               </button>
@@ -860,7 +1011,7 @@ function ManualMeterModal({
                         inputMode="decimal"
                         maxLength={24}
                         value={draft.opening}
-                        disabled={busy}
+                        disabled={busy || checkingLock}
                         aria-invalid={Boolean(info.openingError) || undefined}
                         placeholder="Ví dụ: 1200"
                         onChange={(e) =>
@@ -890,7 +1041,7 @@ function ManualMeterModal({
                         inputMode="decimal"
                         maxLength={24}
                         value={draft.closing}
-                        disabled={busy}
+                        disabled={busy || checkingLock}
                         aria-invalid={Boolean(info.closingError) || undefined}
                         placeholder="Nhập số mới"
                         onChange={(e) =>
@@ -942,18 +1093,7 @@ function ManualMeterModal({
         {confirmState && (
           <div className="meter-manual-confirm" role="status">
             <strong>Xác nhận cập nhật chỉ số</strong>
-            {confirmState.replacingCount > 0 && (
-              <p>
-                Có {confirmState.replacingCount} chỉ số sẽ thay thế số đã lưu
-                trước đó.
-              </p>
-            )}
-            {confirmState.draftImpactCount > 0 && (
-              <p>
-                Có {confirmState.draftImpactCount} chỉ số sẽ cập nhật tiền điện
-                nước trong hóa đơn nháp.
-              </p>
-            )}
+            <MeterSaveImpact confirmation={confirmState} />
           </div>
         )}
 
@@ -971,63 +1111,101 @@ function MeterPeriod({
   propertyId,
   month,
   onMonthChange,
+  onInitialReadings,
   saving,
   onSavingChange,
 }) {
   const [year, billingMonth] = month.split("-").map(Number);
   const validPeriod =
     year >= 2000 && year <= 2100 && billingMonth >= 1 && billingMonth <= 12;
-  const [open, setOpen] = useState(false);
   const [manualRow, setManualRow] = useState(null);
   const [manualSuccess, setManualSuccess] = useState("");
   const [revision, setRevision] = useState(0);
+  const [drafts, setDrafts] = useState({});
+  const [open, setOpen] = useState(false);
+
+  const [result, setResult] = useState(null);
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    if (!validPeriod) return;
+    const controller = new AbortController();
+    billingApi
+      .meterImportReadings(propertyId, { year, month: billingMonth }, controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted)
+          setResult({ rows: data.rows, revision, retry });
+      })
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        const message =
+          error.status === 404 && !error.details?.code
+            ? "Backend đang chạy chưa có API danh sách chỉ số. Hãy khởi động lại backend rồi chọn Thử lại."
+            : error.message || "Không thể tải chỉ số.";
+        setResult({ error: message, revision, retry });
+      });
+    return () => controller.abort();
+  }, [propertyId, year, billingMonth, revision, retry, validPeriod]);
+
+  const rows = result?.rows;
+  const current = result?.revision === revision && result?.retry === retry;
+  const complete = rows?.every((row) => utilities.every(({ key }) => isRecorded(row[key])));
+  const lockablePeriod = month === shiftBillingMonth(previousBillingMonth(), -1);
+  const locked = lockablePeriod && current && rows?.length > 0 && complete;
+  const checkingLock = lockablePeriod && (!current || !rows);
+  const showExcel = open && !locked && !checkingLock;
+
+  useEffect(() => {
+    if (rows && onInitialReadings) onInitialReadings(month, complete);
+  }, [rows, complete, onInitialReadings, month]);
+
+  function resetDraft(row) {
+    setDrafts((current) => {
+      const next = { ...current };
+      delete next[rowKey(row)];
+      return next;
+    });
+  }
+
+  function handleSuccess(row, message) {
+    resetDraft(row);
+    setManualSuccess(message);
+  }
 
   function refreshReadings() {
     setRevision((value) => value + 1);
   }
 
   return (
-    <section
-      className="bill-card meter-import"
-      aria-labelledby="meter-import-title"
-    >
-      <div className="bill-section-head meter-import__heading">
-        <h2 id="meter-import-title">Chỉ số điện nước</h2>
-        <div className="meter-import__heading-actions">
-          <label className="bill-field meter-import__field">
-            Kỳ ghi chỉ số
-            <input
-              type="month"
-              min="2000-01"
-              max="2100-12"
-              value={month}
-              onChange={(event) => onMonthChange(event.target.value)}
-              disabled={saving}
-            />
-          </label>
-          <button
-            className="bill-button"
-            type="button"
-            aria-expanded={open}
-            aria-controls="meter-excel-panel"
-            disabled={saving || !validPeriod}
-            onClick={() => {
-              setManualRow(null);
-              setOpen((value) => !value);
-            }}
-          >
-            <FileSpreadsheet size={17} aria-hidden="true" />
-            {open ? "Đóng nhập Excel" : "Nhập từ Excel"}
-          </button>
+    <>
+      <header className="meter-period-header">
+        <div>
+          <h2 id="meter-import-title">Kỳ ghi chỉ số</h2>
+          <PeriodPicker month={month} disabled={saving} onChange={(value) => {
+            setOpen(false);
+            onMonthChange(value);
+          }} />
         </div>
-      </div>
+        {locked ? (
+          <span className="meter-period-lock" role="status">Đã nhập đủ · Chỉ xem</span>
+        ) : (
+          <button className="bill-button bill-button--secondary meter-period-excel" type="button"
+            aria-expanded={showExcel} aria-controls="meter-excel-panel" disabled={saving || checkingLock}
+            onClick={() => {
+              onMonthChange(month);
+              setOpen(!open);
+            }}>
+            <FileSpreadsheet size={17} aria-hidden="true" />{open ? "Đóng nhập Excel" : "Nhập từ Excel"}
+          </button>
+        )}
+      </header>
       {manualSuccess && (
         <p className="bill-success" role="status">
           {manualSuccess}
         </p>
       )}
-      <div id="meter-excel-panel" hidden={!open}>
-        {open && (
+      <div id="meter-excel-panel" hidden={!showExcel}>
+        {open && !locked && (
           <MeterReadingEditor
             propertyId={propertyId}
             month={month}
@@ -1037,16 +1215,18 @@ function MeterPeriod({
           />
         )}
       </div>
-      {manualRow && (
+      {manualRow && !locked && (
         <ManualMeterModal
           key={rowKey(manualRow)}
           propertyId={propertyId}
           period={{ year, month: billingMonth }}
           room={manualRow}
+          inlineDraft={drafts[rowKey(manualRow)]}
+          checkingLock={checkingLock}
           onClose={() => setManualRow(null)}
           onSavingChange={onSavingChange}
           onChanged={refreshReadings}
-          onSuccess={(msg) => setManualSuccess(msg)}
+          onSuccess={handleSuccess}
         />
       )}
       {validPeriod ? (
@@ -1054,8 +1234,20 @@ function MeterPeriod({
           propertyId={propertyId}
           year={year}
           month={billingMonth}
-          revision={revision}
+          result={result}
+          current={current}
+          locked={locked}
+          onRetry={() => setRetry((value) => value + 1)}
+          drafts={drafts}
+          onDraftChange={(id, key, value) => {
+            setManualSuccess("");
+            setDrafts((current) => ({ ...current, [id]: { ...current[id], [key]: value } }));
+          }}
+          onDraftReset={resetDraft}
           saving={saving}
+          onSavingChange={onSavingChange}
+          onChanged={refreshReadings}
+          onSuccess={handleSuccess}
           onEditRoom={(row) => {
             setOpen(false);
             setManualSuccess("");
@@ -1065,7 +1257,7 @@ function MeterPeriod({
       ) : (
         <p className="bill-empty">Chọn kỳ để xem hoặc nhập chỉ số.</p>
       )}
-    </section>
+    </>
   );
 }
 

@@ -19,10 +19,8 @@ import {
 import { billingApi } from "../../services/api/billingApi";
 import { contractApi } from "../../services/api/contractApi";
 import ContractDocuments from "./ContractDocuments";
-import {
-  CONTRACT_DOCUMENT_ACCEPT,
-  validateContractFiles,
-} from "./contractDocumentFiles";
+import ContractFilePicker from "./ContractFilePicker";
+import { validateContractFiles } from "./contractDocumentFiles";
 import { LandlordRules } from "./ContractRules";
 import EarlyExitFlow, { SettlementRefundEvidencePanel } from "./EarlyExitFlow";
 import StartEarlyExitModal from "./earlyExit/StartEarlyExitModal";
@@ -32,7 +30,15 @@ import {
   lookupTenantExact,
 } from "../../services/api/landlordTenantApi";
 import { listRoomRows } from "../../services/api/RoomRowApi";
-import { endOfMonth, unavailableTenantIds } from "./contractForm";
+import {
+  buildAddContractMemberCall,
+  canCancelPendingMember,
+  endOfMonth,
+  isPendingInvitationMember,
+  occupiedRoomsByMember,
+  summarizeContractMembers,
+  toCreateContractMembers,
+} from "./contractForm";
 import "./contracts.css";
 import "./contractPages.css";
 
@@ -419,11 +425,6 @@ function LandlordContractsView({
   const [serviceCatalog, setServiceCatalog] = useState([]);
   const [roomServiceLoading, setRoomServiceLoading] = useState(false);
   const [serviceLoadError, setServiceLoadError] = useState("");
-  const [activeContracts, setActiveContracts] = useState([]);
-  const [tenantAvailabilityLoading, setTenantAvailabilityLoading] = useState(
-    mode !== "list",
-  );
-  const [tenantAvailabilityError, setTenantAvailabilityError] = useState(false);
   const [showAddTenant, setShowAddTenant] = useState(false);
   const [detail, setDetail] = useState(null);
   const [depositInvoice, setDepositInvoice] = useState(null);
@@ -446,10 +447,19 @@ function LandlordContractsView({
   const [extraTenantId, setExtraTenantId] = useState("");
   const [extraTenantRole, setExtraTenantRole] = useState("ContractParty");
   const [extraJoinDate, setExtraJoinDate] = useState(today);
+  const [addTenantStep, setAddTenantStep] = useState("select");
+  const [showDetailLookup, setShowDetailLookup] = useState(false);
+  const [detailLookupPhone, setDetailLookupPhone] = useState("");
+  const [detailLookupCitizenId, setDetailLookupCitizenId] = useState("");
+  const [detailLookupBusy, setDetailLookupBusy] = useState(false);
+  const [detailLookupError, setDetailLookupError] = useState("");
+  const [confirmCancelMemberId, setConfirmCancelMemberId] = useState("");
   const [editForm, setEditForm] = useState(null);
   const [contractSearch, setContractSearch] = useState("");
   const [filter, setFilter] = useState("all");
   const [sortBy, setSortBy] = useState("newest");
+  const [listPage, setListPage] = useState(1);
+  const [listPageSize, setListPageSize] = useState(10);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -549,32 +559,6 @@ function LandlordContractsView({
     return () => controller.abort();
   }, [propertyId, form.roomId, form.startDate, mode]);
   useEffect(() => {
-    if (mode === "list" || !properties.length) return;
-    const controller = new AbortController();
-    setTenantAvailabilityLoading(true);
-    setTenantAvailabilityError(false);
-    Promise.all(
-      properties.map((item) => contractApi.list(item.id, controller.signal)),
-    )
-      .then((results) => {
-        if (!controller.signal.aborted)
-          setActiveContracts(results.flatMap((result) => result.data || []));
-      })
-      .catch((cause) => {
-        if (!controller.signal.aborted) {
-          setTenantAvailabilityError(true);
-          console.warn(
-            "Could not check all contracts for availability:",
-            cause,
-          );
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setTenantAvailabilityLoading(false);
-      });
-    return () => controller.abort();
-  }, [mode, properties]);
-  useEffect(() => {
     if (!propertyId || !contractId) {
       setDetail(null);
       return;
@@ -659,33 +643,6 @@ function LandlordContractsView({
       ),
     [rooms, roomRow, roomFloor, roomSearch],
   );
-  const unavailableIds = useMemo(() => {
-    let safeEnd = null;
-    if (mode === "new") {
-      if (form.endMonth && /^\d{4}-(0[1-9]|1[0-2])$/.test(form.endMonth)) {
-        try {
-          safeEnd = endOfMonth(form.endMonth);
-        } catch {
-          safeEnd = null;
-        }
-      }
-    } else {
-      safeEnd = detail?.endDate || null;
-    }
-    return unavailableTenantIds(
-      activeContracts,
-      mode === "new" ? form.startDate : extraJoinDate,
-      safeEnd,
-      mode === "new" ? null : detail,
-    );
-  }, [
-    activeContracts,
-    mode,
-    form.startDate,
-    form.endMonth,
-    extraJoinDate,
-    detail,
-  ]);
   const allAvailableTenants = useMemo(() => {
     const map = new Map();
     for (const t of lookedUpTenants) {
@@ -698,44 +655,24 @@ function LandlordContractsView({
   }, [lookedUpTenants, tenants]);
   const matchingTenants = useMemo(
     () =>
-      !tenantAvailabilityLoading && !tenantAvailabilityError
-        ? allAvailableTenants.filter(
-            (item) =>
-              !unavailableIds.has(item.id) &&
-              (!tenantSearch.trim() ||
-                `${item.fullName} ${item.email || ""} ${item.phoneNumber || ""} ${item.citizenId || ""}`
-                  .toLocaleLowerCase("vi-VN")
-                  .includes(tenantSearch.trim().toLocaleLowerCase("vi-VN"))),
-          )
-        : [],
-    [
-      allAvailableTenants,
-      tenantSearch,
-      unavailableIds,
-      tenantAvailabilityLoading,
-      tenantAvailabilityError,
-    ],
+      allAvailableTenants.filter(
+        (item) =>
+          !tenantSearch.trim() ||
+          `${item.fullName} ${item.email || ""} ${item.phoneNumber || ""} ${item.citizenId || ""}`
+            .toLocaleLowerCase("vi-VN")
+            .includes(tenantSearch.trim().toLocaleLowerCase("vi-VN")),
+      ),
+    [allAvailableTenants, tenantSearch],
   );
-  useEffect(() => {
-    if (unavailableIds.has(form.tenantId))
-      setForm((current) => ({ ...current, tenantId: "" }));
-    if (unavailableIds.has(extraTenantId)) setExtraTenantId("");
-    setForm((current) =>
-      current.additionalTenantIds.some((id) => unavailableIds.has(id))
-        ? {
-            ...current,
-            additionalTenantIds: current.additionalTenantIds.filter(
-              (id) => !unavailableIds.has(id),
-            ),
-          }
-        : current,
-    );
-  }, [unavailableIds, form.tenantId, extraTenantId]);
   const chosenTenant = allAvailableTenants.find(
     (item) => item.id === form.tenantId,
   );
   const extraTenant = allAvailableTenants.find(
     (item) => item.id === extraTenantId,
+  );
+  const alreadyInContract = (item) => item && detail?.tenants?.some(
+    (tenant) => !tenant.leaveDate &&
+      (tenant.tenantId === item.id || (item.userId && tenant.userId === item.userId)),
   );
   const familyMode = form.tenancyMode === "PrimaryTenantWithFamily";
   const selectedAdditional = allAvailableTenants.filter((item) =>
@@ -775,6 +712,11 @@ function LandlordContractsView({
   const detailFamilyMode = detail?.tenancyMode === "PrimaryTenantWithFamily";
   const detailHasParty = detail?.tenants?.some(
     (item) => !item.leaveDate && item.role === "ContractParty",
+  );
+  const detailMemberSummary = summarizeContractMembers(detail);
+  const detailAtCapacity = Boolean(
+    detailRoom?.maxOccupants &&
+      detailMemberSummary.activeSlotCount >= detailRoom.maxOccupants,
   );
   const roomNumberOf = (item) =>
     item.roomNumber ||
@@ -827,6 +769,37 @@ function LandlordContractsView({
       }
       return (b.startDate || "").localeCompare(a.startDate || "");
     });
+  useEffect(() => {
+    setListPage(1);
+  }, [propertyId, filter, contractSearch, sortBy, listPageSize]);
+  const totalContractPages = Math.max(
+    1,
+    Math.ceil(shownContracts.length / listPageSize),
+  );
+  const safeListPage = Math.min(listPage, totalContractPages);
+  const pageStartIndex = (safeListPage - 1) * listPageSize;
+  const pagedContracts = shownContracts.slice(
+    pageStartIndex,
+    pageStartIndex + listPageSize,
+  );
+  const pageStart = shownContracts.length ? pageStartIndex + 1 : 0;
+  const pageEnd = Math.min(
+    pageStartIndex + listPageSize,
+    shownContracts.length,
+  );
+  const paginationPages = useMemo(() => {
+    if (totalContractPages <= 7) {
+      return Array.from({ length: totalContractPages }, (_, idx) => idx + 1);
+    }
+    const pages = [1];
+    const start = Math.max(2, safeListPage - 1);
+    const end = Math.min(totalContractPages - 1, safeListPage + 1);
+    if (start > 2) pages.push("ellipsis-left");
+    for (let p = start; p <= end; p += 1) pages.push(p);
+    if (end < totalContractPages - 1) pages.push("ellipsis-right");
+    pages.push(totalContractPages);
+    return pages;
+  }, [safeListPage, totalContractPages]);
   const patchForm = (key, value) =>
     setForm((current) => ({ ...current, [key]: value }));
 
@@ -942,16 +915,6 @@ function LandlordContractsView({
           setLookupError("Người thuê này đã được chọn trong hợp đồng.");
           return;
         }
-        if (
-          unavailableIds.has(entry.id) ||
-          tenants.some(
-            (item) =>
-              item.userId === entry.userId && unavailableIds.has(item.id),
-          )
-        ) {
-          setLookupError("Người thuê này đã có hợp đồng trùng thời gian.");
-          return;
-        }
         if (chosenRoom && selectedMembers.length >= chosenRoom.maxOccupants) {
           setLookupError("Phòng đã đủ số người theo sức chứa.");
           return;
@@ -974,6 +937,49 @@ function LandlordContractsView({
     }
   };
 
+  const handleDetailLookup = async () => {
+    setDetailLookupBusy(true);
+    setDetailLookupError("");
+    try {
+      const res = await lookupTenantExact({
+        propertyId: propertyId || null,
+        phoneNumber: detailLookupPhone.trim(),
+        citizenId: detailLookupCitizenId.trim(),
+      });
+      const acc = res?.data;
+      if (acc?.userId) {
+        const entry = {
+          id: `user:${acc.userId}`,
+          userId: acc.userId,
+          fullName: acc.fullName || acc.userName || "Người thuê",
+          phoneNumber: acc.phoneNumber,
+          email: acc.email,
+          citizenId: acc.citizenId || detailLookupCitizenId.trim(),
+          identityVerificationStatus: acc.identityVerificationStatus,
+          isLookupAccount: true,
+        };
+        if (alreadyInContract(entry)) {
+          setDetailLookupError("Người thuê này đã có trong hợp đồng hoặc đang chờ xác nhận.");
+          return;
+        }
+        setLookedUpTenants((cur) => [
+          entry,
+          ...cur.filter((x) => x.id !== entry.id && x.userId !== entry.userId),
+        ]);
+        setExtraTenantId(entry.id);
+        setDetailLookupPhone("");
+        setDetailLookupCitizenId("");
+        setShowDetailLookup(false);
+      }
+    } catch (err) {
+      setDetailLookupError(
+        err.message || "Không tìm thấy tài khoản khớp SĐT và CCCD.",
+      );
+    } finally {
+      setDetailLookupBusy(false);
+    }
+  };
+
   const footerErrorRef = useRef(null);
 
   const reportError = (message, conflict = null) => {
@@ -989,12 +995,7 @@ function LandlordContractsView({
 
   async function create(event) {
     event.preventDefault();
-    if (tenantAvailabilityLoading) {
-      reportError(
-        "Đang tải dữ liệu kiểm tra người thuê, vui lòng đợi giây lát.",
-      );
-      return;
-    }
+    if (busy) return;
     if (!chosenRoom) {
       reportError("Vui lòng chọn một phòng còn trống ở Bước 1 trước khi lưu.");
       return;
@@ -1061,6 +1062,22 @@ function LandlordContractsView({
     setError("");
     setConflictingContract(null);
     try {
+      let rentalNotice;
+      try {
+        const { data } = await contractApi.list(propertyId);
+        const occupied = occupiedRoomsByMember(data || [], selectedMembers, today());
+        if (occupied.length) {
+          rentalNotice = occupied.map(({ name, rooms }) =>
+            `${name} đang thuê ${rooms.length} phòng trong khu này (${rooms.join(", ")}).`,
+          ).join("\n");
+        }
+      } catch {
+        rentalNotice = "Chưa kiểm tra được phòng đang thuê của các thành viên trong khu này.";
+      }
+      if (rentalNotice && !window.confirm(
+        `${rentalNotice}\n\nBạn có chắc muốn tạo thêm hợp đồng cho phòng ${chosenRoom.roomNumber}?`,
+      )) return;
+
       // The API still requires ContractCode. Generate it without asking the landlord to enter it.
       const code =
         `HD-${chosenRoom.roomNumber.replace(/[^a-zA-Z0-9]/g, "").toUpperCase()}-${form.startDate.slice(0, 4)}-${Date.now().toString(36).toUpperCase()}`.slice(
@@ -1081,6 +1098,7 @@ function LandlordContractsView({
         paymentDueDay: form.paymentDueDay ? Number(form.paymentDueDay) : null,
         note: form.note.trim() || null,
         tenancyMode: form.tenancyMode,
+        members: toCreateContractMembers(selectedMembers, familyMode),
         roomServices: form.roomServices.map((item) => ({
           serviceId: item.serviceId,
           quantity: Number(item.quantity),
@@ -1088,40 +1106,6 @@ function LandlordContractsView({
             item.customPrice === "" ? null : Number(item.customPrice),
         })),
       });
-      try {
-        for (const [index, item] of [
-          chosenTenant,
-          ...selectedAdditional,
-        ].entries()) {
-          if (item.isLookupAccount) {
-            await contractApi.addTenantByUser(propertyId, created.id, {
-              userId: item.userId,
-              joinDate: form.startDate,
-              isContactPerson: index === 0,
-              role:
-                index === 0 || !familyMode
-                  ? "ContractParty"
-                  : "AuthorizedOccupant",
-            });
-          } else {
-            await contractApi.addTenant(propertyId, created.id, {
-              tenantId: item.id,
-              joinDate: form.startDate,
-              isContactPerson: index === 0,
-              role:
-                index === 0 || !familyMode
-                  ? "ContractParty"
-                  : "AuthorizedOccupant",
-            });
-          }
-        }
-      } catch (cause) {
-        notify?.(
-          `Đã tạo hợp đồng${created.depositInvoiceId ? " và hóa đơn cọc" : ""}, nhưng chưa thêm đủ người: ${errorText(cause)}`,
-        );
-        routeTo(navigate, `/${propertyId}/${created.id}`);
-        return;
-      }
       try {
         for (const file of contractFiles)
           await contractApi.uploadDocument(propertyId, created.id, file);
@@ -1334,8 +1318,12 @@ function LandlordContractsView({
             </div>
 
             <div className="ct-filter-controls">
-              <label className="ct-search-box">
-                <Search size={16} aria-hidden="true" />
+              <div className="ct-search-box">
+                <Search
+                  size={16}
+                  className="ct-search-box__icon"
+                  aria-hidden="true"
+                />
                 <input
                   type="search"
                   aria-label="Tìm hợp đồng"
@@ -1350,10 +1338,10 @@ function LandlordContractsView({
                     aria-label="Xóa từ khóa tìm kiếm"
                     onClick={() => setContractSearch("")}
                   >
-                    <X size={14} />
+                    <X size={13} />
                   </button>
                 )}
-              </label>
+              </div>
 
               <select
                 className="ct-select-control"
@@ -1387,8 +1375,8 @@ function LandlordContractsView({
           </div>
 
           <section className="ct-list" aria-label="Danh sách hợp đồng">
-            {shownContracts.length ? (
-              shownContracts.map((item) => {
+            {pagedContracts.length ? (
+              pagedContracts.map((item) => {
                 const roomNo = roomNumberOf(item);
                 const sortedTenants = item.tenants || [];
                 const primaryTenant =
@@ -1513,6 +1501,78 @@ function LandlordContractsView({
               </div>
             )}
           </section>
+
+          {shownContracts.length > 0 && (
+            <nav
+              className="ct-pagination"
+              aria-label="Phân trang danh sách hợp đồng"
+            >
+              <div className="ct-pagination__info">
+                <span>
+                  Hiển thị <strong>{pageStart}–{pageEnd}</strong> /{" "}
+                  <strong>{shownContracts.length}</strong> hợp đồng
+                </span>
+                <select
+                  className="ct-pagination__size"
+                  aria-label="Số hợp đồng mỗi trang"
+                  value={listPageSize}
+                  onChange={(event) =>
+                    setListPageSize(Number(event.target.value))
+                  }
+                >
+                  <option value={10}>10 / trang</option>
+                  <option value={20}>20 / trang</option>
+                  <option value={50}>50 / trang</option>
+                </select>
+              </div>
+
+              <div className="ct-pagination__nav">
+                <button
+                  type="button"
+                  className="ct-pagination__btn ct-pagination__btn--step"
+                  disabled={safeListPage <= 1}
+                  onClick={() =>
+                    setListPage((value) => Math.max(1, value - 1))
+                  }
+                >
+                  <ChevronLeft size={15} aria-hidden="true" />
+                  <span>Trước</span>
+                </button>
+
+                {paginationPages.map((entry) =>
+                  typeof entry === "number" ? (
+                    <button
+                      key={entry}
+                      type="button"
+                      className={`ct-pagination__btn${entry === safeListPage ? " is-active" : ""}`}
+                      aria-current={entry === safeListPage ? "page" : undefined}
+                      onClick={() => setListPage(entry)}
+                    >
+                      {entry}
+                    </button>
+                  ) : (
+                    <span key={entry} className="ct-pagination__ellipsis">
+                      …
+                    </span>
+                  ),
+                )}
+
+                <button
+                  type="button"
+                  className="ct-pagination__btn ct-pagination__btn--step"
+                  disabled={safeListPage >= totalContractPages}
+                  onClick={() =>
+                    setListPage((value) =>
+                      Math.min(totalContractPages, value + 1),
+                    )
+                  }
+                >
+                  <span>Sau</span>
+                  <ChevronRight size={15} aria-hidden="true" />
+                </button>
+              </div>
+            </nav>
+          )}
         </>
       )}
       {!loading && mode === "new" && (
@@ -2017,15 +2077,7 @@ function LandlordContractsView({
                     )}
 
                     {/* Unified Candidate List */}
-                    {tenantAvailabilityLoading ? (
-                      <p className="ct-empty-text">
-                        Đang kiểm tra hợp đồng hiện có…
-                      </p>
-                    ) : tenantAvailabilityError ? (
-                      <p className="ct-empty-text">
-                        Đang lấy danh sách người thuê khả dụng…
-                      </p>
-                    ) : sortedTenantCandidates.length ? (
+                    {sortedTenantCandidates.length ? (
                       <ul className="ct-unified-tenant-list">
                         {sortedTenantCandidates.map((item) => {
                           const isRepresentative = form.tenantId === item.id;
@@ -2383,35 +2435,11 @@ function LandlordContractsView({
                     />
                   </label>
                 </section>
-                <section className="ct-card ct-documents">
-                  <h2>Ảnh hoặc PDF hợp đồng giấy (tùy chọn)</h2>
-                  <p className="ct-member-note">
-                    Chọn nhiều ảnh JPEG, PNG, WebP hoặc một PDF đã ký. Mỗi tệp
-                    tối đa 10 MiB. Bạn cũng có thể thêm tệp sau khi lưu bản
-                    nháp, trước khi gửi lời mời.
-                  </p>
-                  <label>
-                    Chọn tệp hợp đồng
-                    <input
-                      type="file"
-                      accept={CONTRACT_DOCUMENT_ACCEPT}
-                      multiple
-                      onChange={(event) => {
-                        const files = Array.from(event.target.files || []);
-                        setContractFiles(files);
-                        const problem = validateContractFiles(files);
-                        if (problem) setError(problem);
-                        else setError("");
-                      }}
-                    />
-                  </label>
-                  {contractFiles.length > 0 && (
-                    <p role="status">
-                      Đã chọn {contractFiles.length} tệp:{" "}
-                      {contractFiles.map((file) => file.name).join(", ")}
-                    </p>
-                  )}
-                </section>
+                <ContractFilePicker
+                  files={contractFiles}
+                  onChange={setContractFiles}
+                  disabled={busy}
+                />
                 <div className="ct-form-footer" ref={footerErrorRef}>
                   {error && (
                     <div
@@ -3024,7 +3052,17 @@ function LandlordContractsView({
                 )}
                 <section className="ct-card" id="contract-members">
                   <h2>
-                    Người tham gia hợp đồng ({detail.tenants?.length || 0})
+                    Người tham gia hợp đồng (
+                    {detail.workflow === "Invitation"
+                      ? detailMemberSummary.officialCount
+                      : detail.tenants?.length || 0}
+                    )
+                    {detail.workflow === "Invitation" &&
+                      detailMemberSummary.pendingCount > 0 && (
+                        <span className="ct-member-count-sub">
+                          · {detailMemberSummary.pendingCount} đang chờ xác nhận
+                        </span>
+                      )}
                   </h2>
                   <p className="ct-member-note">
                     {detail.workflow === "Invitation"
@@ -3204,39 +3242,97 @@ function LandlordContractsView({
                             )}
                           </div>
 
-                          {detail.status === "Active" &&
-                            !item.leaveDate &&
-                            ((!item.isContactPerson &&
-                              item.role !== "AuthorizedOccupant") ||
-                              detail.tenants.filter(
-                                (tenant) => !tenant.leaveDate,
-                              ).length > 1) && (
+                          {(() => {
+                            const canCancelPending = canCancelPendingMember(
+                              detail,
+                              item,
+                            );
+                            const isPendingInvite = isPendingInvitationMember(
+                              detail,
+                              item,
+                            );
+                            const canSetContact =
+                              detail.status === "Active" &&
+                              detail.workflow !== "Invitation" &&
+                              !item.leaveDate &&
+                              !item.isContactPerson &&
+                              item.role !== "AuthorizedOccupant";
+                            const canLeave =
+                              detail.status === "Active" &&
+                              !item.leaveDate &&
+                              !isPendingInvite &&
+                              detailMemberSummary.officialCount > 1;
+                            if (!canCancelPending && !canSetContact && !canLeave) {
+                              return null;
+                            }
+                            return (
                               <div className="ct-tenant-actions">
-                                {detail.workflow !== "Invitation" &&
-                                  !item.isContactPerson &&
-                                  item.role !== "AuthorizedOccupant" && (
-                                    <button
-                                      type="button"
-                                      className="contract-button contract-button--secondary ct-btn-compact"
-                                      disabled={busy}
-                                      onClick={() =>
-                                        run(
-                                          () =>
-                                            contractApi.setContact(
+                                {canCancelPending &&
+                                  (confirmCancelMemberId === item.id ? (
+                                    <span className="ct-cancel-invite-confirm">
+                                      <button
+                                        type="button"
+                                        className="contract-button contract-button--danger ct-btn-compact"
+                                        disabled={busy}
+                                        onClick={() =>
+                                          run(async () => {
+                                            await contractApi.removePendingTenant(
                                               propertyId,
                                               contractId,
                                               item.id,
-                                            ),
-                                          "Đã chuyển người liên hệ.",
-                                        )
+                                            );
+                                            setConfirmCancelMemberId("");
+                                          }, "Đã hủy lời mời và xóa người này khỏi danh sách chờ.")
+                                        }
+                                      >
+                                        Xác nhận hủy
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="contract-button contract-button--ghost ct-btn-compact"
+                                        disabled={busy}
+                                        onClick={() =>
+                                          setConfirmCancelMemberId("")
+                                        }
+                                      >
+                                        Giữ lại
+                                      </button>
+                                    </span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      className="contract-button contract-button--ghost ct-btn-compact"
+                                      disabled={busy}
+                                      onClick={() =>
+                                        setConfirmCancelMemberId(item.id)
                                       }
                                     >
-                                      Đặt làm người liên hệ
+                                      {detail.status === "Draft"
+                                        ? "Xóa khỏi nháp"
+                                        : "Hủy lời mời"}
                                     </button>
-                                  )}
-                                {detail.tenants.filter(
-                                  (tenant) => !tenant.leaveDate,
-                                ).length > 1 && (
+                                  ))}
+                                {canSetContact && (
+                                  <button
+                                    type="button"
+                                    className="contract-button contract-button--secondary ct-btn-compact"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      run(
+                                        () =>
+                                          contractApi.setContact(
+                                            propertyId,
+                                            contractId,
+                                            item.id,
+                                          ),
+                                        "Đã chuyển người liên hệ.",
+                                      )
+                                    }
+                                  >
+                                    Đặt làm người liên hệ
+                                  </button>
+                                )}
+                                {canLeave && (
                                   <button
                                     type="button"
                                     className="contract-button contract-button--ghost ct-btn-compact"
@@ -3266,7 +3362,8 @@ function LandlordContractsView({
                                   </button>
                                 )}
                               </div>
-                            )}
+                            );
+                          })()}
                         </li>
                       ))}
                     </ul>
@@ -3279,8 +3376,7 @@ function LandlordContractsView({
                     </div>
                   )}
                   {detail.status === "Active" &&
-                    detail.tenants?.filter((tenant) => !tenant.leaveDate)
-                      .length === 1 && (
+                    detailMemberSummary.officialCount === 1 && (
                       <p className="ct-exit-help">
                         Người thuê cuối cùng rời phòng: dùng “Bắt đầu kết thúc
                         sớm” để bàn giao và quyết toán hợp đồng.
@@ -3295,8 +3391,18 @@ function LandlordContractsView({
                         aria-controls="ct-add-tenant-panel"
                         onClick={() => {
                           setShowAddTenant((value) => !value);
+                          setAddTenantStep("select");
                           setTenantSearch("");
                           setExtraTenantId("");
+                          setShowDetailLookup(false);
+                          setDetailLookupPhone("");
+                          setDetailLookupCitizenId("");
+                          setDetailLookupError("");
+                          setExtraJoinDate(
+                            detail.startDate > today()
+                              ? detail.startDate
+                              : today(),
+                          );
                           setExtraTenantRole(
                             detailFamilyMode && detailHasParty
                               ? "AuthorizedOccupant"
@@ -3314,127 +3420,300 @@ function LandlordContractsView({
                           id="ct-add-tenant-panel"
                           className="ct-add-tenant-panel"
                         >
-                          <label>
-                            Tìm bằng tên, email hoặc số điện thoại
-                            <input
-                              type="search"
-                              value={tenantSearch}
-                              onChange={(event) => {
-                                setTenantSearch(event.target.value);
-                                setExtraTenantId("");
-                              }}
-                              placeholder="Nhập tên, email hoặc số điện thoại…"
-                            />
-                          </label>
-                          {detailFamilyMode && (
-                            <p className="ct-member-note">
-                              {detailHasParty
-                                ? "Người đứng tên đã được chọn. Người thêm vào sẽ là người thân được duyệt cư trú, không cần tài khoản."
-                                : "Chọn người đứng tên trước. Người này cần tài khoản liên kết."}
+                          <div className="ct-add-steps" aria-live="polite">
+                            <span>
+                              {addTenantStep === "select" ? (
+                                <strong>Bước 1/2: Chọn người thuê</strong>
+                              ) : (
+                                "Bước 1/2: Chọn người thuê"
+                              )}
+                            </span>
+                            <span>→</span>
+                            <span>
+                              {addTenantStep === "confirm" ? (
+                                <strong>
+                                  Bước 2/2: Xác nhận &amp; gửi yêu cầu
+                                </strong>
+                              ) : (
+                                "Bước 2/2: Xác nhận & gửi yêu cầu"
+                              )}
+                            </span>
+                          </div>
+
+                          {detailAtCapacity && (
+                            <p className="ct-member-warning" role="status">
+                              Phòng đã đủ sức chứa ({detailMemberSummary.activeSlotCount}/
+                              {detailRoom.maxOccupants} người, gồm cả lời mời đang
+                              chờ). Hãy hủy lời mời chờ nếu muốn đổi người khác.
                             </p>
                           )}
-                          <div className="ct-tenant-list">
-                            {tenantAvailabilityLoading ? (
-                              <p className="ct-empty-text">
-                                Đang kiểm tra hợp đồng của người thuê…
-                              </p>
-                            ) : tenantAvailabilityError ? (
-                              <p className="ct-empty-text">
-                                Không thể kiểm tra hợp đồng hiện có. Vui lòng
-                                tải lại trang.
-                              </p>
-                            ) : !tenantSearch.trim() ? (
-                              <p className="ct-empty-text">
-                                Nhập thông tin để tìm người ở cùng.
-                              </p>
-                            ) : matchingTenants.length ? (
-                              matchingTenants.map((item) => (
+
+                          {addTenantStep === "select" ? (
+                            <>
+                              <div className="ct-add-lookup-row">
+                                <span className="ct-member-note">
+                                  {detail.workflow === "Invitation"
+                                    ? "Người được thêm cần có tài khoản để nhận và tự xác nhận lời mời."
+                                    : "Chọn hồ sơ người thuê trong hệ thống để thêm vào hợp đồng."}
+                                </span>
                                 <button
-                                  key={item.id}
                                   type="button"
-                                  className={
-                                    extraTenantId === item.id
-                                      ? "is-selected"
-                                      : ""
-                                  }
-                                  onClick={() => setExtraTenantId(item.id)}
-                                  disabled={detail.tenants?.some(
-                                    (tenant) =>
-                                      tenant.tenantId === item.id &&
-                                      !tenant.leaveDate,
-                                  )}
+                                  className="contract-button contract-button--ghost ct-btn-compact"
+                                  onClick={() => {
+                                    setShowDetailLookup((v) => !v);
+                                    setDetailLookupError("");
+                                  }}
                                 >
-                                  <strong>{item.fullName}</strong>
-                                  <span>
-                                    {item.email || "Chưa có email"} ·{" "}
-                                    {item.phoneNumber || "Chưa có SĐT"} ·{" "}
-                                    {item.userId
-                                      ? "Có tài khoản"
-                                      : "Chưa có tài khoản"}
-                                  </span>
-                                  <small>
-                                    {extraTenantId === item.id
-                                      ? "Đã chọn"
-                                      : "Chọn"}
-                                  </small>
+                                  <Search size={14} aria-hidden="true" />{" "}
+                                  {showDetailLookup
+                                    ? "Ẩn tra cứu SĐT + CCCD"
+                                    : "Tra cứu tài khoản (SĐT + CCCD)"}
                                 </button>
-                              ))
-                            ) : (
-                              <p className="ct-empty-text">
-                                Không tìm thấy người thuê chưa có hợp đồng trùng
-                                thời gian.
-                              </p>
-                            )}
-                          </div>
-                          {extraTenant && (
-                            <p>Đã chọn: {extraTenant.fullName}</p>
-                          )}
-                          <div className="ct-add-tenant-actions">
-                            <label>
-                              Ngày vào ở
-                              <DatePicker
-                                value={extraJoinDate}
-                                min={detail.startDate}
-                                onChange={setExtraJoinDate}
-                              />
-                            </label>
-                            <button
-                              className="contract-button contract-button--secondary"
-                              type="button"
-                              disabled={
-                                busy ||
-                                tenantAvailabilityLoading ||
-                                tenantAvailabilityError ||
-                                !extraTenantId ||
-                                unavailableIds.has(extraTenantId)
-                              }
-                              onClick={() =>
-                                run(
-                                  async () => {
-                                    await contractApi.addTenant(
-                                      propertyId,
-                                      contractId,
-                                      {
-                                        tenantId: extraTenantId,
-                                        joinDate: extraJoinDate,
-                                        isContactPerson:
-                                          !detail.tenants?.length,
-                                        role: extraTenantRole,
-                                      },
+                              </div>
+
+                              {showDetailLookup && (
+                                <div className="ct-lookup-box">
+                                  <div className="ct-lookup-fields">
+                                    <label>
+                                      Số điện thoại
+                                      <input
+                                        type="tel"
+                                        value={detailLookupPhone}
+                                        onChange={(e) =>
+                                          setDetailLookupPhone(e.target.value)
+                                        }
+                                        placeholder="VD: 0987654321"
+                                      />
+                                    </label>
+                                    <label>
+                                      Số CCCD
+                                      <input
+                                        type="text"
+                                        value={detailLookupCitizenId}
+                                        onChange={(e) =>
+                                          setDetailLookupCitizenId(
+                                            e.target.value,
+                                          )
+                                        }
+                                        placeholder="Nhập đúng số CCCD"
+                                      />
+                                    </label>
+                                  </div>
+                                  {detailLookupError && (
+                                    <p className="form-error" role="alert">
+                                      {detailLookupError}
+                                    </p>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className="contract-button contract-button--secondary ct-btn-compact"
+                                    disabled={
+                                      detailLookupBusy ||
+                                      !detailLookupPhone.trim() ||
+                                      !detailLookupCitizenId.trim()
+                                    }
+                                    onClick={handleDetailLookup}
+                                  >
+                                    {detailLookupBusy
+                                      ? "Đang tra cứu…"
+                                      : "Tìm & chọn tài khoản"}
+                                  </button>
+                                </div>
+                              )}
+
+                              <label>
+                                Tìm trong danh sách bằng tên, email hoặc số điện
+                                thoại
+                                <input
+                                  type="search"
+                                  value={tenantSearch}
+                                  onChange={(event) => {
+                                    setTenantSearch(event.target.value);
+                                  }}
+                                  placeholder="Nhập tên, email hoặc số điện thoại…"
+                                />
+                              </label>
+                              {detailFamilyMode && (
+                                <p className="ct-member-note">
+                                  {detailHasParty
+                                    ? detail.workflow === "Invitation"
+                                      ? "Người đứng tên đã được chọn. Người thêm vào sẽ là người cùng ở và cần tự xác nhận lời mời."
+                                      : "Người đứng tên đã được chọn. Người thêm vào sẽ là người thân được duyệt cư trú, không cần tài khoản."
+                                    : "Chọn người đứng tên trước. Người này cần tài khoản liên kết."}
+                                </p>
+                              )}
+                              <div className="ct-tenant-list">
+                                {!tenantSearch.trim() && !extraTenant ? (
+                                  <p className="ct-empty-text">
+                                    Nhập thông tin để tìm hoặc dùng “Tra cứu tài
+                                    khoản (SĐT + CCCD)” cho khách tự đăng ký.
+                                  </p>
+                                ) : matchingTenants.length ? (
+                                  matchingTenants.map((item) => {
+                                    const missingAccount =
+                                      detail.workflow === "Invitation" &&
+                                      !item.userId;
+                                    const inContract = alreadyInContract(item);
+                                    return (
+                                      <button
+                                        key={item.id}
+                                        type="button"
+                                        className={
+                                          extraTenantId === item.id
+                                            ? "is-selected"
+                                            : ""
+                                        }
+                                        onClick={() =>
+                                          setExtraTenantId(item.id)
+                                        }
+                                        disabled={inContract || missingAccount}
+                                      >
+                                        <strong>{item.fullName}</strong>
+                                        <span>
+                                          {item.email || "Chưa có email"} ·{" "}
+                                          {item.phoneNumber || "Chưa có SĐT"} ·{" "}
+                                          {item.userId
+                                            ? "Có tài khoản"
+                                            : "Chưa có tài khoản"}
+                                        </span>
+                                        <small>
+                                          {inContract
+                                            ? "Đã trong hợp đồng"
+                                            : missingAccount
+                                              ? "Cần tài khoản"
+                                              : extraTenantId === item.id
+                                                ? "Đã chọn"
+                                                : "Chọn"}
+                                        </small>
+                                      </button>
                                     );
-                                    setExtraTenantId("");
-                                    setTenantSearch("");
-                                    setShowAddTenant(false);
-                                  },
-                                  extraTenantRole === "AuthorizedOccupant"
-                                    ? "Đã duyệt người cùng ở. Hãy rà lại dịch vụ của phòng."
-                                    : "Đã thêm người đứng tên. Hãy rà lại dịch vụ của phòng.",
-                                )
-                              }
-                            >
-                              Xác nhận thêm
-                            </button>
-                          </div>
+                                  })
+                                ) : (
+                                  <p className="ct-empty-text">
+                                    Không tìm thấy người thuê phù hợp trong danh
+                                    sách. Hãy thử tra cứu theo SĐT + CCCD.
+                                  </p>
+                                )}
+                              </div>
+                              {extraTenant && (
+                                <p className="ct-member-note">
+                                  Đã chọn: <strong>{extraTenant.fullName}</strong>{" "}
+                                  ({extraTenant.phoneNumber || extraTenant.email || "Chưa có liên hệ"})
+                                </p>
+                              )}
+                              <div className="ct-add-tenant-actions">
+                                <label>
+                                  Ngày vào ở
+                                  <DatePicker
+                                    value={extraJoinDate}
+                                    min={detail.startDate}
+                                    onChange={setExtraJoinDate}
+                                  />
+                                </label>
+                                <button
+                                  className="contract-button contract-button--primary"
+                                  type="button"
+                                  disabled={
+                                    busy ||
+                                    detailAtCapacity ||
+                                    !extraTenant ||
+                                    alreadyInContract(extraTenant) ||
+                                    (detail.workflow === "Invitation" &&
+                                      !extraTenant.userId)
+                                  }
+                                  onClick={() => setAddTenantStep("confirm")}
+                                >
+                                  Tiếp tục xác nhận
+                                </button>
+                              </div>
+                            </>
+                          ) : (
+                            <div className="ct-add-confirm-box">
+                              <dl className="ct-add-confirm-summary">
+                                <div>
+                                  <dt>Người được thêm</dt>
+                                  <dd>{extraTenant?.fullName || "—"}</dd>
+                                </div>
+                                <div>
+                                  <dt>Liên hệ</dt>
+                                  <dd>
+                                    {extraTenant?.phoneNumber ||
+                                      extraTenant?.email ||
+                                      "—"}
+                                  </dd>
+                                </div>
+                                <div>
+                                  <dt>Vai trò</dt>
+                                  <dd>
+                                    {extraTenantRole === "AuthorizedOccupant"
+                                      ? "Người cùng ở"
+                                      : "Người đứng tên"}
+                                  </dd>
+                                </div>
+                                <div>
+                                  <dt>Ngày vào ở</dt>
+                                  <dd>{displayDate(extraJoinDate)}</dd>
+                                </div>
+                              </dl>
+                              <p className="ct-add-confirm-notice" role="note">
+                                {detail.workflow === "Invitation" &&
+                                detail.status === "Active"
+                                  ? "Sau khi xác nhận, hệ thống sẽ tự động gửi yêu cầu tham gia hợp đồng tới tài khoản người này. Người này chỉ chính thức được thêm vào hợp đồng sau khi đồng ý. Trong thời gian chờ, chủ trọ hoặc Manager có thể chủ động hủy lời mời bất cứ lúc nào."
+                                  : "Xác nhận thêm người thuê này vào hợp đồng với ngày vào ở và vai trò như trên."}
+                              </p>
+                              <div className="ct-add-confirm-actions">
+                                <button
+                                  type="button"
+                                  className="contract-button contract-button--ghost"
+                                  disabled={busy}
+                                  onClick={() => setAddTenantStep("select")}
+                                >
+                                  Quay lại chỉnh sửa
+                                </button>
+                                <button
+                                  className="contract-button contract-button--primary"
+                                  type="button"
+                                  disabled={busy || !extraTenant}
+                                  onClick={() =>
+                                    run(
+                                      async () => {
+                                        const call = buildAddContractMemberCall(
+                                          detail,
+                                          extraTenant,
+                                          {
+                                            joinDate: extraJoinDate,
+                                            role: extraTenantRole,
+                                          },
+                                        );
+                                        await contractApi[call.method](
+                                          propertyId,
+                                          contractId,
+                                          call.body,
+                                        );
+                                        setExtraTenantId("");
+                                        setTenantSearch("");
+                                        setAddTenantStep("select");
+                                        setShowDetailLookup(false);
+                                        setShowAddTenant(false);
+                                      },
+                                      detail.workflow === "Invitation" &&
+                                        detail.status === "Active"
+                                        ? `Đã gửi yêu cầu tham gia hợp đồng tới ${extraTenant?.fullName}. Người này sẽ chính thức tham gia sau khi đồng ý.`
+                                        : extraTenantRole ===
+                                            "AuthorizedOccupant"
+                                          ? "Đã duyệt người cùng ở. Hãy rà lại dịch vụ của phòng."
+                                          : "Đã thêm người đứng tên. Hãy rà lại dịch vụ của phòng.",
+                                    )
+                                  }
+                                >
+                                  {detail.workflow === "Invitation" &&
+                                  detail.status === "Active"
+                                    ? "Xác nhận & gửi yêu cầu"
+                                    : "Xác nhận thêm"}
+                                </button>
+                              </div>
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>

@@ -1,0 +1,86 @@
+.ct-file-picker__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
+  border: 1px dashed #9cafc2;
+  border-radius: 12px;
+  background: #f8fbff;
+}
+
+.ct-card .ct-file-picker__header h2 {
+  margin: 0 0 4px;
+}
+
+.ct-card .ct-file-picker__header p,
+.ct-card p.ct-file-picker__status {
+  color: #52677d;
+}
+
+.ct-card p.ct-file-picker__status {
+  margin-top: 12px;
+}
+
+.ct-file-picker__list {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ct-file-picker__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid #dae5ef;
+  border-radius: 12px;
+}
+
+.ct-file-picker__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ct-file-picker .contract-button {
+  min-height: 44px;
+  padding-inline: 12px;
+}
+
+.ct-file-picker .contract-button:focus-visible {
+  outline: 2px solid var(--color-primary, #0058e1);
+  outline-offset: 2px;
+}
+
+.ct-card p.ct-file-picker__error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #fff1ef;
+  color: #a73730;
+}
+
+.ct-file-picker__error svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+@media (max-width: 600px) {
+  .ct-file-picker__header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .ct-file-picker__row {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 8px;
+  }
+}

@@ -42,7 +42,7 @@
   background: #e4f2fb;
   color: #2371a8;
   font-size: 29px;
-  font-weight: 800
+  font-weight: 700
 }
 
 .tenant-profile-header h1 {
@@ -73,7 +73,7 @@
   background: #edf2f6;
   color: #526c81;
   font-size: 11px;
-  font-weight: 800
+  font-weight: 700
 }
 
 .tenant-profile-state.is-current {
@@ -128,7 +128,7 @@
   background: #edf4fa;
   color: #3274a2;
   font-size: 11px;
-  font-weight: 800
+  font-weight: 700
 }
 
 .tenant-profile-room-heading {

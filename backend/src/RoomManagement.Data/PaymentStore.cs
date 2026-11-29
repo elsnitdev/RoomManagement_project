@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using RoomManagement.Business.DTOs;
 using RoomManagement.Business.Errors;
 using RoomManagement.Business.Interfaces;
+using RoomManagement.Data.Configurations;
 using RoomManagement.Domain.Entities;
 using RoomManagement.Domain.Enums;
 
@@ -43,12 +44,9 @@ public sealed class PaymentStore : IPaymentStore
         }
 
         var today = RoomManagement.Business.Services.VietnamDate.Today;
-        var stillLinked = await _db.ContractTenants.AnyAsync(link =>
-            link.ContractId == invoice.ContractId &&
-            (link.LeaveDate == null || link.LeaveDate >= today) &&
-            _db.TenantProfiles.Any(profile => profile.Id == link.TenantId &&
-                profile.UserId == tenantUserId), ct);
-        if (!stillLinked)
+        if (invoice.InvoiceType == InvoiceType.Deposit &&
+            !await InvoiceAccessQueries.CurrentDepositMembers(_db, tenantUserId, today)
+                .AnyAsync(link => link.ContractId == invoice.ContractId, ct))
             throw new BusinessException(BusinessErrorType.InvalidOperation,
                 "PAYMENT_MEMBERSHIP_ENDED", "Bạn đã rời hợp đồng và không thể khai khoản thanh toán mới.");
 
@@ -85,8 +83,7 @@ public sealed class PaymentStore : IPaymentStore
         }
         catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 })
         {
-            throw new BusinessException(BusinessErrorType.Conflict,
-                "PAYMENT_DUPLICATE", "Khoản thanh toán đã được khai trước đó.", ex);
+            throw DuplicatePayment(ex);
         }
         return payment;
     }
@@ -98,15 +95,30 @@ public sealed class PaymentStore : IPaymentStore
         if (!await InvoiceAccessQueries.TenantInvoices(_db, tenantUserId)
                 .AnyAsync(x => x.Id == invoiceId, ct))
             throw NotFound();
-        var results = await _db.Payments.AsNoTracking()
+        var payments = await _db.Payments.AsNoTracking()
             .Where(x => x.InvoiceId == invoiceId && x.SubmittedByUserId == tenantUserId)
-            .Select(payment => new TenantPaymentResult(payment,
-                _db.PaymentReviewEvents.Where(review => review.PaymentId == payment.Id)
-                    .OrderByDescending(review => review.ReviewedAt).ThenByDescending(review => review.Id)
-                    .Select(review => review.Reason).FirstOrDefault()))
+            .OrderByDescending(x => x.CreatedAt)
+            .ThenByDescending(x => x.Id)
             .ToListAsync(ct);
-        return results.OrderByDescending(x => x.Payment.CreatedAt)
-            .ThenByDescending(x => x.Payment.Id).ToList();
+        var (reviewsByPayment, usersById) = await LoadPaymentActorsAsync(payments, ct);
+        return payments.Select(payment =>
+        {
+            reviewsByPayment.TryGetValue(payment.Id, out var latestReview);
+            var reviewerId = latestReview?.ReviewedByUserId ?? payment.VerifiedByUserId;
+            var submitter = payment.SubmittedByUserId is not null &&
+                usersById.TryGetValue(payment.SubmittedByUserId, out var s) ? s : null;
+            var reviewer = reviewerId is not null &&
+                usersById.TryGetValue(reviewerId, out var r) ? r : null;
+            return new TenantPaymentResult(
+                payment,
+                latestReview?.Reason,
+                submitter?.DisplayName,
+                submitter?.Role,
+                reviewerId,
+                reviewer?.DisplayName,
+                reviewer?.Role,
+                latestReview?.ReviewedAt ?? payment.VerifiedAt);
+        }).ToList();
     }
 
     /// <inheritdoc />
@@ -116,9 +128,7 @@ public sealed class PaymentStore : IPaymentStore
         if (!await InvoiceAccessQueries.OwnedInvoices(_db, ownerId)
                 .AnyAsync(x => x.Id == invoiceId, ct))
             throw NotFound();
-        var results = await OwnerResults(invoiceId).ToListAsync(ct);
-        return results.OrderByDescending(x => x.Payment.CreatedAt)
-            .ThenByDescending(x => x.Payment.Id).ToList();
+        return await OwnerResultsAsync(invoiceId, null, ct);
     }
 
     /// <inheritdoc />
@@ -149,7 +159,7 @@ public sealed class PaymentStore : IPaymentStore
                 .FirstOrDefaultAsync(ct);
             if (payment.Status == input.Status && payment.VerifiedAmount == input.VerifiedAmount &&
                 lastReview?.Reason == input.Reason)
-                return await OwnerResults(invoiceId, paymentId).SingleAsync(ct);
+                return (await OwnerResultsAsync(invoiceId, paymentId, ct)).Single();
             throw new BusinessException(BusinessErrorType.Conflict,
                 "PAYMENT_ALREADY_REVIEWED", "Khoản thanh toán đã được xử lý.");
         }
@@ -185,7 +195,7 @@ public sealed class PaymentStore : IPaymentStore
         }
         await _db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        return await OwnerResults(invoiceId, paymentId).SingleAsync(ct);
+        return (await OwnerResultsAsync(invoiceId, paymentId, ct)).Single();
     }
 
     /// <inheritdoc />
@@ -212,7 +222,7 @@ public sealed class PaymentStore : IPaymentStore
                 existing.Status != PaymentStatus.Success)
                 throw new BusinessException(BusinessErrorType.Conflict,
                     "PAYMENT_IDEMPOTENCY_CONFLICT", "Khóa gửi lại đã được dùng cho khoản khác.");
-            return await OwnerResults(invoiceId, existing.Id).SingleAsync(ct);
+            return (await OwnerResultsAsync(invoiceId, existing.Id, ct)).Single();
         }
         if (invoice.Status != InvoiceStatus.Issued)
             throw new BusinessException(BusinessErrorType.InvalidOperation,
@@ -254,10 +264,9 @@ public sealed class PaymentStore : IPaymentStore
         }
         catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 })
         {
-            throw new BusinessException(BusinessErrorType.Conflict,
-                "PAYMENT_DUPLICATE", "Khoản thanh toán đã được ghi nhận trước đó.", ex);
+            throw DuplicatePayment(ex);
         }
-        return await OwnerResults(invoiceId, payment.Id).SingleAsync(ct);
+        return (await OwnerResultsAsync(invoiceId, payment.Id, ct)).Single();
     }
 
     public async Task<IReadOnlyList<Refund>> ListOverpaymentRefundsAsync(Guid invoiceId, string ownerId, CancellationToken ct)
@@ -304,16 +313,81 @@ public sealed class PaymentStore : IPaymentStore
         return refund;
     }
 
-    private IQueryable<OwnerPaymentResult> OwnerResults(Guid invoiceId, Guid? paymentId = null) =>
-        _db.Payments.AsNoTracking()
+    private sealed record PaymentActorInfo(string DisplayName, string Role);
+
+    private async Task<(Dictionary<Guid, PaymentReviewEvent> ReviewsByPayment, Dictionary<string, PaymentActorInfo> UsersById)>
+        LoadPaymentActorsAsync(IReadOnlyList<Payment> payments, CancellationToken ct)
+    {
+        if (payments.Count == 0)
+            return ([], []);
+
+        var paymentIds = payments.Select(p => p.Id).ToArray();
+        var reviewRows = await _db.PaymentReviewEvents.AsNoTracking()
+            .Where(r => paymentIds.Contains(r.PaymentId))
+            .OrderByDescending(r => r.ReviewedAt)
+            .ThenByDescending(r => r.Id)
+            .ToListAsync(ct);
+        var reviewsByPayment = new Dictionary<Guid, PaymentReviewEvent>();
+        foreach (var review in reviewRows)
+            reviewsByPayment.TryAdd(review.PaymentId, review);
+
+        var userIds = payments.Select(p => p.SubmittedByUserId)
+            .Concat(payments.Select(p => p.VerifiedByUserId))
+            .Concat(reviewsByPayment.Values.Select(r => r.ReviewedByUserId))
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Select(id => id!)
+            .Distinct()
+            .ToArray();
+
+        var usersById = userIds.Length == 0
+            ? new Dictionary<string, PaymentActorInfo>()
+            : await _db.Users.AsNoTracking()
+                .Where(u => userIds.Contains(u.Id))
+                .ToDictionaryAsync(
+                    u => u.Id,
+                    u => new PaymentActorInfo(
+                        string.IsNullOrWhiteSpace(u.FullName) ? u.UserName : u.FullName,
+                        u.Role),
+                    ct);
+
+        return (reviewsByPayment, usersById);
+    }
+
+    private async Task<IReadOnlyList<OwnerPaymentResult>> OwnerResultsAsync(Guid invoiceId,
+        Guid? paymentId, CancellationToken ct)
+    {
+        var payments = await _db.Payments.AsNoTracking()
             .Where(payment => payment.InvoiceId == invoiceId &&
                 (paymentId == null || payment.Id == paymentId))
-            .Select(payment => new OwnerPaymentResult(payment,
-                _db.Users.Where(user => user.Id == payment.SubmittedByUserId)
-                    .Select(user => user.FullName).FirstOrDefault(),
-                _db.PaymentReviewEvents.Where(review => review.PaymentId == payment.Id)
-                    .OrderByDescending(review => review.ReviewedAt).ThenByDescending(review => review.Id)
-                    .Select(review => review.Reason).FirstOrDefault()));
+            .OrderByDescending(x => x.CreatedAt)
+            .ThenByDescending(x => x.Id)
+            .ToListAsync(ct);
+        var (reviewsByPayment, usersById) = await LoadPaymentActorsAsync(payments, ct);
+        return payments.Select(payment =>
+        {
+            reviewsByPayment.TryGetValue(payment.Id, out var latestReview);
+            var reviewerId = latestReview?.ReviewedByUserId ?? payment.VerifiedByUserId;
+            var submitter = payment.SubmittedByUserId is not null &&
+                usersById.TryGetValue(payment.SubmittedByUserId, out var s) ? s : null;
+            var reviewer = reviewerId is not null &&
+                usersById.TryGetValue(reviewerId, out var r) ? r : null;
+            return new OwnerPaymentResult(
+                payment,
+                submitter?.DisplayName,
+                latestReview?.Reason,
+                submitter?.Role,
+                reviewerId,
+                reviewer?.DisplayName,
+                reviewer?.Role,
+                latestReview?.ReviewedAt ?? payment.VerifiedAt);
+        }).ToList();
+    }
+
+    private static BusinessException DuplicatePayment(DbUpdateException exception) =>
+        new(BusinessErrorType.Conflict, "PAYMENT_DUPLICATE",
+            exception.InnerException!.Message.Contains(PaymentConfiguration.TransactionCodeIndex, StringComparison.Ordinal)
+                ? "Mã giao dịch này đã được sử dụng cho một khoản thanh toán."
+                : "Khoản thanh toán đã được ghi nhận trước đó.", exception);
 
     private static BusinessException NotFound() => new(BusinessErrorType.NotFound,
         "INVOICE_NOT_FOUND", "Không tìm thấy hóa đơn.");

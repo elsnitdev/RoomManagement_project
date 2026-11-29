@@ -161,6 +161,11 @@ export const contractApi = {
       `${one(propertyId, contractId)}/tenants/${encodeURIComponent(linkId)}/leave`,
       { method: "POST", body: { leaveDate } },
     ).then(data),
+  removePendingTenant: (propertyId, contractId, linkId) =>
+    apiRequest(
+      `${one(propertyId, contractId)}/tenants/${encodeURIComponent(linkId)}`,
+      { method: "DELETE" },
+    ),
   mine: (signal) => allPages("/api/me/contracts", signal),
   myDetail: (contractId, signal) =>
     apiRequest(`/api/me/contracts/${encodeURIComponent(contractId)}`, {

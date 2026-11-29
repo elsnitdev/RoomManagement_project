@@ -2,6 +2,359 @@
   min-width: 0;
 }
 
+.utility-workspace .bill-tabs button,
+.meter-period-header,
+.meter-period-picker,
+.meter-completion {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.meter-period-header {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: clamp(16px, 2vw, 24px);
+  gap: 16px;
+  background: #f8fafc;
+  border: 1px solid #d6e5f6;
+  border-radius: 12px;
+}
+
+.utility-workspace .meter-period-header h2 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: #3a5774;
+}
+
+.meter-period-lock {
+  padding: 6px 10px;
+  border: 1px solid #86efac;
+  border-radius: 6px;
+  background: #dcfce7;
+  color: #166534;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.meter-period-picker {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  gap: 0;
+  background: white;
+  border: 1px solid #bed1e4;
+  border-radius: 10px;
+}
+
+.meter-period-picker button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #234669;
+  font: inherit;
+  cursor: pointer;
+}
+
+.meter-period-picker button:disabled {
+  opacity: .45;
+  cursor: default;
+}
+
+.meter-period-picker button:not(:disabled):hover {
+  background: #edf4fc;
+}
+
+.meter-period-picker .meter-period-picker__trigger {
+  border-inline: 1px solid #e0e9f3;
+  border-radius: 0;
+  gap: 8px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.meter-period-picker__panel {
+  position: absolute;
+  top: calc(100% + 7px);
+  left: 0;
+  width: 100%;
+  min-width: 220px;
+  z-index: 4;
+  padding: 12px;
+  border: 1px solid #c8d8e7;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.meter-period-picker__panel label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.meter-period-picker__panel select {
+  min-height: 44px;
+  padding: 4px 8px;
+  background: white;
+  color: inherit;
+  border: 1px solid #bfcedc;
+  border-radius: 7px;
+  font: inherit;
+}
+
+.meter-period-picker__months {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.meter-period-picker__months button {
+  font-size: 13px;
+  padding-inline: 3px;
+}
+
+.meter-period-picker__months button[aria-pressed="true"] {
+  background: #e0eeff;
+  color: #174780;
+  font-weight: 700;
+}
+
+.utility-workspace .meter-import__list {
+  margin-top: 24px;
+  gap: 12px;
+}
+
+.utility-workspace #meter-list-title {
+  font-size: 18px;
+}
+
+.meter-import__list .meter-import__filters {
+  align-items: flex-end;
+}
+
+.meter-completion {
+  flex-wrap: wrap;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.meter-completion span {
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  color: #334155;
+  font-weight: 600;
+}
+
+.meter-completion span:last-child {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.utility-workspace .meter-import__list .meter-import__table-wrap {
+  max-height: min(65vh, 640px);
+  overflow: auto;
+  border-color: #cbd5e1;
+  box-shadow: none;
+}
+
+.utility-workspace .meter-import__table--list {
+  min-width: 780px;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: auto;
+}
+
+.utility-workspace .meter-import__table--list :is(th, td) {
+  padding: 10px 12px;
+  border-bottom: 1px solid #e2e8f0;
+  border-inline-end: 1px solid #e2e8f0;
+}
+
+.utility-workspace .meter-import__table--list :is(th, td):last-child {
+  border-inline-end: 0;
+}
+
+.utility-workspace .meter-import__table--list tbody tr:last-child>* {
+  border-bottom: 0;
+}
+
+.utility-workspace .meter-import__table--list thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  border-bottom-color: #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.utility-workspace .meter-import__table--list th:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  min-width: 92px;
+}
+
+.utility-workspace .meter-import__table--list thead th:first-child {
+  z-index: 3;
+}
+
+.utility-workspace .meter-import__table--list tbody tr {
+  background: #f5fff7;
+}
+
+.utility-workspace .meter-import__table--list tbody tr.row-incomplete {
+  background: #edb5b491;
+}
+
+.utility-workspace .meter-import__table--list tbody th {
+  background: inherit;
+}
+
+.utility-workspace .row-incomplete .meter-import__room {
+  box-shadow: inset 4px 0 0 #f59e0b;
+}
+
+.utility-workspace .meter-import__table--list td.meter-opening {
+  color: #64748b;
+}
+
+.meter-import__table--list .meter-import__value {
+  text-align: end;
+}
+
+.meter-import__table--list .meter-usage {
+  font-weight: 650;
+  min-width: 104px;
+}
+
+.meter-inline-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 100px;
+  min-height: 38px;
+  padding: 6px 8px;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 6px;
+  background: #fff;
+  color: #0f172a;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.meter-inline-input.is-empty {
+  border: 1.5px solid;
+  background: #ffaeae;
+}
+
+.meter-inline-input.is-empty::placeholder {
+  color: #000000;
+  opacity: 1;
+}
+
+.meter-inline-input.is-filled {
+  border-color: #000000;
+  background: #d1f7cdb0;
+  color: #175c00;
+}
+
+.meter-inline-input.is-invalid {
+  border-color: #dc2626;
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.meter-inline-input:focus:not([readonly]) {
+  border: 1.5px solid #2563eb;
+  outline: 1px solid #2563eb;
+  outline-offset: -1px;
+  background: #fff;
+}
+
+.meter-inline-input:disabled {
+  cursor: default;
+}
+
+.utility-workspace .meter-import__table--list .meter-inline-error {
+  display: block;
+  margin-top: 4px;
+  color: #991b1b;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.meter-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.meter-row-action {
+  min-height: 38px;
+  padding: 7px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  color: #1e40af;
+  background: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.meter-row-action:hover:not(:disabled) {
+  background: #eff6ff;
+}
+
+.meter-row-action:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.meter-row-action:disabled {
+  color: #64748b;
+  background: #f1f5f9;
+  cursor: default;
+}
+
+.meter-row-action.meter-incomplete-filter[aria-pressed="true"] {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #92400e;
+}
+
+@media (max-width: 620px) {
+  .utility-workspace .bill-tabs button {
+    padding: 10px 8px;
+  }
+
+  .utility-workspace .meter-period-header {
+    padding: 12px;
+  }
+
+  .meter-period-picker__trigger span {
+    font-size: 14px;
+  }
+
+  .meter-inline-input,
+  .meter-row-action {
+    min-height: 44px;
+  }
+}
+
 .meter-import__heading,
 .meter-import__heading-actions,
 .meter-import__controls,
@@ -51,11 +404,11 @@
   color: #475569;
 }
 
-.meter-import__file > label {
+.meter-import__file>label {
   cursor: pointer;
 }
 
-.meter-import__file > label[aria-disabled="true"] {
+.meter-import__file>label[aria-disabled="true"] {
   opacity: .55;
   cursor: default;
 }
@@ -83,7 +436,7 @@
 
 .meter-import__field input:focus-visible,
 .meter-import__field select:focus-visible,
-.meter-import__file:has(input:focus-visible) > label,
+.meter-import__file:has(input:focus-visible)>label,
 .meter-import__table-wrap:focus-visible {
   outline: 2px solid var(--color-primary, #0058e1);
   outline-offset: 2px;
@@ -126,14 +479,6 @@
   background: #fff;
 }
 
-.meter-import__table.meter-import__table--list {
-  min-width: 0;
-}
-
-.meter-import__table--list th:last-child {
-  width: 35%;
-}
-
 .meter-import__table.meter-import__table--preview {
   min-width: 0;
 }
@@ -142,7 +487,7 @@
   width: 24%;
 }
 
-.meter-import__table tbody :is(.meter-import__room, .meter-import__state, .meter-import__reading, .meter-import__value),
+.meter-import__table tbody :is(.meter-import__room, .meter-import__reading, .meter-import__value),
 .meter-import__table thead th {
   white-space: normal;
   overflow-wrap: anywhere;
@@ -156,7 +501,6 @@
 }
 
 .meter-import__room small,
-.meter-import__state small,
 .meter-import__cell-meta small {
   display: block;
   margin-top: 4px;
@@ -167,27 +511,6 @@
 
 .meter-import__value {
   font-variant-numeric: tabular-nums;
-}
-
-.meter-import__state-label {
-  display: inline-block;
-  padding: 3px 7px;
-  border-radius: 6px;
-  background: #eef2f6;
-  color: #394b60;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.meter-import__state-label[data-state="updated"] {
-  background: #ecfdf3;
-  color: #166534;
-}
-
-.meter-import__state-label[data-state="partial"],
-.meter-import__state-label[data-state="review"] {
-  background: #fef3c7;
-  color: #854d0e;
 }
 
 .meter-import__table tbody .meter-import__reading {
@@ -279,7 +602,7 @@
     width: 100%;
   }
 
-  .meter-import__filters > label {
+  .meter-import__filters>label {
     flex: 1 1 115px;
   }
 
@@ -292,7 +615,7 @@
     padding-inline: 6px;
   }
 
-  .meter-import__heading-actions > .bill-field {
+  .meter-import__heading-actions>.bill-field {
     flex: 1 1 136px;
   }
 

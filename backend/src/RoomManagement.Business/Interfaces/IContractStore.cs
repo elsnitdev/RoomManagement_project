@@ -85,7 +85,11 @@ public interface IContractStore
         DateOnly asOf, CancellationToken ct);
 
     Task<ContractTenant> AddTenantByUserAsync(Contract contract, string userId, DateOnly joinDate,
-        bool isContactPerson, ContractTenantRole role, CancellationToken ct)
+        bool isContactPerson, ContractTenantRole role, CancellationToken ct, string? actorUserId = null)
+        => throw new NotSupportedException();
+
+    /// <summary>Hủy lời mời và xóa thành viên chưa xác nhận khỏi hợp đồng.</summary>
+    Task RemovePendingTenantSafelyAsync(Contract contract, Guid linkId, string actorUserId, CancellationToken ct)
         => throw new NotSupportedException();
 
     Task<Contract> SendOfferSafelyAsync(Contract contract, string actorUserId, CancellationToken ct)
@@ -103,7 +107,6 @@ public interface IContractStore
         int offerVersion, string termsHash, CancellationToken ct)
         => throw new NotSupportedException();
 
-    Task ExpireOfferResponsesAsync(DateTime utcNow, CancellationToken ct);
     Task<Contract> RejectOfferByTenantAsync(Guid contractId, string tenantUserId, int? offerVersion,
         string reason, CancellationToken ct)
         => throw new NotSupportedException();

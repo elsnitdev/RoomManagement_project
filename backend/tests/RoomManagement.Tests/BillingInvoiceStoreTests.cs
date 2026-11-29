@@ -143,6 +143,118 @@ public sealed class BillingInvoiceStoreTests(ITestOutputHelper output)
     }
 
     [SqlServerFact]
+    public async Task Invoice_visibility_and_notifications_follow_billing_period_or_handover()
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        var (ownerId, _, roomId, contractId) = await SeedAsync(database);
+        var issuedOn = VietnamDate.Today;
+        var period = new DateOnly(issuedOn.Year, issuedOn.Month, 1).AddMonths(-1);
+        var handover = period.AddDays(14);
+        var nextContractId = Guid.NewGuid();
+        var monthly = Draft(InvoiceType.Monthly, 1_200_000m);
+        monthly.BillingYear = (short)period.Year;
+        monthly.BillingMonth = (byte)period.Month;
+        var handoverFee = Draft(InvoiceType.Damage, 250_000m, settlement: true);
+        var ordinaryFee = Draft(InvoiceType.Other, 90_000m);
+        var historicalFee = Draft(InvoiceType.Other, 80_000m, settlement: true);
+        historicalFee.Status = InvoiceStatus.Issued;
+
+        await using (var seed = database.CreateContext())
+        {
+            var contract = await seed.Contracts.SingleAsync(x => x.Id == contractId);
+            contract.StartDate = period;
+            contract.HandoverOn = handover;
+            contract.Status = ContractStatus.PendingSettlement;
+            seed.Contracts.Add(new Contract
+            {
+                Id = nextContractId, RoomId = roomId, ContractCode = $"CT-{nextContractId:N}",
+                StartDate = handover.AddDays(1), MonthlyRent = 3_000_000m,
+                Status = ContractStatus.Active, CreatedAt = DateTime.UtcNow
+            });
+            AddTenant("handover-tenant", contractId, period, handover, active: true);
+            AddTenant("left-earlier", contractId, period, handover.AddDays(-1), active: true);
+            AddTenant("next-tenant", nextContractId, handover.AddDays(1), null, active: true);
+            AddTenant("inactive-tenant", contractId, period, handover, active: false);
+            foreach (var invoice in new[] { monthly, handoverFee, ordinaryFee, historicalFee })
+            {
+                seed.Invoices.Add(invoice);
+                seed.InvoiceItems.Add(new InvoiceItem
+                {
+                    Id = Guid.NewGuid(), InvoiceId = invoice.Id, ItemType = InvoiceItemType.Other,
+                    Description = "Dòng tiền kiểm thử", Quantity = 1, UnitPrice = invoice.TotalAmount,
+                    Amount = invoice.TotalAmount, CreatedAt = DateTime.UtcNow
+                });
+            }
+            await seed.SaveChangesAsync();
+
+            void AddTenant(string userId, Guid memberContractId, DateOnly joinedOn, DateOnly? leftOn, bool active)
+            {
+                var profileId = Guid.NewGuid();
+                seed.Users.Add(new AppUser { Id = userId, UserName = userId,
+                    NormalizedUserName = userId.ToUpperInvariant(), FullName = userId, PasswordHash = "test-hash",
+                    Role = UserRoles.Tenant, IsActive = active, CreatedAt = DateTime.UtcNow });
+                seed.TenantProfiles.Add(new TenantProfile { Id = profileId, UserId = userId,
+                    CreatedByUserId = ownerId, FullName = userId, CreatedAt = DateTime.UtcNow });
+                seed.ContractTenants.Add(new ContractTenant { Id = Guid.NewGuid(), ContractId = memberContractId,
+                    TenantId = profileId, JoinDate = joinedOn, LeaveDate = leftOn, CreatedAt = DateTime.UtcNow });
+            }
+        }
+
+        await using (var issue = database.CreateContext())
+        {
+            var store = new InvoiceStore(issue);
+            Assert.Null(await store.GetTenantDetailAsync(handoverFee.Id, "handover-tenant", default));
+            output.WriteLine("Draft handover fee | handover-tenant | detail=hidden");
+            foreach (var invoice in new[] { monthly, handoverFee, ordinaryFee })
+                Assert.Equal(InvoiceStatus.Issued, (await store.IssueAsync(invoice.Id, ownerId, default)).Status);
+        }
+
+        await using var verify = database.CreateContext();
+        var invoices = new InvoiceStore(verify);
+        var cases = new (string User, Invoice Invoice, bool Visible, bool Notified)[]
+        {
+            ("handover-tenant", monthly, true, true),
+            ("handover-tenant", handoverFee, true, true),
+            ("handover-tenant", ordinaryFee, false, false),
+            ("handover-tenant", historicalFee, true, false),
+            ("left-earlier", monthly, true, true),
+            ("left-earlier", handoverFee, false, false),
+            ("next-tenant", monthly, false, false),
+            ("next-tenant", handoverFee, false, false),
+            ("inactive-tenant", handoverFee, true, false)
+        };
+        output.WriteLine($"Billing period={period:yyyy-MM}, handover={handover:yyyy-MM-dd}, publication={issuedOn:yyyy-MM-dd}.");
+        foreach (var item in cases)
+        {
+            var (rows, _) = await invoices.ListTenantAsync(item.User, new InvoiceFilter(1, 20, null, null, null, null), default);
+            var listed = rows.Any(row => row.Invoice.Id == item.Invoice.Id);
+            var detail = await invoices.GetTenantDetailAsync(item.Invoice.Id, item.User, default);
+            var notificationCount = await verify.UserNotifications.CountAsync(n => n.InvoiceId == item.Invoice.Id &&
+                n.UserId == item.User && n.Type == "InvoiceIssued");
+            output.WriteLine($"{item.User} | {item.Invoice.InvoiceType} {item.Invoice.TotalAmount:F0} | list={listed} | detail={detail is not null} | notifications={notificationCount}");
+            Assert.Equal(item.Visible, listed);
+            Assert.Equal(item.Visible, detail is not null);
+            if (detail is not null) Assert.Equal(item.Invoice.TotalAmount, detail.Invoice.TotalAmount);
+            Assert.Equal(item.Notified ? 1 : 0, notificationCount);
+        }
+
+        Invoice Draft(InvoiceType type, decimal total, bool settlement = false)
+        {
+            var id = Guid.NewGuid();
+            return new Invoice
+            {
+                Id = id, ContractId = contractId, RoomId = roomId, InvoiceCode = $"INV-{id:N}", InvoiceType = type,
+                IssueDate = issuedOn, DueDate = issuedOn, TotalAmount = total, Status = InvoiceStatus.Draft,
+                CreationSource = settlement ? "EarlyExitSettlement" : null,
+                SettlementOperationKey = settlement ? id.ToString("N") : null,
+                SettlementRequestHash = settlement ? new string('A', 64) : null,
+                SettlementChargeFingerprint = settlement ? id.ToString("N").PadLeft(64, '0') : null,
+                CreatedAt = DateTime.UtcNow
+            };
+        }
+    }
+
+    [SqlServerFact]
     public async Task Concurrent_contract_activation_allows_only_one_overlapping_room_booking()
     {
         await using var database = await SqlServerDatabase.CreateAsync();

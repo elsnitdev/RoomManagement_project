@@ -692,12 +692,57 @@
   line-height: 1.2;
 }
 
-/* Two-column layout */
+/* Full-width list layout (Create Request moved to popup modal) */
 .tn-request-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: 20px;
+}
+
+.tn-req-history-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.tn-req-create-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 8px 15px;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.tn-req-create-modal {
+  width: min(100%, 640px);
+}
+
+.tn-req-create-modal__body {
+  max-height: min(72vh, 660px);
+  overflow-y: auto;
+}
+
+.tn-req-create-modal__body .tn-req-form {
+  margin-top: 12px;
+}
+
+.tn-req-create-modal__foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.tn-req-create-modal__foot .tn-req-submit-btn {
+  width: auto;
+  min-height: 40px;
+  padding: 9px 18px;
 }
 
 .tn-request-form-card,
@@ -783,7 +828,7 @@
 }
 
 .tn-req-required {
-  color: #b42318;
+  color: #cd483e;
 }
 
 .tn-req-label-link {
@@ -1241,14 +1286,19 @@
 
 /* Detail Modal */
 .tn-modal-backdrop {
+  --tn-line: #e5eaf2;
+  --tn-ink: #203047;
+  --tn-muted: #64748b;
+  color: var(--tn-ink);
   position: fixed;
   inset: 0;
-  background: rgba(16, 42, 67, 0.45);
+  background: rgba(16, 42, 67, 0.48);
   backdrop-filter: blur(2px);
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 16px;
+  z-index: 1200;
 }
 
 .tn-modal {
@@ -1256,11 +1306,16 @@
   max-width: 580px;
   background: #fff;
   border-radius: 14px;
-  box-shadow: 0 12px 36px rgba(16, 42, 67, 0.2);
-  display: grid;
-  max-height: 90vh;
+  box-shadow: 0 16px 44px rgba(16, 42, 67, 0.24);
+  display: flex;
+  flex-direction: column;
+  max-height: min(90vh, 780px);
   overflow: hidden;
   animation: tnFadeInScale 0.18s ease-out;
+}
+
+.tn-modal.tn-req-create-modal {
+  max-width: 640px;
 }
 
 @keyframes tnFadeInScale {
@@ -1315,10 +1370,13 @@
 }
 
 .tn-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
   padding: 20px 22px;
   overflow-y: auto;
   display: grid;
   gap: 18px;
+  align-content: start;
 }
 
 .tn-req-detail-meta-grid {

@@ -16,6 +16,7 @@ public static class AuthenticationExtensions
         .Validate(o => !string.IsNullOrWhiteSpace(o.SigningKey) && Encoding.UTF8.GetByteCount(o.SigningKey) >= 32,
             "Configure Jwt:SigningKey with at least 32 bytes in appsettings.Local.json or an environment variable.")
         .Validate(o => o.AccessTokenMinutes is >= 1 and <= 60, "Jwt:AccessTokenMinutes must be between 1 and 60.")
+        .Validate(o => o.MaxSessionHours is >= 1 and <= 24, "Jwt:MaxSessionHours must be between 1 and 24.")
         .ValidateOnStart();
 
     services.AddSingleton(TimeProvider.System);

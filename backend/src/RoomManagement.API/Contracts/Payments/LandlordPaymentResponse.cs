@@ -8,7 +8,9 @@ public sealed record LandlordPaymentResponse(Guid Id, Guid InvoiceId,
     PaymentStatus Status, DateTime? PaidAt, DateTime CreatedAt,
     DateTime? VerifiedAt, string? SubmittedByUserId, string? SubmittedByName,
     string? VerifiedByUserId, string? TransactionCode, string? Note,
-    string? ReviewReason)
+    string? ReviewReason, string? SubmittedByRole = null,
+    string? ReviewedByUserId = null, string? ReviewedByName = null,
+    string? ReviewedByRole = null, DateTime? ReviewedAt = null)
 {
     public static LandlordPaymentResponse From(OwnerPaymentResult result)
     {
@@ -18,6 +20,9 @@ public sealed record LandlordPaymentResponse(Guid Id, Guid InvoiceId,
             payment.PaidAt, payment.CreatedAt, payment.VerifiedAt,
             payment.SubmittedByUserId, result.SubmittedByName,
             payment.VerifiedByUserId, payment.TransactionCode, payment.Note,
-            result.ReviewReason);
+            result.ReviewReason, result.SubmittedByRole,
+            result.ReviewedByUserId ?? payment.VerifiedByUserId,
+            result.ReviewedByName, result.ReviewedByRole,
+            result.ReviewedAt ?? payment.VerifiedAt);
     }
 }
