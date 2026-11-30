@@ -10,11 +10,16 @@ public sealed class MeterImportService(ICurrentLandlord current, ILandlordStore 
     public const int MaxRows = 2000;
     public const int MaxFileBytes = 4 * 1024 * 1024;
 
-    public async Task<MeterImportResult> TemplateAsync(Guid propertyId, short year, byte month, CancellationToken ct)
+    public async Task<MeterImportResult> TemplateAsync(Guid propertyId, short year, byte month, CancellationToken ct,
+        bool includeAllRooms = false)
     {
-        var result = await ListAsync(propertyId, year, month, ct, includeUnoccupied: true);
+        var result = await ListAsync(propertyId, year, month, ct,
+            includeUnoccupied: !includeAllRooms, includeAllRooms: includeAllRooms);
         if (result.Rows.Count == 0)
-            throw Validation("METER_IMPORT_NO_OCCUPIED_ROOMS", "Kỳ này không có phòng đủ điều kiện để xuất file.");
+            throw Validation("METER_IMPORT_NO_OCCUPIED_ROOMS",
+                includeAllRooms
+                    ? "Khu trọ chưa có phòng nào để xuất file."
+                    : "Kỳ này không có phòng đủ điều kiện để xuất file.");
         return result;
     }
 

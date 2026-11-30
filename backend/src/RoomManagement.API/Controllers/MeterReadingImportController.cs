@@ -21,11 +21,13 @@ public sealed class MeterReadingImportController(MeterImportService service) : C
 
     [HttpGet("template")]
     public async Task<IActionResult> Template(Guid propertyId, [FromQuery] short year, [FromQuery] byte month,
-        CancellationToken ct)
+        [FromQuery] bool includeAllRooms = false, CancellationToken ct = default)
     {
-        var result = await service.TemplateAsync(propertyId, year, month, ct);
-        return File(MeterImportWorkbook.Create(result),
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"chi-so-dien-nuoc-{year:D4}-{month:D2}.xlsx");
+        var result = await service.TemplateAsync(propertyId, year, month, ct, includeAllRooms);
+        var scopeSlug = includeAllRooms ? "tat-ca-phong" : "khu-tro";
+        return File(MeterImportWorkbook.Create(result, includeAllRooms),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            $"chi-so-dien-nuoc-{scopeSlug}-{year:D4}-{month:D2}.xlsx");
     }
 
     [HttpPost("preview")]

@@ -23,13 +23,19 @@ public static class MeterImportWorkbook
         "Nước đầu kỳ (m³)", "Nước cuối kỳ (m³)", "Trạng thái"
     ];
 
-    public static byte[] Create(MeterImportResult result)
+    public static byte[] Create(MeterImportResult result, bool includeAllRooms = false)
     {
         using var book = new XLWorkbook();
         var sheet = book.Worksheets.Add(DataSheet);
-        sheet.Cell("A1").Value = $"Nhập chỉ số điện nước kỳ {result.Month:D2}/{result.Year}";
-        sheet.Cell("A2").Value = $"Mã khu trọ: {result.PropertyId}";
-        sheet.Cell("A3").Value = "Giữ mã phòng, mã hợp đồng và tiêu đề. Ô đầu kỳ màu vàng có thể nhập riêng cho công tơ chưa có chỉ số; để trống ô cuối kỳ cho đến khi chốt điện nước.";
+        sheet.Cell("A1").Value = includeAllRooms
+            ? $"Chỉ số điện nước tất cả phòng kỳ {result.Month:D2}/{result.Year}"
+            : $"Nhập chỉ số điện nước kỳ {result.Month:D2}/{result.Year}";
+        sheet.Cell("A2").Value = string.IsNullOrWhiteSpace(result.PropertyName)
+            ? $"Mã khu trọ: {result.PropertyId}"
+            : $"Khu trọ: {result.PropertyName} · Mã khu trọ: {result.PropertyId}";
+        sheet.Cell("A3").Value = includeAllRooms
+            ? "Dữ liệu xuất cho tất cả phòng của khu trọ này. Giữ mã phòng, mã hợp đồng và tiêu đề; khi nhập lại hệ thống chỉ nhận dữ liệu của đúng khu trọ này và bỏ qua phòng trống để trống chỉ số."
+            : "Giữ mã phòng, mã hợp đồng và tiêu đề. Ô đầu kỳ màu vàng có thể nhập riêng cho công tơ chưa có chỉ số; để trống ô cuối kỳ cho đến khi chốt điện nước. Chỉ nhập lại vào đúng khu trọ này.";
         sheet.Range("A1:G1").Merge().Style.Font.SetBold().Font.SetFontSize(14);
         sheet.Range("A2:G2").Merge();
         sheet.Range("A3:G3").Merge().Style.Alignment.SetWrapText();
@@ -60,8 +66,12 @@ public static class MeterImportWorkbook
             sheet.Cell(index, 9).Value = row.ContractCode ?? "";
             WriteReference(sheet, index, 3, 11, row.Electricity, row.ContractId.HasValue);
             WriteReference(sheet, index, 5, 12, row.Water, row.ContractId.HasValue);
-            sheet.Cell(index, 7).Value = string.Join(" • ", StatusText("Điện", row.Electricity)
-                .Concat(StatusText("Nước", row.Water)));
+            var statusParts = StatusText("Điện", row.Electricity)
+                .Concat(StatusText("Nước", row.Water))
+                .ToList();
+            if (!row.ContractId.HasValue && statusParts.Count == 0)
+                statusParts.Add("Phòng trống trong kỳ");
+            sheet.Cell(index, 7).Value = string.Join(" • ", statusParts);
             sheet.Cell(index, 7).Style.Alignment.WrapText = true;
         }
 
@@ -85,9 +95,9 @@ public static class MeterImportWorkbook
             CheckArchive(stream);
             using var book = new XLWorkbook(stream);
             if (!book.Worksheets.TryGetWorksheet(DataSheet, out var sheet) ||
-                !book.Worksheets.TryGetWorksheet(MetaSheet, out var meta) ||
-                !MetadataMatches(meta, propertyId, year, month))
+                !book.Worksheets.TryGetWorksheet(MetaSheet, out var meta))
                 throw Validation("METER_IMPORT_TEMPLATE_MISMATCH", "File không đúng mẫu, khu trọ hoặc kỳ đã chọn.");
+            ValidateMetadata(meta, propertyId, year, month);
 
             var roomColumn = FindColumn(sheet, Headers[1]);
             var electricityColumn = FindColumn(sheet, Headers[3]);
@@ -164,13 +174,26 @@ public static class MeterImportWorkbook
         return matches.SingleOrDefault();
     }
 
-    private static bool MetadataMatches(IXLWorksheet meta, Guid propertyId, short year, byte month) =>
-        meta.Range("A1:D1").Cells().All(x => !x.HasFormula) &&
-        meta.Cell("A1").DataType == XLDataType.Number && meta.Cell("A1").GetDouble() == 1 &&
-        meta.Cell("B1").DataType == XLDataType.Text &&
-        Guid.TryParseExact(meta.Cell("B1").GetString(), "D", out var recordedId) && recordedId == propertyId &&
-        meta.Cell("C1").DataType == XLDataType.Number && meta.Cell("C1").GetDouble() == year &&
-        meta.Cell("D1").DataType == XLDataType.Number && meta.Cell("D1").GetDouble() == month;
+    private static void ValidateMetadata(IXLWorksheet meta, Guid propertyId, short year, byte month)
+    {
+        if (!meta.Range("A1:D1").Cells().All(x => !x.HasFormula) ||
+            meta.Cell("A1").DataType != XLDataType.Number || meta.Cell("A1").GetDouble() != 1 ||
+            meta.Cell("B1").DataType != XLDataType.Text ||
+            !Guid.TryParseExact(meta.Cell("B1").GetString(), "D", out var recordedId) ||
+            meta.Cell("C1").DataType != XLDataType.Number ||
+            meta.Cell("D1").DataType != XLDataType.Number)
+            throw Validation("METER_IMPORT_TEMPLATE_MISMATCH", "File không đúng mẫu, khu trọ hoặc kỳ đã chọn.");
+
+        if (recordedId != propertyId)
+            throw Validation("METER_IMPORT_PROPERTY_MISMATCH",
+                $"File Excel thuộc khu trọ khác (mã trong file: {recordedId:D}, khu trọ đang chọn: {propertyId:D}). Vui lòng tải lại mẫu Excel mới của khu trọ đang chọn.");
+
+        var recordedYear = meta.Cell("C1").GetDouble();
+        var recordedMonth = meta.Cell("D1").GetDouble();
+        if (recordedYear != year || recordedMonth != month)
+            throw Validation("METER_IMPORT_PERIOD_MISMATCH",
+                $"File Excel thuộc kỳ {(int)recordedMonth:D2}/{(int)recordedYear:D4}, không khớp kỳ {month:D2}/{year:D4} đang chọn.");
+    }
 
     private static void CheckArchive(Stream stream)
     {

@@ -108,8 +108,34 @@ public sealed class MeterImportWorkbookTests
     {
         using var otherProperty = new MemoryStream(TemplateBytes());
         using var otherMonth = new MemoryStream(TemplateBytes());
-        Assert.Throws<BusinessException>(() => MeterImportWorkbook.Read(otherProperty, Guid.NewGuid(), 2026, 11));
-        Assert.Throws<BusinessException>(() => MeterImportWorkbook.Read(otherMonth, PropertyId, 2026, 12));
+        var propertyError = Assert.Throws<BusinessException>(() =>
+            MeterImportWorkbook.Read(otherProperty, Guid.NewGuid(), 2026, 11));
+        Assert.Equal("METER_IMPORT_PROPERTY_MISMATCH", propertyError.Code);
+        var periodError = Assert.Throws<BusinessException>(() =>
+            MeterImportWorkbook.Read(otherMonth, PropertyId, 2026, 12));
+        Assert.Equal("METER_IMPORT_PERIOD_MISMATCH", periodError.Code);
+    }
+
+    [Fact]
+    public void CreatesAllRoomsExportScopedToPropertyAndRoundTrips()
+    {
+        var vacantRoomId = Guid.NewGuid();
+        var emptyReading = new MeterImportCell("Missing", 10m, null);
+        var bytes = MeterImportWorkbook.Create(new MeterImportResult(PropertyId, 2026, 10,
+            [new MeterImportRow(RoomId, "P.101", null, emptyReading, emptyReading, Guid.NewGuid(), "HD-101"),
+             new MeterImportRow(vacantRoomId, "P.102", null, emptyReading, emptyReading)],
+            "Khu Trọ A"), includeAllRooms: true);
+
+        using var sameProperty = new MemoryStream(bytes);
+        var rows = MeterImportWorkbook.Read(sameProperty, PropertyId, 2026, 10);
+        Assert.Equal(2, rows.Count);
+        Assert.Equal(RoomId, rows[0].Input.RoomId);
+        Assert.Equal(vacantRoomId, rows[1].Input.RoomId);
+
+        using var wrongProperty = new MemoryStream(bytes);
+        var mismatch = Assert.Throws<BusinessException>(() =>
+            MeterImportWorkbook.Read(wrongProperty, Guid.NewGuid(), 2026, 10));
+        Assert.Equal("METER_IMPORT_PROPERTY_MISMATCH", mismatch.Code);
     }
 
     private static byte[] TemplateBytes()

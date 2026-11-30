@@ -43,6 +43,51 @@
   color: #334155;
 }
 
+.meter-period-header__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.meter-import__property-banner {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  background: #eff6ff;
+  color: #1e3a8a;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.meter-import__export-group {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.meter-import__export-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #3a5774;
+}
+
+.meter-import__export-select {
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid #bfcedc;
+  border-radius: 8px;
+  background: #fff;
+  color: #0f172a;
+  font: inherit;
+  font-size: 13.5px;
+}
+
 .meter-period-picker {
   position: relative;
   width: fit-content;

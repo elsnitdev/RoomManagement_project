@@ -6,7 +6,7 @@ import MeterReadingImport from "./MeterReadingImport";
 import { previousBillingMonth, shiftBillingMonth } from "./billingPeriod";
 import "../../styles/billing-live.css";
 
-export default function LandlordUtilities({ initialPropertyId, initialTab, context }) {
+export default function LandlordUtilities({ initialPropertyId, initialTab, context, navigate }) {
   const [properties, setProperties] = useState(null);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -35,17 +35,30 @@ export default function LandlordUtilities({ initialPropertyId, initialTab, conte
     return () => controller.abort();
   }, [retry]);
 
+  const selectedProperty = properties?.find((property) => property.id === propertyId) || null;
+  const activeMonth = month ?? previousBillingMonth();
+
+  function handlePropertyChange(nextPropertyId) {
+    setRoomId("");
+    setPropertyId(nextPropertyId);
+    if (navigate && nextPropertyId) {
+      navigate(
+        tab === "meters"
+          ? `landlord/utilities/${nextPropertyId}/meters/${activeMonth}`
+          : `landlord/utilities/${nextPropertyId}/inputs`,
+      );
+    } else {
+      setMonth(null);
+    }
+  }
+
   return (
     <div className="bill-page utility-workspace">
       <header className="bill-header">
         <div><h1>Điện nước và dịch vụ</h1></div>
         <label>
           Khu trọ
-          <select value={propertyId} disabled={saving || !properties?.length} onChange={(event) => {
-            setRoomId("");
-            setMonth(null);
-            setPropertyId(event.target.value);
-          }}>
+          <select value={propertyId} disabled={saving || !properties?.length} onChange={(event) => handlePropertyChange(event.target.value)}>
             <option value="">Chọn khu trọ</option>
             {properties?.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}
           </select>
@@ -70,9 +83,21 @@ export default function LandlordUtilities({ initialPropertyId, initialTab, conte
       ) : !propertyId ? (
         <p className="bill-empty">Chọn khu trọ để quản lý điện nước và dịch vụ.</p>
       ) : tab === "meters" ? (
-        <MeterReadingImport key={propertyId} propertyId={propertyId} month={month ?? previousBillingMonth()} onMonthChange={setMonth}
+        <MeterReadingImport
+          key={propertyId}
+          propertyId={propertyId}
+          propertyName={selectedProperty?.name || ""}
+          month={activeMonth}
+          onMonthChange={(nextMonth) => {
+            setMonth(nextMonth);
+            if (navigate && propertyId && nextMonth && nextMonth !== activeMonth) {
+              navigate(`landlord/utilities/${propertyId}/meters/${nextMonth}`);
+            }
+          }}
           onInitialReadings={month === null ? selectDefaultMonth : undefined}
-          saving={saving} onSavingChange={setSaving} />
+          saving={saving}
+          onSavingChange={setSaving}
+        />
       ) : (
         <UtilitySettings key={propertyId} propertyId={propertyId}
           initialRoomId={propertyId === initialPropertyId ? roomId : ""} />

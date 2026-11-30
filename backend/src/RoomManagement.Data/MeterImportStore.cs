@@ -37,8 +37,13 @@ public sealed class MeterImportStore(RoomManagementDbContext db, ILandlordStore 
                 .Select(contract => new MeterImportRowInput(room.Id, null, null, ContractId: contract.Id))
                 .Concat((includeUnoccupied || includeAllRooms) && !snapshot.Contracts[room.Id].Any(x => Overlaps(x, period))
                     ? [new MeterImportRowInput(room.Id, null, null)] : [])).ToList();
+        var propertyName = await db.Properties.AsNoTracking()
+            .Where(x => x.Id == propertyId)
+            .Select(x => x.Name)
+            .SingleOrDefaultAsync(ct);
         return new MeterImportResult(propertyId, (short)period.Year, (byte)period.Month,
-            inputs.Select(row => Assess(snapshot, period, row, committing: false, includeAllRooms).Row).ToList());
+            inputs.Select(row => Assess(snapshot, period, row, committing: false, includeAllRooms).Row).ToList(),
+            propertyName);
     }
 
     public async Task<MeterImportRow> SaveAsync(Guid propertyId, DateOnly period, OperatorContext actor,
@@ -51,7 +56,7 @@ public sealed class MeterImportStore(RoomManagementDbContext db, ILandlordStore 
             var room = await db.Rooms.FromSqlInterpolated(
                     $"SELECT * FROM dbo.Rooms WITH (UPDLOCK, HOLDLOCK) WHERE Id = {input.RoomId} AND PropertyId = {propertyId}")
                 .AsNoTracking().SingleOrDefaultAsync(ct);
-            if (room is null) return Unavailable(input, "", "Không tìm thấy phòng đủ điều kiện trong khu trọ.");
+            if (room is null) return Unavailable(input, "", "Phòng không thuộc khu trọ đang chọn hoặc không đủ điều kiện.");
             if (!await landlords.HasPropertyAccessAsync(actor.ActorUserId, propertyId, ct) ||
                 !await db.Properties.AnyAsync(p => p.Id == propertyId && p.IsActive && p.OwnerUserId == actor.OwnerLandlordUserId, ct))
                 throw BusinessException.NotFound("Không tìm thấy khu trọ.", "PROPERTY_NOT_FOUND");
@@ -267,7 +272,7 @@ public sealed class MeterImportStore(RoomManagementDbContext db, ILandlordStore 
         Snapshot snapshot, DateOnly period, MeterImportRowInput input, bool committing, bool includeAllRooms = false)
     {
         if (!snapshot.Rooms.TryGetValue(input.RoomId, out var room))
-            return (Unavailable(input, "", "Không tìm thấy phòng đủ điều kiện trong khu trọ."), null, null);
+            return (Unavailable(input, "", "Phòng không thuộc khu trọ đang chọn hoặc không đủ điều kiện."), null, null);
         var contracts = snapshot.Contracts[room.Id].ToList();
         var current = contracts.Where(x => Overlaps(x, period)).ToList();
         if (input.ContractId == Guid.Empty)
@@ -299,7 +304,7 @@ public sealed class MeterImportStore(RoomManagementDbContext db, ILandlordStore 
                     "METER_IMPORT_ALREADY_RECORDED", "Đã ghi chỉ số cho kỳ này.", existing.Id);
             var hasHistory = snapshot.MetersWithHistory.Contains((room.Id, type));
             var storedOpening = room.OpeningMeterValue(type);
-            var vacantBaseline = contract is null && includeAllRooms
+            var vacantBaseline = contract is null
                 ? meter.Where(x => InPeriod(x) < period)
                     .OrderByDescending(InPeriod)
                     .ThenByDescending(x => x.RecordedAt)
@@ -332,6 +337,8 @@ public sealed class MeterImportStore(RoomManagementDbContext db, ILandlordStore 
             }
             if (value is null && opening is not null)
                 return Result("Ready", message: "Sẽ lưu chỉ số đầu kỳ. Nhập chỉ số cuối kỳ khi chốt điện nước.");
+            if (contract is null && value is null && opening is null && !canEnterOpening)
+                return Result("Missing", "METER_IMPORT_NOT_OCCUPIED", "Phòng trống trong kỳ (bỏ qua khi lưu).");
             if (baseline is null)
                 return canEnterOpening
                     ? Result("NeedsReview", "METER_IMPORT_INITIAL_REQUIRED", "Ghi lần đầu. Nhập số đầu kỳ thực tế.")

@@ -138,6 +138,24 @@ function saveFile(blob, filename) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function toFileSlug(value) {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/gi, "d")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function buildExportFilename(propertyName, month, includeAllRooms) {
+  const propSlug = toFileSlug(propertyName);
+  const scopeSlug = includeAllRooms ? "tat-ca-phong" : "khu-tro";
+  return propSlug
+    ? `chi-so-dien-nuoc-${propSlug}-${scopeSlug}-${month}.xlsx`
+    : `chi-so-dien-nuoc-${scopeSlug}-${month}.xlsx`;
+}
+
 function Pagination({ current, total, label, onChange }) {
   if (total <= 1) return null;
   return (
@@ -1152,6 +1170,7 @@ function ManualMeterModal({
 
 function MeterPeriod({
   propertyId,
+  propertyName,
   month,
   onMonthChange,
   onInitialReadings,
@@ -1163,6 +1182,8 @@ function MeterPeriod({
     year >= 2000 && year <= 2100 && billingMonth >= 1 && billingMonth <= 12;
   const [manualRow, setManualRow] = useState(null);
   const [manualSuccess, setManualSuccess] = useState("");
+  const [exportingAll, setExportingAll] = useState(false);
+  const [exportError, setExportError] = useState("");
   const [revision, setRevision] = useState(0);
   const [drafts, setDrafts] = useState({});
   const [open, setOpen] = useState(false);
@@ -1225,31 +1246,80 @@ function MeterPeriod({
     setRevision((value) => value + 1);
   }
 
+  async function handleQuickExport(includeAllRooms) {
+    if (!validPeriod || exportingAll) return;
+    setExportingAll(true);
+    setExportError("");
+    try {
+      const blob = await billingApi.meterImportTemplate(propertyId, {
+        year,
+        month: billingMonth,
+        ...(includeAllRooms ? { includeAllRooms: true } : {}),
+      });
+      saveFile(blob, buildExportFilename(propertyName, month, includeAllRooms));
+    } catch (cause) {
+      setExportError(cause.message || "Không thể xuất file Excel. Vui lòng thử lại.");
+    } finally {
+      setExportingAll(false);
+    }
+  }
+
   return (
     <>
       <header className="meter-period-header">
         <div>
-          <h2 id="meter-import-title">Kỳ ghi chỉ số</h2>
+          <h2 id="meter-import-title">
+            Kỳ ghi chỉ số{propertyName ? ` · ${propertyName}` : ""}
+          </h2>
           <PeriodPicker month={month} disabled={saving} onChange={(value) => {
             setOpen(false);
             onMonthChange(value);
           }} />
         </div>
-        {locked ? (
-          <span className="meter-period-lock" role="status">Đã nhập đủ · Chỉ xem</span>
-        ) : viewAllRooms ? (
-          <span className="meter-period-lock meter-period-lock--readonly" role="status">Tất cả phòng · Chỉ xem</span>
-        ) : (
-          <button className="bill-button bill-button--secondary meter-period-excel" type="button"
-            aria-expanded={showExcel} aria-controls="meter-excel-panel" disabled={saving || checkingLock}
-            onClick={() => {
-              onMonthChange(month);
-              setOpen(!open);
-            }}>
-            <FileSpreadsheet size={17} aria-hidden="true" />{open ? "Đóng nhập Excel" : "Nhập từ Excel"}
-          </button>
-        )}
+        <div className="meter-period-header__actions">
+          {locked ? (
+            <>
+              <span className="meter-period-lock" role="status">Đã nhập đủ · Chỉ xem</span>
+              <button
+                className="bill-button bill-button--secondary"
+                type="button"
+                disabled={saving || exportingAll}
+                onClick={() => handleQuickExport(false)}
+              >
+                <Download size={16} aria-hidden="true" />
+                {exportingAll ? "Đang xuất…" : "Xuất Excel"}
+              </button>
+            </>
+          ) : viewAllRooms ? (
+            <>
+              <span className="meter-period-lock meter-period-lock--readonly" role="status">Tất cả phòng · Chỉ xem</span>
+              <button
+                className="bill-button bill-button--secondary"
+                type="button"
+                disabled={saving || exportingAll}
+                onClick={() => handleQuickExport(true)}
+              >
+                <Download size={16} aria-hidden="true" />
+                {exportingAll ? "Đang xuất…" : "Xuất Excel tất cả phòng"}
+              </button>
+            </>
+          ) : (
+            <button className="bill-button bill-button--secondary meter-period-excel" type="button"
+              aria-expanded={showExcel} aria-controls="meter-excel-panel" disabled={saving || checkingLock}
+              onClick={() => {
+                onMonthChange(month);
+                setOpen(!open);
+              }}>
+              <FileSpreadsheet size={17} aria-hidden="true" />{open ? "Đóng nhập / xuất Excel" : "Nhập / Xuất Excel"}
+            </button>
+          )}
+        </div>
       </header>
+      {exportError && (
+        <p className="bill-error" role="alert">
+          {exportError}
+        </p>
+      )}
       {manualSuccess && (
         <p className="bill-success" role="status">
           {manualSuccess}
@@ -1259,6 +1329,7 @@ function MeterPeriod({
         {open && !locked && !viewAllRooms && (
           <MeterReadingEditor
             propertyId={propertyId}
+            propertyName={propertyName}
             month={month}
             period={{ year, month: billingMonth }}
             onSavingChange={onSavingChange}
@@ -1323,6 +1394,7 @@ function MeterPeriod({
 
 function MeterReadingEditor({
   propertyId,
+  propertyName,
   month,
   period,
   onSavingChange,
@@ -1331,6 +1403,7 @@ function MeterReadingEditor({
   onClose,
 }) {
   const [file, setFile] = useState(null);
+  const [exportScope, setExportScope] = useState("occupied");
   const [rows, setRows] = useState(() => (manualRow ? [manualRow] : null));
   const [edits, setEdits] = useState(() => new Map());
   const [page, setPage] = useState(1);
@@ -1582,55 +1655,95 @@ function MeterReadingEditor({
           : "Với công tơ chưa có chỉ số, điền ô đầu kỳ màu vàng và để trống ô cuối kỳ nếu chưa chốt điện nước. Với công tơ đã có chỉ số, giữ nguyên ô đầu kỳ và nhập ô cuối kỳ."}
       </p>
       {!manualRow && (
-        <div className="meter-import__controls">
-          <button
-            className="bill-button bill-button--secondary"
-            type="button"
-            disabled={!!busy}
-            onClick={() =>
-              run(
-                "download",
-                (signal) =>
-                  billingApi.meterImportTemplate(propertyId, period, signal),
-                (blob) => saveFile(blob, `chi-so-dien-nuoc-${month}.xlsx`),
-              )
-            }
-          >
-            <Download size={17} aria-hidden="true" />{" "}
-            {busy === "download" ? "Đang tải mẫu…" : "Tải mẫu Excel"}
-          </button>
-          <div className="meter-import__file">
-            <label
-              htmlFor="meter-excel-file"
-              className="bill-button bill-button--secondary"
-              aria-disabled={!!busy}
-            >
-              {fileLabel}
-            </label>
-            <input
-              className="meter-import__file-input"
-              id="meter-excel-file"
-              type="file"
-              accept=".xlsx"
-              aria-label="Tệp Excel đã chỉnh"
-              aria-describedby="meter-file-limit"
-              disabled={!!busy}
-              onChange={chooseFile}
-            />
-            <small id="meter-file-limit">
-              {file ? file.name : ".xlsx, tối đa 4 MB"}
-            </small>
+        <>
+          <div className="meter-import__property-banner" role="note">
+            Khu trọ đang chọn: <strong>{propertyName || propertyId}</strong> · Kỳ{" "}
+            <strong>
+              {String(period.month).padStart(2, "0")}/{period.year}
+            </strong>
+            . Hệ thống chỉ xuất và nhập dữ liệu thuộc đúng khu trọ này; tệp của
+            khu trọ hoặc kỳ khác sẽ bị từ chối.
           </div>
-          <button
-            className="bill-button"
-            type="button"
-            disabled={!file || !!busy}
-            onClick={preview}
-          >
-            <Upload size={17} aria-hidden="true" />{" "}
-            {busy === "preview" ? "Đang kiểm tra…" : "Kiểm tra tệp"}
-          </button>
-        </div>
+          <div className="meter-import__controls">
+            <div className="meter-import__export-group">
+              <label className="meter-import__export-label">
+                <span>Phạm vi xuất Excel</span>
+                <select
+                  className="meter-import__export-select"
+                  value={exportScope}
+                  disabled={!!busy}
+                  onChange={(event) => setExportScope(event.target.value)}
+                >
+                  <option value="occupied">Phòng đang thuê (khu trọ này)</option>
+                  <option value="all">Tất cả phòng (khu trọ này)</option>
+                </select>
+              </label>
+              <button
+                className="bill-button bill-button--secondary"
+                type="button"
+                disabled={!!busy}
+                onClick={() => {
+                  const includeAllRooms = exportScope === "all";
+                  run(
+                    "download",
+                    (signal) =>
+                      billingApi.meterImportTemplate(
+                        propertyId,
+                        {
+                          ...period,
+                          ...(includeAllRooms ? { includeAllRooms: true } : {}),
+                        },
+                        signal,
+                      ),
+                    (blob) =>
+                      saveFile(
+                        blob,
+                        buildExportFilename(propertyName, month, includeAllRooms),
+                      ),
+                  );
+                }}
+              >
+                <Download size={17} aria-hidden="true" />{" "}
+                {busy === "download"
+                  ? "Đang xuất Excel…"
+                  : exportScope === "all"
+                    ? "Xuất Excel tất cả phòng"
+                    : "Xuất mẫu Excel khu trọ"}
+              </button>
+            </div>
+            <div className="meter-import__file">
+              <label
+                htmlFor="meter-excel-file"
+                className="bill-button bill-button--secondary"
+                aria-disabled={!!busy}
+              >
+                {fileLabel}
+              </label>
+              <input
+                className="meter-import__file-input"
+                id="meter-excel-file"
+                type="file"
+                accept=".xlsx"
+                aria-label="Tệp Excel đã chỉnh"
+                aria-describedby="meter-file-limit"
+                disabled={!!busy}
+                onChange={chooseFile}
+              />
+              <small id="meter-file-limit">
+                {file ? file.name : ".xlsx, tối đa 4 MB"}
+              </small>
+            </div>
+            <button
+              className="bill-button"
+              type="button"
+              disabled={!file || !!busy}
+              onClick={preview}
+            >
+              <Upload size={17} aria-hidden="true" />{" "}
+              {busy === "preview" ? "Đang kiểm tra…" : "Kiểm tra tệp"}
+            </button>
+          </div>
+        </>
       )}
       {error && (
         <p className="bill-error" role="alert">

@@ -18,7 +18,8 @@ public sealed record MeterImportCell(string Status, decimal? PreviousValue, deci
 public sealed record MeterImportRow(Guid RoomId, string RoomNumber, int? ExcelRow, MeterImportCell Electricity,
     MeterImportCell Water, Guid? ContractId = null, string? ContractCode = null);
 
-public sealed record MeterImportResult(Guid PropertyId, short Year, byte Month, IReadOnlyList<MeterImportRow> Rows);
+public sealed record MeterImportResult(Guid PropertyId, short Year, byte Month, IReadOnlyList<MeterImportRow> Rows,
+    string? PropertyName = null);
 
 public sealed record ParsedMeterImportRow(MeterImportRowInput Input, int ExcelRow,
     string? ElectricityError, string? WaterError);

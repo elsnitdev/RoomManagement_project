@@ -54,6 +54,7 @@ public sealed class MonthlyInvoiceCalculator
         }
 
         var rentAmount = Money(contract.MonthlyRent * days / DateTime.DaysInMonth(year, month));
+        // var rentAmount = Money(contract.MonthlyRent);
         var items = new List<CalculatedInvoiceItem>
         {
             new(InvoiceItemType.Rent, "Tiền phòng", 1, rentAmount, rentAmount, null)

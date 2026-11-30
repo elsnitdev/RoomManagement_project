@@ -557,6 +557,7 @@ export default function App() {
                 initialPropertyId={roomId}
                 initialTab={propertySection}
                 context={roomAction}
+                navigate={navigate}
               />
             </Suspense>
           ) : activeRole === "landlord" && page === "rooms" ? (
