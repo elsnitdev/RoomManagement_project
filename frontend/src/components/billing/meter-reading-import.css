@@ -1,5 +1,49 @@
 .meter-import {
   min-width: 0;
+  padding: clamp(20px, 2.5vw, 28px);
+  font-size: 17px;
+}
+
+.meter-import .bill-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 11px 20px;
+  border-radius: 10px;
+  font-size: 16.5px;
+  font-weight: 650;
+}
+
+.meter-import .bill-field {
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #243b53;
+}
+
+.meter-import .bill-error,
+.meter-import .bill-success,
+.meter-import .bill-empty {
+  padding: 16px 20px;
+  border-radius: 10px;
+  font-size: 18px;
+  line-height: 2;
+}
+
+.meter-import .bill-pagination {
+  gap: 14px;
+  font-size: 16.5px;
+  font-weight: 600;
+}
+
+.meter-import .bill-pagination button {
+  min-height: 46px;
+  padding: 10px 18px;
+  border-radius: 9px;
+  font-size: 16px;
+  font-weight: 650;
 }
 
 .utility-workspace .bill-tabs button,
@@ -8,33 +52,34 @@
 .meter-completion {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
 .meter-period-header {
   justify-content: space-between;
   flex-wrap: wrap;
-  padding: clamp(16px, 2vw, 24px);
-  gap: 16px;
+  padding: clamp(20px, 2.4vw, 28px);
+  gap: 18px;
   background: #f8fafc;
   border: 1px solid #d6e5f6;
-  border-radius: 12px;
+  border-radius: 14px;
 }
 
-.utility-workspace .meter-period-header h2 {
-  margin: 0 0 8px;
-  font-size: 13px;
-  color: #3a5774;
+.utility-workspace .meter-import .meter-period-header h2 {
+  margin: 0 0 12px;
+  font-size: 19px;
+  font-weight: 700;
+  color: #2a4765;
 }
 
 .meter-period-lock {
-  padding: 6px 10px;
+  padding: 10px 16px;
   border: 1px solid #86efac;
-  border-radius: 6px;
+  border-radius: 8px;
   background: #dcfce7;
   color: #166534;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 16px;
+  font-weight: 650;
 }
 
 .meter-period-lock--readonly {
@@ -47,45 +92,45 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 12px;
 }
 
-.meter-import__property-banner {
-  margin: 0 0 12px;
-  padding: 10px 14px;
+.meter-import .meter-import__property-banner {
+  margin: 12px 0 16px;
+  padding: 16px 20px;
   border: 1px solid #bfdbfe;
-  border-radius: 8px;
+  border-radius: 10px;
   background: #eff6ff;
   color: #1e3a8a;
-  font-size: 13.5px;
-  line-height: 1.45;
+  font-size: 16px;
+  line-height: 1.55;
 }
 
 .meter-import__export-group {
   display: flex;
   align-items: flex-end;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 12px;
 }
 
-.meter-import__export-label {
+.meter-import .meter-import__export-label {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #3a5774;
+  gap: 7px;
+  font-size: 15.5px;
+  font-weight: 650;
+  color: #2a4765;
 }
 
-.meter-import__export-select {
-  min-height: 40px;
-  padding: 6px 10px;
-  border: 1px solid #bfcedc;
-  border-radius: 8px;
+.meter-import .meter-import__export-select {
+  min-height: 48px;
+  padding: 9px 14px;
+  border: 1.5px solid #bfcedc;
+  border-radius: 10px;
   background: #fff;
   color: #0f172a;
   font: inherit;
-  font-size: 13.5px;
+  font-size: 16.5px;
 }
 
 .meter-period-picker {
@@ -93,23 +138,24 @@
   width: fit-content;
   max-width: 100%;
   gap: 0;
-  background: white;
-  border: 1px solid #bed1e4;
-  border-radius: 10px;
+  background: #fff;
+  border: 1.5px solid #bed1e4;
+  border-radius: 12px;
 }
 
 .meter-period-picker button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 44px;
-  min-width: 44px;
-  padding: 0 8px;
+  min-height: 52px;
+  min-width: 52px;
+  padding: 0 14px;
   border: 0;
-  border-radius: 9px;
+  border-radius: 10px;
   background: transparent;
-  color: #234669;
+  color: #1e3f63;
   font: inherit;
+  font-size: 18px;
   cursor: pointer;
 }
 
@@ -125,51 +171,61 @@
 .meter-period-picker .meter-period-picker__trigger {
   border-inline: 1px solid #e0e9f3;
   border-radius: 0;
-  gap: 8px;
+  padding-inline: 20px;
+  gap: 10px;
+  font-size: 19px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
 .meter-period-picker__panel {
   position: absolute;
-  top: calc(100% + 7px);
+  top: calc(100% + 8px);
   left: 0;
   width: 100%;
-  min-width: 220px;
-  z-index: 4;
-  padding: 12px;
+  min-width: 300px;
+  z-index: 6;
+  padding: 18px;
   border: 1px solid #c8d8e7;
-  border-radius: 12px;
+  border-radius: 14px;
   background: #fff;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
 }
 
 .meter-period-picker__panel label {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 8px;
-  font-size: 13px;
-  font-weight: 650;
+  margin-bottom: 12px;
+  font-size: 16.5px;
+  font-weight: 700;
+  color: #1e354d;
 }
 
 .meter-period-picker__panel select {
-  min-height: 44px;
-  padding: 4px 8px;
-  background: white;
+  min-height: 46px;
+  padding: 6px 14px;
+  background: #fff;
   color: inherit;
-  border: 1px solid #bfcedc;
-  border-radius: 7px;
+  border: 1.5px solid #bfcedc;
+  border-radius: 9px;
   font: inherit;
+  font-size: 16.5px;
+  font-weight: 600;
 }
 
 .meter-period-picker__months {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
 }
 
 .meter-period-picker__months button {
-  font-size: 13px;
-  padding-inline: 3px;
+  min-height: 46px;
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 600;
+  padding-inline: 6px;
 }
 
 .meter-period-picker__months button[aria-pressed="true"] {
@@ -178,13 +234,15 @@
   font-weight: 700;
 }
 
-.utility-workspace .meter-import__list {
-  margin-top: 24px;
-  gap: 12px;
+.utility-workspace .meter-import .meter-import__list {
+  margin-top: 26px;
+  gap: 16px;
 }
 
-.utility-workspace #meter-list-title {
-  font-size: 18px;
+.utility-workspace .meter-import #meter-list-title {
+  font-size: 24px;
+  font-weight: 750;
+  color: #1e354d;
 }
 
 .meter-import__list .meter-import__filters {
@@ -193,21 +251,21 @@
 
 .meter-completion {
   flex-wrap: wrap;
-  font-size: 13px;
+  font-size: 16.5px;
   font-variant-numeric: tabular-nums;
 }
 
 .meter-completion span {
-  padding: 5px 10px;
-  border-radius: 6px;
+  padding: 9px 16px;
+  border-radius: 8px;
   background: #f1f5f9;
-  color: #334155;
-  font-weight: 600;
+  color: #1e293b;
+  font-weight: 650;
 }
 
 .meter-completion span:last-child {
   background: #fef3c7;
-  color: #b45309;
+  color: #92400e;
 }
 
 .meter-completion .meter-completion__readonly {
@@ -215,139 +273,164 @@
   color: #0369a1;
 }
 
-.utility-workspace .meter-import__list .meter-import__table-wrap {
-  max-height: min(65vh, 640px);
+.utility-workspace .meter-import .meter-import__list .meter-import__table-wrap {
+  max-height: min(74vh, 780px);
   overflow: auto;
-  border-color: #cbd5e1;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 12px;
   box-shadow: none;
 }
 
-.utility-workspace .meter-import__table--list {
-  min-width: 780px;
+.utility-workspace .meter-import .bill-table.meter-import__table--list {
+  min-width: 1020px;
   border-collapse: separate;
   border-spacing: 0;
   table-layout: auto;
+  font-size: 17.5px;
 }
 
-.utility-workspace .meter-import__table--list :is(th, td) {
-  padding: 10px 12px;
+.utility-workspace .meter-import .bill-table.meter-import__table--list :is(th, td) {
+  padding: 15px 16px;
   border-bottom: 1px solid #e2e8f0;
   border-inline-end: 1px solid #e2e8f0;
+  vertical-align: middle;
 }
 
-.utility-workspace .meter-import__table--list :is(th, td):last-child {
+.utility-workspace .meter-import .bill-table.meter-import__table--list :is(th, td):last-child {
   border-inline-end: 0;
 }
 
-.utility-workspace .meter-import__table--list tbody tr:last-child>* {
+.utility-workspace .meter-import .bill-table.meter-import__table--list tbody tr:last-child>* {
   border-bottom: 0;
 }
 
-.utility-workspace .meter-import__table--list thead th {
+.utility-workspace .meter-import .bill-table.meter-import__table--list thead th {
   position: sticky;
   top: 0;
   z-index: 2;
-  border-bottom-color: #cbd5e1;
+  border-bottom: 1.5px solid #cbd5e1;
   background: #f8fafc;
-  color: #334155;
-  font-size: 13px;
-  font-weight: 650;
+  color: #1e293b;
+  font-size: 16.5px;
+  font-weight: 700;
   letter-spacing: normal;
   text-transform: none;
 }
 
-.utility-workspace .meter-import__table--list th:first-child {
+.utility-workspace .meter-import .bill-table.meter-import__table--list th:first-child {
   position: sticky;
   inset-inline-start: 0;
   z-index: 1;
-  min-width: 92px;
+  min-width: 164px;
 }
 
-.utility-workspace .meter-import__table--list thead th:first-child {
+.utility-workspace .meter-import .bill-table.meter-import__table--list thead th:first-child {
   z-index: 3;
 }
 
-.utility-workspace .meter-import__table--list tbody tr {
-  background: #f5fff7;
+.utility-workspace .meter-import .bill-table.meter-import__table--list tbody tr {
+  background: #f5fdf7;
 }
 
-.utility-workspace .meter-import__table--list tbody tr.row-incomplete {
-  background: #edb5b491;
+.utility-workspace .meter-import .bill-table.meter-import__table--list tbody tr:hover {
+  background: #ebfaef;
 }
 
-.utility-workspace .meter-import__table--list tbody th {
+.utility-workspace .meter-import .bill-table.meter-import__table--list tbody tr.row-incomplete {
+  background: #fff5f5;
+}
+
+.utility-workspace .meter-import .bill-table.meter-import__table--list tbody tr.row-incomplete:hover {
+  background: #ffebeb;
+}
+
+.utility-workspace .meter-import .bill-table.meter-import__table--list tbody th {
   background: inherit;
 }
 
-.utility-workspace .row-incomplete .meter-import__room {
-  box-shadow: inset 4px 0 0 #f59e0b;
+.utility-workspace .meter-import .row-incomplete .meter-import__room {
+  box-shadow: inset 5px 0 0 #f59e0b;
 }
 
-.utility-workspace .meter-import__table--list td.meter-opening {
-  color: #64748b;
+.utility-workspace .meter-import .bill-table.meter-import__table--list td.meter-opening {
+  color: #475569;
+  font-size: 18px;
+  font-weight: 600;
 }
 
-.meter-import__table--list .meter-import__value {
+.meter-import .meter-import__table--list .meter-import__value {
   text-align: end;
 }
 
-.meter-import__table--list .meter-usage {
-  font-weight: 650;
-  min-width: 104px;
+.meter-import .meter-import__table--list .meter-usage {
+  font-size: 17.5px;
+  font-weight: 700;
+  min-width: 156px;
+  color: #1e293b;
 }
 
-.meter-inline-input {
+.meter-import .meter-inline-input {
   box-sizing: border-box;
   width: 100%;
-  min-width: 100px;
-  min-height: 38px;
-  padding: 6px 8px;
+  min-width: 138px;
+  min-height: 48px;
+  padding: 9px 12px;
   border: 1.5px solid #cbd5e1;
-  border-radius: 6px;
+  border-radius: 8px;
   background: #fff;
   color: #0f172a;
   font: inherit;
+  font-size: 18.5px;
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
   text-align: end;
 }
 
-.meter-inline-input.is-empty {
-  border: 1.5px solid;
-  background: #ffaeae;
+.meter-import .meter-inline-input.is-empty {
+  border: 1.5px solid #e11d48;
+  background: #ffe4e6;
+  color: #0f172a;
 }
 
-.meter-inline-input.is-empty::placeholder {
-  color: #000000;
+.meter-import .meter-inline-input.is-empty::placeholder {
+  color: #9f1239;
+  font-size: 16px;
+  font-weight: 500;
   opacity: 1;
 }
 
-.meter-inline-input.is-filled {
-  border-color: #000000;
-  background: #d1f7cdb0;
-  color: #175c00;
+.meter-import .meter-inline-input.is-filled {
+  border: 1.5px solid #16a34a;
+  background: #dcfce7;
+  color: #14532d;
 }
 
-.meter-inline-input.is-invalid {
-  border-color: #dc2626;
+.meter-import .meter-inline-input.is-invalid {
+  border: 2px solid #dc2626;
   background: #fee2e2;
   color: #991b1b;
 }
 
-.meter-inline-input:focus:not([readonly]) {
-  border: 1.5px solid #2563eb;
-  outline: 1px solid #2563eb;
-  outline-offset: -1px;
+.meter-import .meter-inline-input:focus:not([readonly]) {
+  border: 2px solid #2563eb;
+  outline: 2px solid rgba(37, 99, 235, 0.2);
+  outline-offset: 0;
   background: #fff;
+  color: #0f172a;
 }
 
-.meter-inline-input:disabled {
+.meter-import .meter-inline-input:disabled {
   cursor: default;
+  opacity: 0.72;
 }
 
-.utility-workspace .meter-import__table--list .meter-inline-error {
+.utility-workspace .meter-import .bill-table.meter-import__table--list .meter-inline-error {
   display: block;
-  margin-top: 4px;
-  color: #991b1b;
+  margin-top: 6px;
+  color: #b91c1c;
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.4;
   text-align: start;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -356,37 +439,47 @@
 .meter-row-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
 
-.meter-row-action {
-  min-height: 38px;
-  padding: 7px 10px;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
+.meter-import .meter-row-action {
+  min-height: 46px;
+  padding: 10px 16px;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 8px;
   color: #1e40af;
   background: #fff;
   font: inherit;
-  font-weight: 600;
+  font-size: 16px;
+  font-weight: 650;
   cursor: pointer;
+  white-space: nowrap;
 }
 
-.meter-row-action:hover:not(:disabled) {
+.meter-import .meter-row-action:hover:not(:disabled) {
   background: #eff6ff;
+  border-color: #93c5fd;
 }
 
-.meter-row-action:focus-visible {
+.meter-import .meter-row-action:focus-visible {
   outline: 2px solid #2563eb;
   outline-offset: 2px;
 }
 
-.meter-row-action:disabled {
+.meter-import .meter-row-action:disabled {
   color: #64748b;
   background: #f1f5f9;
+  border-color: #dbe3ec;
   cursor: default;
 }
 
-.meter-row-action.meter-incomplete-filter[aria-pressed="true"] {
+.meter-import .meter-row-action.meter-incomplete-filter {
+  min-height: 48px;
+  padding: 10px 18px;
+  border-radius: 10px;
+}
+
+.meter-import .meter-row-action.meter-incomplete-filter[aria-pressed="true"] {
   background: #fef3c7;
   border-color: #f59e0b;
   color: #92400e;
@@ -394,20 +487,20 @@
 
 @media (max-width: 620px) {
   .utility-workspace .bill-tabs button {
-    padding: 10px 8px;
+    padding: 12px 10px;
   }
 
   .utility-workspace .meter-period-header {
-    padding: 12px;
+    padding: 16px;
   }
 
   .meter-period-picker__trigger span {
-    font-size: 14px;
+    font-size: 17px;
   }
 
-  .meter-inline-input,
-  .meter-row-action {
-    min-height: 44px;
+  .meter-import .meter-inline-input,
+  .meter-import .meter-row-action {
+    min-height: 48px;
   }
 }
 
@@ -420,7 +513,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
 }
 
 .meter-import__heading,
@@ -432,17 +525,19 @@
   align-items: end;
 }
 
-.meter-import__summary {
-  margin: 5px 0 0;
+.meter-import .meter-import__summary {
+  margin: 8px 0 0;
   color: #475569;
+  font-size: 16px;
+  line-height: 1.55;
 }
 
 .meter-import__controls {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr) max-content;
-  gap: 10px 12px;
-  align-items: start;
-  margin: 14px 0 0;
+  gap: 12px 14px;
+  align-items: end;
+  margin: 16px 0 0;
 }
 
 .meter-import__file {
@@ -450,14 +545,15 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 10px;
+  gap: 8px 12px;
   min-width: 0;
 }
 
-.meter-import__file small {
+.meter-import .meter-import__file small {
   min-width: 0;
   overflow-wrap: anywhere;
   color: #475569;
+  font-size: 15.5px;
 }
 
 .meter-import__file>label {
@@ -477,17 +573,19 @@
   clip-path: inset(50%);
 }
 
-.meter-import__field input,
-.meter-import__field select {
+.meter-import .bill-field.meter-import__field input,
+.meter-import .bill-field.meter-import__field select {
   width: 100%;
-  min-width: 0;
-  min-height: 40px;
-  padding: 7px 10px;
-  border: 1px solid #94a3b8;
-  border-radius: 8px;
+  min-width: 240px;
+  min-height: 48px;
+  padding: 10px 14px;
+  border: 1.5px solid #94a3b8;
+  border-radius: 10px;
   background: #fff;
-  color: #21384f;
+  color: #1e293b;
   font: inherit;
+  font-size: 16.5px;
+  font-weight: 500;
 }
 
 .meter-import__field input:focus-visible,
@@ -501,68 +599,93 @@
 .meter-import__list,
 .meter-import__preview {
   display: grid;
-  gap: 12px;
-  margin-top: 16px;
+  gap: 16px;
+  margin-top: 20px;
   min-width: 0;
 }
 
 .meter-import__excel {
-  margin-top: 14px;
-  padding: clamp(12px, 3vw, 20px);
-  border: 1px solid #d9e4ef;
-  border-radius: 12px;
+  margin-top: 18px;
+  padding: clamp(18px, 3vw, 26px);
+  border: 1.5px solid #d9e4ef;
+  border-radius: 14px;
   background: #f8fafc;
 }
 
-.meter-import__excel h3,
-.meter-import__toolbar h3 {
+.meter-import .meter-import__excel h3,
+.meter-import .meter-import__toolbar h3 {
   margin: 0;
-  color: #21384f;
-  font-size: 16px;
+  color: #1e354d;
+  font-size: 22px;
+  font-weight: 750;
 }
 
-.meter-import__check {
+.meter-import .meter-import__check {
   display: inline-flex;
-  gap: 8px;
+  gap: 10px;
   align-items: center;
-  color: #475569;
-  font-size: 13px;
-  min-height: 36px;
+  color: #334155;
+  font-size: 16.5px;
+  font-weight: 600;
+  min-height: 44px;
+  cursor: pointer;
 }
 
-.meter-import__table {
+.meter-import .meter-import__check input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--color-primary, #0058e1);
+  cursor: pointer;
+}
+
+.meter-import .bill-table.meter-import__table {
   table-layout: fixed;
   background: #fff;
+  font-size: 16.5px;
 }
 
-.meter-import__table.meter-import__table--preview {
+.meter-import .bill-table.meter-import__table--preview {
   min-width: 0;
 }
 
-.meter-import__table--preview th:first-child {
+.meter-import .bill-table.meter-import__table--preview :is(th, td) {
+  padding: 15px 16px;
+}
+
+.meter-import .bill-table.meter-import__table--preview thead th {
+  font-size: 16px;
+  font-weight: 700;
+  color: #1e293b;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.meter-import .meter-import__table--preview th:first-child {
   width: 24%;
 }
 
-.meter-import__table tbody :is(.meter-import__room, .meter-import__reading, .meter-import__value),
-.meter-import__table thead th {
+.meter-import .meter-import__table tbody :is(.meter-import__room, .meter-import__reading, .meter-import__value),
+.meter-import .meter-import__table thead th {
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
-.meter-import__room {
-  padding: 12px 14px;
+.meter-import .bill-table .meter-import__room {
+  padding: 15px 16px;
   border-bottom: 1px solid #edf2f7;
-  color: #21384f;
+  color: #1e354d;
+  font-size: 18px;
+  font-weight: 700;
   text-align: start;
 }
 
-.meter-import__room small,
-.meter-import__cell-meta small {
+.meter-import .bill-table .meter-import__room small,
+.meter-import .bill-table .meter-import__cell-meta small {
   display: block;
-  margin-top: 4px;
-  color: inherit;
-  font-size: 12px;
-  font-weight: 400;
+  margin-top: 5px;
+  color: #475569;
+  font-size: 15px;
+  font-weight: 500;
 }
 
 .meter-import__value {
@@ -577,21 +700,24 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 12px;
+  gap: 8px 14px;
 }
 
-.meter-import__reading-input {
+.meter-import .meter-import__reading-input {
   display: block;
-  margin-block-start: 3px;
+  margin-block-start: 6px;
   box-sizing: border-box;
-  width: min(100%, 11rem);
-  min-height: 2.25rem;
-  padding: 0.375rem 0.5rem;
-  border: 1px solid #94a3b8;
-  border-radius: 6px;
+  width: min(100%, 14rem);
+  min-height: 46px;
+  padding: 9px 12px;
+  border: 1.5px solid #94a3b8;
+  border-radius: 8px;
   background: #fff;
-  color: #21384f;
+  color: #0f172a;
   font: inherit;
+  font-size: 17.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .meter-import__reading-input:focus-visible {
@@ -599,19 +725,23 @@
   outline-offset: 2px;
 }
 
-.meter-import__previous {
+.meter-import .meter-import__previous {
   color: #475569;
+  font-size: 16px;
 }
 
-.meter-import__previous strong {
-  margin-inline-start: 4px;
-  color: #21384f;
+.meter-import .meter-import__previous strong {
+  margin-inline-start: 6px;
+  color: #1e293b;
+  font-size: 17px;
   font-variant-numeric: tabular-nums;
 }
 
-.meter-import__cell-meta {
-  margin-top: 6px;
+.meter-import .meter-import__cell-meta {
+  margin-top: 8px;
   color: #475569;
+  font-size: 15.5px;
+  line-height: 1.45;
 }
 
 .meter-import__reading[data-state="Missing"],
@@ -640,12 +770,116 @@
 .meter-import__actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 12px;
   justify-content: flex-end;
 }
 
 .meter-import__pagination {
-  margin-top: 0;
+  margin-top: 4px;
+}
+
+/* Manual Meter Reading Modal overrides (higher specificity than billing-live.css) */
+.meter-manual.meter-manual {
+  gap: 20px;
+}
+
+.meter-manual .meter-manual__subtitle {
+  font-size: 16.5px;
+}
+
+.meter-manual .meter-manual-grid {
+  gap: 18px;
+}
+
+.meter-manual .meter-manual-card {
+  gap: 14px;
+  padding: 20px;
+  border-radius: 14px;
+}
+
+.meter-manual .meter-manual-card__icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+}
+
+.meter-manual .meter-manual-card__title strong {
+  font-size: 19px;
+}
+
+.meter-manual .meter-manual-card__title small {
+  font-size: 15px;
+}
+
+.meter-manual .meter-manual-badge {
+  padding: 5px 12px;
+  font-size: 14.5px;
+}
+
+.meter-manual .meter-manual-ref {
+  font-size: 15.5px;
+}
+
+.meter-manual .meter-manual-fields {
+  gap: 14px;
+}
+
+.meter-manual .meter-manual-field {
+  gap: 7px;
+  font-size: 15.5px;
+}
+
+.meter-manual .meter-manual-field input {
+  min-height: 50px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 19px;
+}
+
+.meter-manual .meter-manual-error {
+  font-size: 15px;
+}
+
+.meter-manual .meter-manual-readonly {
+  min-height: 48px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 16.5px;
+}
+
+.meter-manual .meter-manual-readonly strong {
+  font-size: 18px;
+}
+
+.meter-manual .meter-manual-readonly--locked small {
+  font-size: 15px;
+}
+
+.meter-manual .meter-manual-preview {
+  padding: 12px 16px;
+  border-radius: 10px;
+  font-size: 16.5px;
+}
+
+.meter-manual .meter-manual-preview strong {
+  font-size: 18px;
+}
+
+.meter-manual .meter-manual-note {
+  padding: 12px 14px;
+  border-radius: 10px;
+  font-size: 15px;
+}
+
+.meter-manual .meter-manual-confirm {
+  gap: 6px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  font-size: 16px;
+}
+
+.meter-manual .meter-manual-confirm strong {
+  font-size: 17px;
 }
 
 @media (max-width: 620px) {
@@ -659,7 +893,12 @@
   }
 
   .meter-import__filters>label {
-    flex: 1 1 115px;
+    flex: 1 1 140px;
+  }
+
+  .meter-import .bill-field.meter-import__field input,
+  .meter-import .bill-field.meter-import__field select {
+    min-width: 0;
   }
 
   .meter-import__controls {
@@ -668,11 +907,11 @@
   }
 
   .meter-import .meter-import__table :is(th, td) {
-    padding-inline: 6px;
+    padding-inline: 10px;
   }
 
   .meter-import__heading-actions>.bill-field {
-    flex: 1 1 136px;
+    flex: 1 1 140px;
   }
 
   .meter-import__actions .bill-button {

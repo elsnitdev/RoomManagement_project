@@ -93,34 +93,64 @@ public sealed class ContractStore : IContractStore
   public Task<Room?> GetRoomAsync(Guid roomId, CancellationToken ct) =>
       _db.Rooms.AsNoTracking().SingleOrDefaultAsync(r => r.Id == roomId, ct);
 
-  //HasOverlappingContractAsync – Kiểm tra phòng có hợp đồng đang hoạt động bị trùng thời gian hay không.
+  //HasOverlappingContractAsync – Kiểm tra phòng có hợp đồng (trừ đã hủy) bị trùng thời gian hay không.
   /// <inheritdoc />
   private IQueryable<Contract> OverlappingContracts(Contract contract) =>
       _db.Contracts.AsNoTracking().Where(c => c.Id != contract.Id && c.RoomId == contract.RoomId &&
           c.StartDate <= (contract.EndDate ?? DateOnly.MaxValue) &&
-          (c.Status == ContractStatus.PendingTenantConfirmation ||
-           c.Status == ContractStatus.PendingOperatorConfirmation ||
-           c.Status == ContractStatus.PendingStart || c.Status == ContractStatus.PendingCancelSettlement ||
-           c.Status == ContractStatus.Active ||
-           c.Status == ContractStatus.PendingMoveOut || c.Status == ContractStatus.PendingSettlement) &&
-          (c.Status == ContractStatus.PendingSettlement && c.HandoverOn != null
+          c.Status != ContractStatus.Cancelled &&
+          ((c.Status == ContractStatus.PendingSettlement ||
+            c.Status == ContractStatus.Expired ||
+            c.Status == ContractStatus.Terminated) && c.HandoverOn != null
               ? c.HandoverOn >= contract.StartDate
               : c.EndDate == null || c.EndDate >= contract.StartDate));
 
   public Task<bool> HasOverlappingContractAsync(Contract contract, CancellationToken ct) =>
       OverlappingContracts(contract).AnyAsync(ct);
 
-  private async Task ThrowIfRoomUnavailableAsync(Contract contract, RoomStatus roomStatus, CancellationToken ct)
+  private async Task ThrowIfPeriodOverlapsAsync(Contract contract, CancellationToken ct)
   {
     var conflict = await OverlappingContracts(contract)
         .OrderBy(c => c.StartDate).ThenBy(c => c.ContractCode)
         .Select(c => new ContractConflictInfo(c.Id, c.ContractCode, c.StartDate,
-            c.Status == ContractStatus.PendingSettlement && c.HandoverOn != null ? c.HandoverOn : c.EndDate))
+            (c.Status == ContractStatus.PendingSettlement ||
+             c.Status == ContractStatus.Expired ||
+             c.Status == ContractStatus.Terminated) && c.HandoverOn != null
+                ? c.HandoverOn
+                : c.EndDate))
         .FirstOrDefaultAsync(ct);
     if (conflict is not null)
       throw new BusinessException(BusinessErrorType.Conflict, "CONTRACT_PERIOD_OVERLAP",
           $"Thời gian thuê trùng với hợp đồng {conflict.Code}.",
           conflictingContract: conflict);
+  }
+
+  private async Task ThrowIfBackdatedRatesMissingAsync(Guid propertyId, DateOnly startDate, CancellationToken ct)
+  {
+    var today = RoomManagement.Business.Services.VietnamDate.Today;
+    var currentMonth = new DateOnly(today.Year, today.Month, 1);
+    var startMonth = new DateOnly(startDate.Year, startDate.Month, 1);
+    if (startMonth >= currentMonth) return;
+
+    var hasElectricity = await _db.UtilityRates.AsNoTracking().AnyAsync(r =>
+        r.PropertyId == propertyId && r.UtilityType == UtilityType.Electricity &&
+        r.EffectiveFrom <= startMonth && (r.EffectiveTo == null || r.EffectiveTo >= startMonth), ct);
+    var hasWater = await _db.UtilityRates.AsNoTracking().AnyAsync(r =>
+        r.PropertyId == propertyId && r.UtilityType == UtilityType.Water &&
+        r.EffectiveFrom <= startMonth && (r.EffectiveTo == null || r.EffectiveTo >= startMonth), ct);
+
+    if (hasElectricity && hasWater) return;
+
+    var missing = new List<string>();
+    if (!hasElectricity) missing.Add("điện");
+    if (!hasWater) missing.Add("nước");
+    throw new BusinessException(BusinessErrorType.Validation, "CONTRACT_UTILITY_RATE_MISSING",
+        $"Không thể đặt ngày bắt đầu ở kỳ {startMonth:MM/yyyy} vì khu trọ chưa có đơn giá {string.Join(" và ", missing)} có hiệu lực từ ngày {startMonth:dd/MM/yyyy}. Hãy cấu hình đơn giá trước hoặc chọn ngày bắt đầu từ tháng hiện tại.");
+  }
+
+  private async Task ThrowIfRoomUnavailableAsync(Contract contract, RoomStatus roomStatus, CancellationToken ct)
+  {
+    await ThrowIfPeriodOverlapsAsync(contract, ct);
     if (roomStatus != RoomStatus.Available)
       throw new BusinessException(BusinessErrorType.Conflict, "CONTRACT_ROOM_UNAVAILABLE",
           "Phòng không khả dụng để gửi đề nghị hợp đồng.");
@@ -1358,6 +1388,9 @@ public sealed class ContractStore : IContractStore
       throw new BusinessException(BusinessErrorType.NotFound,
           "ROOM_NOT_FOUND", "Không tìm thấy phòng trong khu trọ.");
 
+    await ThrowIfPeriodOverlapsAsync(contract, ct);
+    await ThrowIfBackdatedRatesMissingAsync(propertyId, contract.StartDate, ct);
+
     var members = creation.Members;
     if (members is not null)
     {
@@ -1967,6 +2000,7 @@ public sealed class ContractStore : IContractStore
     if (wasSent)
     {
       await ThrowIfRoomUnavailableAsync(tracked, room.Status, ct);
+      await ThrowIfBackdatedRatesMissingAsync(room.PropertyId, tracked.StartDate, ct);
       tracked.Status = ContractStatus.Draft;
       tracked.OfferResponseDeadline = null;
       tracked.OfferResponseTimedOutAt = null;
@@ -1991,6 +2025,11 @@ public sealed class ContractStore : IContractStore
       });
       await NotifyOfferOutcomeAsync(tracked, "ContractOfferWithdrawn", "Đề nghị được thu hồi để chỉnh sửa",
           $"Phiên bản {tracked.OfferVersion} của hợp đồng {tracked.ContractCode} đã được thu hồi. Chủ trọ có thể gửi phiên bản mới.", actorUserId, ct);
+    }
+    else
+    {
+      await ThrowIfPeriodOverlapsAsync(tracked, ct);
+      await ThrowIfBackdatedRatesMissingAsync(room.PropertyId, tracked.StartDate, ct);
     }
 
     await SaveAsync(ct);

@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { EDITABLE_ITEM_TYPES, formatDateVN, formatMoney, formatSignedMoney, listContractPeriods, todayVN } from './earlyExitHelpers'
+import PriorPeriodReviewModal from './PriorPeriodReviewModal'
+import { EDITABLE_ITEM_TYPES, computeInvoicePreviewTotal, formatDateVN, formatMoney, formatSignedMoney, listContractPeriods, todayVN } from './earlyExitHelpers'
 
 const EXTRA_TYPE_LABELS = {
   Damage: 'Phí sửa chữa / hư hỏng',
@@ -8,10 +9,11 @@ const EXTRA_TYPE_LABELS = {
 }
 
 export default function Step2Invoices({
-  propertyId, contract, period, handoverOn, missingMonthlyPeriods,
+  propertyId, contract, period, handoverOn, invoices = [], missingMonthlyPeriods,
   monthly, currentDetail, currentPreview, previewLoading, previewError,
   oneOffs, allowed, busy,
-  onCreateDraft, onAddMonthlyItem, onRemoveMonthlyItem, onCreateOneOff, onCancelOneOff, onIssueDrafts, onQuickIssuePriorPeriod,
+  onCreateDraft, onAddMonthlyItem, onRemoveMonthlyItem, onCreateOneOff, onCancelOneOff, onIssueDrafts,
+  onSavePriorPeriodDraft, onIssuePriorPeriod,
   onBack, onNext, onRefresh,
 }) {
   const [showExtra, setShowExtra] = useState(false)
@@ -23,17 +25,17 @@ export default function Step2Invoices({
   const [confirmExtra, setConfirmExtra] = useState(false)
   const [confirmDeleteItemId, setConfirmDeleteItemId] = useState(null)
   const [confirmDeleteOneOffId, setConfirmDeleteOneOffId] = useState(null)
+  const [reviewingPeriod, setReviewingPeriod] = useState(null)
 
   const allPeriods = listContractPeriods(contract.startDate, period)
   const finalKey = `${String(period.month).padStart(2, '0')}/${period.year}`
   const missingSet = new Set(missingMonthlyPeriods)
+  const findPriorDraft = p => invoices.find(
+    r => r.contractId === contract.id && r.type === 'Monthly' && r.billingYear === p.year && r.billingMonth === p.month && r.status === 'Draft',
+  )
   const finalIssued = monthly?.status === 'Issued'
   const items = currentDetail?.items || currentPreview?.items || []
-  const finalTotal = Number(
-    currentDetail?.summary?.effectiveTotal ??
-    currentDetail?.summary?.baseTotal ??
-    currentPreview?.totalAmount ?? 0,
-  )
+  const finalTotal = computeInvoicePreviewTotal({ detail: currentDetail, preview: currentPreview })
   const draftOneOffs = oneOffs.filter(r => r.status === 'Draft')
 
   const parsedAmount = Number(extraAmount)
@@ -112,15 +114,16 @@ export default function Step2Invoices({
           {allPeriods.map(p => {
             const isFinal = p.key === finalKey
             const isMissing = missingSet.has(p.key)
+            const priorDraft = !isFinal && isMissing ? findPriorDraft(p) : null
             const tagCls = isFinal
               ? (finalIssued ? '' : 'ee-period-tag--current')
-              : (isMissing ? 'ee-period-tag--missing' : '')
+              : (priorDraft ? 'ee-period-tag--draft' : isMissing ? 'ee-period-tag--missing' : '')
             const dotCls = isFinal
               ? (finalIssued ? 'ee-period-dot--ok' : 'ee-period-dot--current')
-              : (isMissing ? 'ee-period-dot--missing' : 'ee-period-dot--ok')
+              : (priorDraft ? 'ee-period-dot--draft' : isMissing ? 'ee-period-dot--missing' : 'ee-period-dot--ok')
             const statusText = isFinal
               ? (finalIssued ? 'Đã phát hành' : 'Kỳ cuối')
-              : (isMissing ? 'Thiếu hóa đơn' : 'Đã phát hành')
+              : (priorDraft ? 'Bản nháp' : isMissing ? 'Thiếu hóa đơn' : 'Đã phát hành')
             return (
               <div key={p.key} className={`ee-period-tag ${tagCls}`}>
                 <span className={`ee-period-dot ${dotCls}`} aria-hidden="true" />
@@ -129,11 +132,11 @@ export default function Step2Invoices({
                 {!isFinal && isMissing && (
                   <button
                     type="button"
-                    className="contract-button contract-button--primary ee-btn-compact"
+                    className="contract-button contract-button--secondary ee-btn-compact"
                     disabled={busy}
-                    onClick={() => onQuickIssuePriorPeriod(p)}
+                    onClick={() => setReviewingPeriod(p)}
                   >
-                    Lập &amp; phát hành
+                    Rà soát &amp; phát hành
                   </button>
                 )}
               </div>
@@ -377,7 +380,7 @@ export default function Step2Invoices({
                     <span className="ee-text-muted">({isDraft ? 'Nháp' : 'Đã phát hành'})</span>
                   </span>
                   <div className="ee-sublist__right">
-                    <strong>{formatMoney(row.effectiveTotal ?? row.baseTotal)}</strong>
+                    <strong>{formatMoney(isDraft ? row.baseTotal : (row.effectiveTotal ?? row.baseTotal))}</strong>
                     {isDraft && (
                       confirmingDelete ? (
                         <span className="ee-inline-confirm">
@@ -441,6 +444,16 @@ export default function Step2Invoices({
           )}
         </div>
       </div>
+      <PriorPeriodReviewModal
+        propertyId={propertyId}
+        contract={contract}
+        period={reviewingPeriod}
+        existingDraft={reviewingPeriod ? findPriorDraft(reviewingPeriod) : null}
+        busy={busy}
+        onClose={() => setReviewingPeriod(null)}
+        onSaveDraft={onSavePriorPeriodDraft}
+        onIssue={onIssuePriorPeriod}
+      />
     </div>
   )
 }

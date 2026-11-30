@@ -105,7 +105,7 @@
 
 .pm-form-grid .field small {
   color: #73839a;
-  font-size: 11px;
+  font-size: 14px;
   line-height: 1.5
 }
 
@@ -130,7 +130,7 @@
 
 .pm-list-panel,
 .pm-room-panel {
-  padding: 25px
+  padding: 25px;
 }
 
 .pm-toolbar {
@@ -274,7 +274,7 @@
 }
 
 .pm-address {
-  font-size: 12px;
+  font-size: 18px;
   line-height: 1.6;
   color: #566b83;
   min-height: 38px;
@@ -303,7 +303,7 @@
 }
 
 .pm-card-footer>span {
-  font-size: 11px;
+  font-size: 14px;
   color: #9aa8b8
 }
 
@@ -342,7 +342,7 @@
   white-space: nowrap;
   border-radius: 999px;
   padding: 6px 10px;
-  font-size: 11px;
+  font-size: 14px;
   line-height: 1.25;
   font-weight: 700
 }
@@ -419,7 +419,7 @@
 
 .pm-info-grid span {
   display: block;
-  font-size: 11px;
+  font-size: 14px;
   color: #8795a8;
   margin-bottom: 6px
 }
@@ -533,7 +533,7 @@
   color: #1d4ed8;
   padding: 7px 9px;
   border-radius: 6px;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 750
 }
 
@@ -997,7 +997,7 @@
 .pm-detail-field>div>span {
   display: block;
   color: #8899ae;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 750;
   margin: 1px 0 6px
 }
@@ -1061,7 +1061,7 @@
 
 .pm-detail-date span {
   color: #8a9aaf;
-  font-size: 11px;
+  font-size: 14px;
   margin-bottom: 4px
 }
 
@@ -1651,7 +1651,7 @@
   z-index: 1;
   background: #f3f7fc;
   color: #50647f;
-  font-size: 11px;
+  font-size: 14px;
   white-space: nowrap;
 }
 
@@ -1720,7 +1720,7 @@
 }
 
 .pm-batch-edit-panel .field span {
-  font-size: 11px;
+  font-size: 14px;
 }
 
 .pm-batch-edit-empty {
@@ -1761,7 +1761,7 @@
 
 .pm-batch-review-common span {
   color: #61738b;
-  font-size: 11px;
+  font-size: 14px;
 }
 
 .pm-batch-review-common strong {
@@ -2019,7 +2019,8 @@
 }
 
 .pm-property-card__title-wrap {
-  min-width: 0
+  min-width: 0;
+  font-size: 18px;
 }
 
 .pm-property-card h3 {
@@ -2086,7 +2087,7 @@
   background: #f8fafc;
   border: 1px solid #e2eaf2;
   color: #4f6478;
-  font-size: 12px;
+  font-size: 16px;
   font-weight: 600;
   line-height: 1.35
 }
@@ -2356,7 +2357,7 @@
 .pm-billing-stat>span,
 .pm-management-grid>div>span {
   color: #71839c;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 750
 }
 
@@ -2575,7 +2576,7 @@
   border-radius: 999px;
   background: #fff7e7;
   color: #80540d;
-  font-size: 11px;
+  font-size: 14px;
   line-height: 1.4;
   font-weight: 500;
 }

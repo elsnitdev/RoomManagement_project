@@ -170,7 +170,7 @@
 }
 
 .tn-attention-item>span {
-  font-size: 11px;
+  font-size: 14px;
   color: #805b25;
   font-weight: 750
 }
@@ -182,7 +182,7 @@
 }
 
 .tn-attention-item>small {
-  font-size: 11px;
+  font-size: 14px;
   color: #97714c
 }
 
@@ -318,7 +318,7 @@
   max-width: 320px;
   margin: 0;
   color: #8392a5;
-  font-size: 11px;
+  font-size: 14px;
   line-height: 1.5
 }
 
@@ -337,7 +337,7 @@
 }
 
 .tn-section-head>small {
-  font-size: 11px;
+  font-size: 14px;
   color: #8392a5
 }
 
@@ -594,7 +594,7 @@
 .tn-small-note {
   margin: 15px 0 0;
   color: #8290a2;
-  font-size: 11px;
+  font-size: 14px;
   line-height: 1.55
 }
 
@@ -844,7 +844,7 @@
 }
 
 .tn-req-char-count {
-  font-size: 11px;
+  font-size: 14px;
   color: #829ab1;
   font-weight: normal;
 }
@@ -900,7 +900,7 @@
   border-radius: 999px;
   background: #e6f4ea;
   color: #137333;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
   flex: none;
 }
@@ -985,7 +985,7 @@
 }
 
 .tn-req-preset-btn__text small {
-  font-size: 11px;
+  font-size: 14px;
   color: #627d98;
   line-height: 1.35;
   display: -webkit-box;
@@ -1396,7 +1396,7 @@
 }
 
 .tn-req-detail-meta-item small {
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
   color: #627d98;
   text-transform: uppercase;
@@ -1418,7 +1418,7 @@
 }
 
 .tn-req-detail-content-box label {
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
   color: #627d98;
   text-transform: uppercase;
@@ -1476,7 +1476,7 @@
   display: grid;
   gap: 7px;
   color: #41546d;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 750
 }
 
@@ -1560,7 +1560,7 @@
 .tn-notices li p {
   margin: 7px 0 0;
   color: #718298;
-  font-size: 11px;
+  font-size: 14px;
   line-height: 1.5
 }
 
@@ -1776,7 +1776,7 @@
   background: transparent;
   color: #65798f;
   font: inherit;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
   white-space: nowrap;
   cursor: pointer;
@@ -1823,7 +1823,7 @@
   background: transparent;
   color: #245a9c;
   font: inherit;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 750;
   cursor: pointer;
   transition: background .16s, color .16s
@@ -1866,7 +1866,7 @@
   justify-content: space-between;
   gap: 10px;
   padding: 7px 0;
-  font-size: 11px;
+  font-size: 14px;
   color: #66798f
 }
 

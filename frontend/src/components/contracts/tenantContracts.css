@@ -87,7 +87,7 @@
 }
 
 .tc-kpi-card small {
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
   color: #5c728a;
 }
@@ -361,7 +361,7 @@
 }
 
 .tc-list-item__bottom small {
-  font-size: 11px;
+  font-size: 14px;
   color: #6b8096;
 }
 
@@ -454,7 +454,7 @@
   background: #f8fbff;
   color: #1f5b99;
   font: inherit;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
   cursor: pointer;
 }

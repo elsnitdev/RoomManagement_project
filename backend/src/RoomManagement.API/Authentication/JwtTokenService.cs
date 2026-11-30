@@ -32,7 +32,7 @@ public sealed class JwtTokenService
         var token = new JwtSecurityToken(
             issuer: settings.Issuer,
             audience: settings.Audience,
-            claims: new Claim[]
+             claims: new Claim[]
             {
               new Claim(JwtRegisteredClaimNames.Sub, user.Id),
                 new Claim("role", user.Role),

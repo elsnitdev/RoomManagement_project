@@ -47,7 +47,7 @@
   align-items: center;
   gap: 7px;
   color: #25649b;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 500;
   letter-spacing: .12em
 }
@@ -109,7 +109,7 @@
 
 .contract-page label small {
   color: var(--ct-muted);
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 500
 }
 
@@ -269,7 +269,7 @@
 
 .contract-stats small {
   color: var(--ct-muted);
-  font-size: 11px;
+  font-size: 14px;
   white-space: nowrap
 }
 
@@ -359,7 +359,7 @@
 }
 
 .contract-form-footer small {
-  font-size: 11px;
+  font-size: 14px;
   line-height: 1.5;
   color: var(--ct-muted)
 }
@@ -413,7 +413,7 @@
   color: #6e8295;
   padding: 10px 9px;
   font: inherit;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 750;
   white-space: nowrap;
   cursor: pointer;
@@ -508,7 +508,7 @@
   align-items: center;
   gap: 4px;
   color: #9b620d;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700
 }
 
@@ -620,7 +620,7 @@
 }
 
 .contract-facts dt {
-  font-size: 11px;
+  font-size: 14px;
   color: #73889a
 }
 
@@ -660,7 +660,7 @@
 .contract-people-head span {
   background: #eaf2f9;
   color: #37648d;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 500;
   padding: 2px 7px;
   border-radius: 20px
@@ -707,7 +707,7 @@
 }
 
 .contract-people small {
-  font-size: 11px;
+  font-size: 14px;
   line-height: 1.5;
   color: #768a9e;
   margin-top: 3px;
@@ -718,7 +718,7 @@
   border: 0;
   background: transparent;
   color: var(--color-primary, #0058e1);
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
@@ -957,7 +957,7 @@
 
 .tn-contract-intro span {
   color: #2667a0;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 500;
   letter-spacing: .1em
 }
@@ -1001,7 +1001,7 @@
 }
 
 .tn-contract-kicker {
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 500;
   letter-spacing: .06em;
   color: #3377ac;
@@ -1059,7 +1059,7 @@
 }
 
 .tn-contract-facts dt {
-  font-size: 11px;
+  font-size: 14px;
   color: #798da0
 }
 
@@ -1083,7 +1083,7 @@
 }
 
 .tn-contract-people h4 span {
-  font-size: 11px;
+  font-size: 14px;
   color: #306994;
   background: #e9f3fb;
   border-radius: 999px;
@@ -1131,7 +1131,7 @@
 
 .tn-contract-people li small,
 .tn-contract-people>p {
-  font-size: 11px;
+  font-size: 14px;
   color: #778b9d;
   margin-top: 4px
 }

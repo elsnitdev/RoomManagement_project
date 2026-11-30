@@ -59,7 +59,7 @@
 }
 
 .tenant-profile-eyebrow {
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 500;
   letter-spacing: .09em;
   color: #3476a9
@@ -72,7 +72,7 @@
   padding: 7px 11px;
   background: #edf2f6;
   color: #526c81;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700
 }
 
@@ -127,7 +127,7 @@
   padding: 3px 9px;
   background: #edf4fa;
   color: #3274a2;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700
 }
 
@@ -166,7 +166,7 @@
   border-radius: 8px;
   padding: 7px 10px;
   font: inherit;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 750;
   cursor: pointer;
   white-space: nowrap
@@ -186,7 +186,7 @@
 }
 
 .tenant-profile-fact dt {
-  font-size: 11px;
+  font-size: 14px;
   color: #73899a;
   margin-bottom: 5px
 }
@@ -312,7 +312,7 @@
 }
 
 .tenant-profile-history-side span {
-  font-size: 11px;
+  font-size: 14px;
   color: #6b8294;
   font-weight: 700
 }

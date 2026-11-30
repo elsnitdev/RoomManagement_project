@@ -105,7 +105,7 @@
   padding: 6px 10px;
   background: #edf4fa;
   color: #24629a;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 500;
   white-space: nowrap
 }
@@ -224,7 +224,7 @@
 }
 
 .ct-room-option small {
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 500;
   color: #667e94;
   line-height: 1.4
@@ -232,7 +232,7 @@
 
 .ct-room-option b {
   margin-left: auto;
-  font-size: 11px;
+  font-size: 14px;
   color: #16845a;
   white-space: nowrap
 }
@@ -404,7 +404,7 @@
 
 .ct-tenant-list>button span {
   grid-column: 1;
-  font-size: 11px;
+  font-size: 14px;
   color: #657e91
 }
 
@@ -525,7 +525,7 @@
   color: #1b609f;
   border-radius: 8px;
   padding: 7px 9px;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 750;
   cursor: pointer;
   white-space: nowrap
@@ -1036,7 +1036,7 @@
 }
 
 .ct-exit-dialog>header span {
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 500;
   letter-spacing: .09em;
   color: var(--color-secondary-subtext, #b8cff7);
@@ -1723,13 +1723,13 @@
 }
 
 .ct-selected-member__info span {
-  font-size: 11px;
+  font-size: 14px;
   color: #5f7588;
   overflow-wrap: anywhere;
 }
 
 .ct-selected-member__info small {
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
   color: var(--color-primary, #0058e1);
 }
@@ -2122,7 +2122,7 @@
   gap: 5px;
   padding: 3px 8px;
   border-radius: 6px;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 750;
   background: #dbeafe;
   color: #1d4ed8;
@@ -2135,7 +2135,7 @@
   gap: 4px;
   padding: 2px 7px;
   border-radius: 5px;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 600;
   background: #f1f5f9;
   color: #475569;
@@ -2283,7 +2283,7 @@
   background: #eff6fd;
   border: 1px solid #b9d6ef;
   color: #1e609c;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
   line-height: 1.3;
 }
@@ -2331,7 +2331,7 @@
   max-width: 100%;
   padding: 4px 10px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 750;
   line-height: 1.35;
   white-space: nowrap;
@@ -2396,7 +2396,7 @@
 .ct-btn-compact {
   min-height: 32px !important;
   padding: 5px 12px !important;
-  font-size: 11.5px !important;
+  font-size: 14px !important;
   font-weight: 750 !important;
   border-radius: 7px !important;
   line-height: 1.3 !important;
@@ -2492,7 +2492,7 @@
 }
 
 .ct-property-select>span {
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -2648,7 +2648,7 @@
   border-radius: 999px;
   background: #edf4fa;
   color: #243b53;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
@@ -2863,7 +2863,7 @@
   width: max-content;
   border-radius: 7px;
   padding: 4px 8px;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 500;
 }
 

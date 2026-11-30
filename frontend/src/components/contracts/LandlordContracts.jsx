@@ -126,7 +126,7 @@ const newForm = () => ({
   depositAmount: "0",
   depositPaymentStatus: "Unpaid",
   depositPaymentMethod: "Cash",
-  paymentDueDay: "",
+  paymentDueDay: "5",
   tenantId: "",
   tenancyMode: "CoTenancy",
   additionalTenantIds: [],
@@ -1006,6 +1006,10 @@ function LandlordContractsView({
       reportError("Vui lòng chọn Ngày bắt đầu hợp đồng ở Bước 2.");
       return;
     }
+    if (form.startDate < today()) {
+      reportError("Ngày bắt đầu hợp đồng không được trước hôm nay.");
+      return;
+    }
     if (!form.endMonth) {
       reportError("Vui lòng chọn Tháng kết thúc hợp đồng ở Bước 2.");
       return;
@@ -1755,6 +1759,7 @@ function LandlordContractsView({
                       Ngày bắt đầu *
                       <DatePicker
                         value={form.startDate}
+                        min={today()}
                         onChange={(value) =>
                           setForm((current) => ({
                             ...current,
@@ -2447,6 +2452,7 @@ function LandlordContractsView({
                         Ngày bắt đầu
                         <DatePicker
                           value={editForm.startDate}
+                          min={today()}
                           onChange={(value) =>
                             setEditForm((current) => ({
                               ...current,

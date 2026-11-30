@@ -41,6 +41,9 @@ public sealed class ContractService
     if (!await _store.RoomOwnedAsync(propertyId, input.RoomId, owner, ct))
       throw new BusinessException(BusinessErrorType.NotFound,
           "ROOM_NOT_FOUND", "Không tìm thấy phòng trong khu trọ.");
+    if (input.StartDate < VietnamDate.Today)
+      throw new BusinessException(BusinessErrorType.Validation, "CONTRACT_START_DATE_INVALID",
+          "Ngày bắt đầu hợp đồng không được trước hôm nay theo giờ Việt Nam.");
     if (input.EndDate is { } endDate && endDate < VietnamDate.Today)
       throw new BusinessException(BusinessErrorType.Validation, "CONTRACT_END_DATE_INVALID",
           "Ngày kết thúc hợp đồng không được trước hôm nay theo giờ Việt Nam.");
@@ -77,7 +80,7 @@ public sealed class ContractService
       EndDate = input.EndDate,
       MonthlyRent = input.MonthlyRent,
       DepositAmount = input.DepositAmount,
-      PaymentDueDay = input.PaymentDueDay,
+      PaymentDueDay = input.PaymentDueDay ?? 5,
       Note = input.Note?.Trim(),
       Status = ContractStatus.Draft,
       Workflow = ContractWorkflow.Invitation,
@@ -433,6 +436,9 @@ public sealed class ContractService
   {
     var context = await PropertyOperatorAsync(propertyId, ct);
     var contract = await GetAsync(propertyId, contractId, ct);
+    if (input.StartDate < VietnamDate.Today)
+      throw new BusinessException(BusinessErrorType.Validation, "CONTRACT_START_DATE_INVALID",
+          "Ngày bắt đầu hợp đồng không được trước hôm nay theo giờ Việt Nam.");
     if (input.EndDate is not { } end || end < input.StartDate || end < VietnamDate.Today ||
         end.Day != DateTime.DaysInMonth(end.Year, end.Month))
       throw new BusinessException(BusinessErrorType.Validation, "CONTRACT_END_DATE_INVALID",
@@ -443,7 +449,8 @@ public sealed class ContractService
         input.Note is { Length: > 1000 } || input.PaymentDueDay is < 1 or > 31 ||
         !Enum.IsDefined(input.TenancyMode))
       throw new BusinessException(BusinessErrorType.Validation, "CONTRACT_INVALID", "Thông tin hợp đồng không hợp lệ.");
-    return await _store.UpdateOfferTermsSafelyAsync(contract, input, context.ActorUserId, ct);
+    var normalized = input with { PaymentDueDay = input.PaymentDueDay ?? contract.PaymentDueDay ?? 5 };
+    return await _store.UpdateOfferTermsSafelyAsync(contract, normalized, context.ActorUserId, ct);
   }
 
   public Task<Contract> ConfirmOfferByTenantAsync(Guid contractId, string tenantUserId,

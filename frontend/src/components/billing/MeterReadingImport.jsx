@@ -600,14 +600,14 @@ function PeriodPicker({ month, disabled, onChange }) {
         }
       }}>
       <button type="button" aria-label="Tháng trước" disabled={disabled || month <= "2000-01"}
-        onClick={() => choose(shiftBillingMonth(month, -1))}><ChevronLeft size={19} /></button>
+        onClick={() => choose(shiftBillingMonth(month, -1))}><ChevronLeft size={22} /></button>
       <button type="button" className="meter-period-picker__trigger" ref={trigger} disabled={disabled}
         aria-expanded={open} aria-label={`Chọn kỳ ghi chỉ số, tháng ${monthNumber} năm ${year}`}
         onClick={() => setPickerYear(open ? null : year)}>
-        <CalendarDays size={18} /><span>Tháng {monthNumber} / {year}</span><ChevronDown size={15} />
+        <CalendarDays size={21} /><span>Tháng {monthNumber} / {year}</span><ChevronDown size={18} />
       </button>
       <button type="button" aria-label="Tháng sau" disabled={disabled || month >= "2100-12"}
-        onClick={() => choose(shiftBillingMonth(month, 1))}><ChevronRight size={19} /></button>
+        onClick={() => choose(shiftBillingMonth(month, 1))}><ChevronRight size={22} /></button>
       {open && (
         <div className="meter-period-picker__panel">
           <label>Năm
@@ -1040,7 +1040,7 @@ function ManualMeterModal({
                     <span
                       className={`meter-manual-card__icon meter-manual-card__icon--${utility.key}`}
                     >
-                      <IconComp size={17} aria-hidden="true" />
+                      <IconComp size={21} aria-hidden="true" />
                     </span>
                     <div>
                       <strong>{utility.title}</strong>
@@ -1137,7 +1137,7 @@ function ManualMeterModal({
 
                 {showImpactNote && (
                   <div className="meter-manual-note">
-                    <AlertTriangle size={15} aria-hidden="true" />
+                    <AlertTriangle size={18} aria-hidden="true" />
                     <span>
                       {info.cell.message &&
                       info.cell.code !== "METER_IMPORT_VALUE_MISSING"
@@ -1286,7 +1286,7 @@ function MeterPeriod({
                 disabled={saving || exportingAll}
                 onClick={() => handleQuickExport(false)}
               >
-                <Download size={16} aria-hidden="true" />
+                <Download size={19} aria-hidden="true" />
                 {exportingAll ? "Đang xuất…" : "Xuất Excel"}
               </button>
             </>
@@ -1299,7 +1299,7 @@ function MeterPeriod({
                 disabled={saving || exportingAll}
                 onClick={() => handleQuickExport(true)}
               >
-                <Download size={16} aria-hidden="true" />
+                <Download size={19} aria-hidden="true" />
                 {exportingAll ? "Đang xuất…" : "Xuất Excel tất cả phòng"}
               </button>
             </>
@@ -1310,7 +1310,7 @@ function MeterPeriod({
                 onMonthChange(month);
                 setOpen(!open);
               }}>
-              <FileSpreadsheet size={17} aria-hidden="true" />{open ? "Đóng nhập / xuất Excel" : "Nhập / Xuất Excel"}
+              <FileSpreadsheet size={20} aria-hidden="true" />{open ? "Đóng nhập / xuất Excel" : "Nhập / Xuất Excel"}
             </button>
           )}
         </div>
@@ -1703,7 +1703,7 @@ function MeterReadingEditor({
                   );
                 }}
               >
-                <Download size={17} aria-hidden="true" />{" "}
+                <Download size={19} aria-hidden="true" />{" "}
                 {busy === "download"
                   ? "Đang xuất Excel…"
                   : exportScope === "all"
@@ -1739,7 +1739,7 @@ function MeterReadingEditor({
               disabled={!file || !!busy}
               onClick={preview}
             >
-              <Upload size={17} aria-hidden="true" />{" "}
+              <Upload size={19} aria-hidden="true" />{" "}
               {busy === "preview" ? "Đang kiểm tra…" : "Kiểm tra tệp"}
             </button>
           </div>

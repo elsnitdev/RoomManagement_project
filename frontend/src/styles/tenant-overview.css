@@ -186,7 +186,7 @@
   align-items: center;
   padding: 3px 9px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -245,7 +245,7 @@
   border-radius: 999px;
   background: #f1f5f9;
   color: #475569;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
 }
 
@@ -279,7 +279,7 @@
 }
 
 .to-facts dt {
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 600;
   color: #64748b;
 }
@@ -335,7 +335,7 @@
 }
 
 .to-balance-value.is-danger {
-  color: #ca544c;
+  color: #e55147;
 }
 
 .to-billing-meta {

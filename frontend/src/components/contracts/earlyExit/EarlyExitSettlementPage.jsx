@@ -355,15 +355,33 @@ export default function EarlyExitSettlementPage({ propertyId, contractId, naviga
     if (ok) setStep(3)
   }
 
-  async function handleQuickIssuePriorPeriod(targetPeriod) {
-    await runAction(async () => {
-      const priorPreview = await billingApi.preview(propertyId, { contractId, year: targetPeriod.year, month: targetPeriod.month })
+  async function handleSavePriorPeriodDraft({ period: targetPeriod, previewVersion }) {
+    return Boolean(await runAction(
+      () => billingApi.createMonthly(propertyId, {
+        contractId, year: targetPeriod.year, month: targetPeriod.month, previewVersion,
+      }),
+      `Đã lưu bản nháp hóa đơn tháng ${targetPeriod.month}/${targetPeriod.year}.`,
+    ))
+  }
+
+  async function handleIssuePriorPeriod({ period: targetPeriod, draftId, reviewVersion, previewVersion }) {
+    return Boolean(await runAction(async () => {
+      if (draftId) {
+        const version = reviewVersion || (await billingApi.invoice(draftId)).reviewVersion
+        await billingApi.issue(draftId, version)
+        return
+      }
+      const version = previewVersion || (await billingApi.preview(propertyId, {
+        contractId, year: targetPeriod.year, month: targetPeriod.month,
+      })).version
       const created = await billingApi.createMonthly(propertyId, {
-        contractId, year: targetPeriod.year, month: targetPeriod.month, previewVersion: priorPreview.version,
+        contractId, year: targetPeriod.year, month: targetPeriod.month, previewVersion: version,
       })
       const fresh = await billingApi.invoice(created.id)
       await billingApi.issue(created.id, fresh.reviewVersion)
-    }, `Đã lập và phát hành hóa đơn tháng ${targetPeriod.month}/${targetPeriod.year}.`)
+    }, draftId
+      ? `Đã phát hành hóa đơn tháng ${targetPeriod.month}/${targetPeriod.year}.`
+      : `Đã lập và phát hành hóa đơn tháng ${targetPeriod.month}/${targetPeriod.year}.`))
   }
 
   async function handleApplyDeposit(invoiceId, amount, reason) {
@@ -717,6 +735,7 @@ export default function EarlyExitSettlementPage({ propertyId, contractId, naviga
                   contract={contract}
                   period={period}
                   handoverOn={handoverOn}
+                  invoices={invoices}
                   missingMonthlyPeriods={missingMonthlyPeriods}
                   monthly={monthly}
                   currentDetail={monthlyDetail}
@@ -732,7 +751,8 @@ export default function EarlyExitSettlementPage({ propertyId, contractId, naviga
                   onCreateOneOff={handleCreateOneOff}
                   onCancelOneOff={handleCancelOneOff}
                   onIssueDrafts={handleIssueDrafts}
-                  onQuickIssuePriorPeriod={handleQuickIssuePriorPeriod}
+                  onSavePriorPeriodDraft={handleSavePriorPeriodDraft}
+                  onIssuePriorPeriod={handleIssuePriorPeriod}
                   onBack={() => setStep(1)}
                   onNext={() => setStep(3)}
                   onRefresh={() => setRevision(v => v + 1)}

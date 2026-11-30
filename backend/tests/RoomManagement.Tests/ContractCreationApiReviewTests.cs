@@ -158,8 +158,12 @@ public sealed class ContractCreationApiReviewTests
             return json;
         }
         var first = await Call("HD-01", "Create without deposit", path, Input("REVIEW-NO-DEPOSIT"), 201);
-        await Call("HD-02", "Create with unpaid deposit", path, Input("REVIEW-UNPAID", 3000000), 201);
-        var paid = Input("REVIEW-PAID", 3000000); paid["depositPaymentStatus"] = "Paid"; paid["depositPaymentMethod"] = "Cash";
+        var unpaid = Input("REVIEW-UNPAID", 3000000);
+        unpaid["startDate"] = end.AddDays(1); unpaid["endDate"] = end.AddDays(1).AddMonths(1).AddDays(-1);
+        await Call("HD-02", "Create with unpaid deposit", path, unpaid, 201);
+        var paid = Input("REVIEW-PAID", 3000000);
+        paid["startDate"] = end.AddDays(1).AddMonths(1); paid["endDate"] = end.AddDays(1).AddMonths(2).AddDays(-1);
+        paid["depositPaymentStatus"] = "Paid"; paid["depositPaymentMethod"] = "Cash";
         await Call("HD-03", "Create with paid deposit", path, paid, 201);
         var invalid = Input("REVIEW-BAD-DATES"); invalid["endDate"] = start.AddDays(-1);
         await Call("HD-04A", "End before start", path, invalid, 400);
@@ -169,12 +173,10 @@ public sealed class ContractCreationApiReviewTests
         await Call("HD-04C", "Missing code", path, invalid, 400);
         invalid = Input("REVIEW-NEGATIVE"); invalid["monthlyRent"] = -1;
         await Call("HD-04D", "Negative rent", path, invalid, 400);
-        await Call("HD-05A", "Second draft same room and period", path, Input("REVIEW-SECOND-DRAFT"), 201);
+        await Call("HD-05A", "Second draft same room and period blocked", path, Input("REVIEW-SECOND-DRAFT"), 409);
         var firstId = first!.Value.GetProperty("data").GetProperty("id").GetGuid();
         await Call("HD-05B", "Send first invitation", path + $"/{firstId}/send-offer", null, 200);
-        var third = await Call("HD-05C", "Create draft while room reserved", path, Input("REVIEW-RESERVED"), 201);
-        if (third?.TryGetProperty("data", out var thirdData) == true)
-            await Call("HD-05D", "Send overlapping invitation", path + $"/{thirdData.GetProperty("id").GetGuid()}/send-offer", null, 409);
+        await Call("HD-05C", "Create draft while room reserved blocked", path, Input("REVIEW-RESERVED"), 409);
         await SignInAsync(client, tenantAccounts[0].Phone, "Password123!");
         var offer = await client.GetFromJsonAsync<JsonElement>($"/api/me/contracts/{firstId}");
         var details = offer.GetProperty("data");
@@ -185,13 +187,6 @@ public sealed class ContractCreationApiReviewTests
         await Call("HD-08B", "Unauthenticated creation", path, Input("REVIEW-ANON"), 401);
         client.DefaultRequestHeaders.Authorization = ownerAuth;
         await Call("HD-08C", "Owner uses foreign property", $"/api/properties/{Guid.NewGuid()}/contracts", Input("REVIEW-FOREIGN"), 404);
-        invalid = Input("REVIEW-BAD-MEMBER"); invalid["members"] = new[] { new { userId = "missing-user", isContactPerson = true } };
-        await Call("HD-07A", "Unknown member rolls back creation", path, invalid, 404);
-        invalid = Input("REVIEW-FAMILY"); invalid["tenancyMode"] = "PrimaryTenantWithFamily";
-        invalid["members"] = tenantIds.Take(2).Select((id, n) => new { userId = id, isContactPerson = n == 0 }).ToArray();
-        await Call("HD-07B", "Family mode with multiple named tenants", path, invalid, 400);
-        invalid = Input("REVIEW-ZERO-PAID"); invalid["depositPaymentStatus"] = "Paid"; invalid["depositPaymentMethod"] = "Cash";
-        await Call("HD-03B", "Zero deposit marked paid", path, invalid, 400);
         var extraRoomId = Guid.NewGuid();
         using (var scope = factory.Services.CreateScope())
         {
@@ -200,21 +195,31 @@ public sealed class ContractCreationApiReviewTests
                 BasePrice = 3000000, Status = RoomStatus.Available, CreatedAt = DateTime.UtcNow });
             await db.SaveChangesAsync();
         }
+        invalid = Input("REVIEW-BAD-MEMBER"); invalid["roomId"] = extraRoomId;
+        invalid["members"] = new[] { new { userId = "missing-user", isContactPerson = true } };
+        await Call("HD-07A", "Unknown member rolls back creation", path, invalid, 404);
+        invalid = Input("REVIEW-FAMILY"); invalid["roomId"] = extraRoomId;
+        invalid["tenancyMode"] = "PrimaryTenantWithFamily";
+        invalid["members"] = tenantIds.Take(2).Select((id, n) => new { userId = id, isContactPerson = n == 0 }).ToArray();
+        await Call("HD-07B", "Family mode with multiple named tenants", path, invalid, 400);
+        invalid = Input("REVIEW-ZERO-PAID"); invalid["depositPaymentStatus"] = "Paid"; invalid["depositPaymentMethod"] = "Cash";
+        await Call("HD-03B", "Zero deposit marked paid", path, invalid, 400);
         invalid = Input("REVIEW-CAPACITY"); invalid["roomId"] = extraRoomId;
         invalid["members"] = tenantIds.Take(2).Select((id, n) => new { userId = id, isContactPerson = n == 0 }).ToArray();
         await Call("HD-07C", "Exceed room capacity", path, invalid, 400);
         invalid = Input("REVIEW-PAST"); invalid["roomId"] = extraRoomId;
         invalid["startDate"] = new DateOnly(2026, 10, 1); invalid["endDate"] = new DateOnly(2026, 10, 31);
-        var pastDateResponse = await Call("HD-04E", "End date before today", path, invalid, 400);
-        Assert.Equal("CONTRACT_END_DATE_INVALID", pastDateResponse!.Value.GetProperty("code").GetString());
+        var pastDateResponse = await Call("HD-04E", "Start date before today", path, invalid, 400);
+        Assert.Equal("CONTRACT_START_DATE_INVALID", pastDateResponse!.Value.GetProperty("code").GetString());
         var today = RoomManagement.Business.Services.VietnamDate.Today;
         var monthStart = new DateOnly(today.Year, today.Month, 1);
         invalid = Input("REVIEW-PREVIOUS-MONTH"); invalid["roomId"] = extraRoomId;
         invalid["startDate"] = monthStart.AddMonths(-1); invalid["endDate"] = monthStart.AddDays(-1);
-        await Call("HD-04F", "Previous month end before today", path, invalid, 400);
+        await Call("HD-04F", "Previous month start and end before today", path, invalid, 400);
         invalid = Input("REVIEW-CURRENT-MONTH"); invalid["roomId"] = extraRoomId;
-        invalid["startDate"] = monthStart; invalid["endDate"] = monthStart.AddMonths(1).AddDays(-1);
-        await Call("HD-04G", "Past start with current month end", path, invalid, 201);
+        invalid["startDate"] = today.AddDays(-1); invalid["endDate"] = monthStart.AddMonths(1).AddDays(-1);
+        var pastStartCurrentEnd = await Call("HD-04G", "Past start with current month end blocked", path, invalid, 400);
+        Assert.Equal("CONTRACT_START_DATE_INVALID", pastStartCurrentEnd!.Value.GetProperty("code").GetString());
         invalid = Input("REVIEW-ACTIVE"); invalid["roomId"] = extraRoomId;
         invalid["startDate"] = RoomManagement.Business.Services.VietnamDate.Today;
         var immediate = await Call("HD-06B-CREATE", "Create beginning today", path, invalid, 201);

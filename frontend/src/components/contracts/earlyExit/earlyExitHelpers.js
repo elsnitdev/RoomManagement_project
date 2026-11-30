@@ -54,6 +54,32 @@ export function calcProratedRent(monthlyRent, handoverDate) {
   return { days: day, totalDays, amount: Math.round((Number(monthlyRent) * day) / totalDays) }
 }
 
+export function computeInvoicePreviewTotal({ detail, preview } = {}) {
+  const items = detail?.items || preview?.items || []
+  const hasItems = Array.isArray(items) && items.length > 0
+  const itemsTotal = hasItems
+    ? items.reduce((sum, item) => sum + Number(item?.amount || 0), 0)
+    : 0
+
+  if (detail?.summary) {
+    const status = detail.summary.status
+    const baseTotal = Number(detail.summary.baseTotal || 0)
+    if (status === 'Draft' || status === 'Cancelled') {
+      return Math.max(0, hasItems ? itemsTotal : baseTotal)
+    }
+    return Number(detail.summary.effectiveTotal ?? baseTotal)
+  }
+
+  if (preview) {
+    if (preview.totalAmount !== null && preview.totalAmount !== undefined && Number.isFinite(Number(preview.totalAmount))) {
+      return Math.max(0, Number(preview.totalAmount))
+    }
+    return Math.max(0, itemsTotal)
+  }
+
+  return 0
+}
+
 export function computeLedgerMetrics({ overview, contract, preview, monthly }) {
   const invoices = (overview?.invoices || []).filter(
     row => row.type !== 'Deposit' && ['Draft', 'Issued'].includes(row.status),
@@ -62,7 +88,7 @@ export function computeLedgerMetrics({ overview, contract, preview, monthly }) {
   const initialDeposit = Number(contract?.depositAmount ?? depositHeld)
 
   let totalReceivable = invoices.reduce(
-    (sum, row) => sum + Number(row.effectiveTotal ?? row.baseTotal ?? 0),
+    (sum, row) => sum + Number(row.status === 'Draft' ? (row.baseTotal ?? 0) : (row.effectiveTotal ?? row.baseTotal ?? 0)),
     0,
   )
   const totalPaid = invoices.reduce(

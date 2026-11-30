@@ -14,7 +14,7 @@
 }
 
 .bill-header span {
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 500;
   letter-spacing: .14em;
   color: #2773ad
@@ -354,7 +354,7 @@
 }
 
 .bill-summary dt {
-  font-size: 11px;
+  font-size: 14px;
   color: #73869b
 }
 
@@ -755,7 +755,7 @@
 
 .bill-summary dt {
   color: #526c85;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
 }
 
@@ -838,7 +838,7 @@
   grid-column: 1;
   grid-row: 1;
   color: #315f80;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 500;
   letter-spacing: .1em;
 }
@@ -867,7 +867,7 @@
   border-radius: 9px;
   background: #fff7e7;
   color: #78500e;
-  font-size: 11px;
+  font-size: 14px;
   font-style: normal;
   line-height: 1.45;
   font-weight: 700;
@@ -892,7 +892,7 @@
 
 .bill-flow-hero__column>span {
   color: #315f80;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 500;
   letter-spacing: .1em;
 }
@@ -961,7 +961,7 @@
   border-radius: 999px;
   color: #355c7c;
   background: #eff5fa;
-  font-size: 11px;
+  font-size: 14px;
   line-height: 1.3;
   font-weight: 750;
   white-space: nowrap;
@@ -1026,9 +1026,9 @@
 }
 
 .bill-btn-compact {
-  min-height: 32px !important;
+  min-height: 46px !important;
   padding: 5px 12px !important;
-  font-size: 11.5px !important;
+  font-size: 14px !important;
   font-weight: 750 !important;
   border-radius: 7px !important;
   line-height: 1.3 !important;
@@ -1776,7 +1776,7 @@
   border-radius: 999px;
   background: #edf5fc;
   color: #205b8b;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
 }
 
@@ -1789,7 +1789,7 @@
 
 .bill-tenant-content dt {
   color: #526c85;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
 }
 
@@ -1859,7 +1859,7 @@
   border-radius: 999px;
   background: #9e302a;
   color: #fff;
-  font-size: 11px;
+  font-size: 14px;
 }
 
 .bill-action-note {
@@ -2191,7 +2191,7 @@
   gap: 4px;
   padding: 3px 9px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 750;
   line-height: 1.25;
 }
@@ -2217,12 +2217,12 @@
 .bill-stat-card__body {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 6px;
   margin-top: 12px;
 }
 
 .bill-stat-card__label {
-  font-size: 13px;
+  font-size: 20px;
   font-weight: 700;
   color: #486581;
 }
@@ -2310,8 +2310,8 @@
 }
 
 .bill-bento-title h2 {
-  font-size: 17px;
-  font-weight: 500;
+  font-size: 20px;
+  font-weight: 600;
   color: #002366;
   margin: 0;
   line-height: 1.3;
@@ -2491,7 +2491,7 @@
 }
 
 .bill-meters-summary__count {
-  font-size: 16px;
+  font-size: 20px;
   font-weight: 750;
   color: #002366;
   line-height: 1.3;
@@ -2499,7 +2499,7 @@
 
 .bill-meters-summary__breakdown {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 16px;
   color: #486581;
   line-height: 1.45;
 }
@@ -2712,7 +2712,7 @@
   border: 1px solid #e2e8f0;
   color: #475569;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 650;
 }
 
@@ -2827,6 +2827,7 @@
   .bill-draft-review__footer .bill-button {
     width: 100%;
     justify-content: center;
+    font-size: 14px;
   }
 }
 
@@ -2959,7 +2960,7 @@
   border-radius: 999px;
   background: #edf5fb;
   color: #265e86;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 500;
   line-height: 1.25;
   white-space: nowrap;
@@ -3174,7 +3175,7 @@
   padding: 7px 13px;
   border-radius: 7px;
   font-family: inherit;
-  font-size: 12px;
+  font-size: 16px;
   font-weight: 700;
   color: #475569;
   cursor: pointer;
@@ -3245,7 +3246,7 @@
   background: transparent;
   color: #1e293b;
   font-family: inherit;
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 650;
   min-width: 150px;
   max-width: 230px;
@@ -3338,7 +3339,7 @@
 .bill-table thead th {
   background: #f8fafc;
   color: #475569;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 500;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -3376,7 +3377,7 @@
 }
 
 .bill-code-cell small {
-  font-size: 11px;
+  font-size: 14px;
   color: #64748b;
   margin-top: 0;
 }
@@ -3985,13 +3986,13 @@
     width: 100%;
     min-width: 0;
     max-width: none;
-    font-size: 12.5px;
+    font-size: 14px;
   }
 
   .bill-filter-month {
     width: 100%;
     min-width: 0;
-    font-size: 12.5px;
+    font-size: 14px;
   }
 
   .bill-filter-reset-btn {
@@ -4458,7 +4459,7 @@
   align-items: center;
   padding: 3px 9px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -4700,7 +4701,7 @@
 }
 
 .tb-kpi-card small {
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
   color: #5c738a;
 }
@@ -4714,7 +4715,7 @@
 
 .tb-kpi-card em {
   font-style: normal;
-  font-size: 11px;
+  font-size: 14px;
   color: #6a8096;
   line-height: 1.35;
 }
@@ -4990,7 +4991,7 @@
 }
 
 .tb-invoice-item__bottom small {
-  font-size: 11px;
+  font-size: 14px;
   color: #6e8297;
 }
 
@@ -5081,7 +5082,7 @@
   border-radius: 999px;
   background: #eef5fc;
   color: #215b91;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 750;
   letter-spacing: 0.04em;
 }
@@ -5155,7 +5156,7 @@
   background: #fff;
   color: #2167aa;
   font: inherit;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
   cursor: pointer;
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
@@ -5183,7 +5184,7 @@
   background: #f8fbff;
   color: #1f5b99;
   font: inherit;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
   cursor: pointer;
 }
@@ -5231,7 +5232,7 @@
 }
 
 .tb-hero>div:first-child>span {
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
   letter-spacing: 0.08em;
   color: #2f608a;

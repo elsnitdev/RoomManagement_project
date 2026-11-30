@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   buildSettlementChecklist,
   calcProratedRent,
+  computeInvoicePreviewTotal,
   computeLedgerMetrics,
   listContractPeriods,
 } from './earlyExitHelpers.js'
@@ -86,4 +87,62 @@ test('computeLedgerMetrics adds preview total when monthly draft is not yet crea
   assert.equal(result.totalReceivable, 2510000)
   assert.equal(result.totalDue, 2510000)
   assert.equal(result.projectedNet, 490000)
+})
+
+test('computeInvoicePreviewTotal handles draft effectiveTotal=0, preview items, and issued summary', () => {
+  assert.equal(
+    computeInvoicePreviewTotal({
+      detail: {
+        summary: { status: 'Draft', baseTotal: 3500000, effectiveTotal: 0 },
+        items: [
+          { amount: 3000000 },
+          { amount: 500000 },
+        ],
+      },
+    }),
+    3500000,
+  )
+
+  assert.equal(
+    computeInvoicePreviewTotal({
+      detail: {
+        summary: { status: 'Draft', baseTotal: 3200000, effectiveTotal: 0 },
+        items: [],
+      },
+    }),
+    3200000,
+  )
+
+  assert.equal(
+    computeInvoicePreviewTotal({
+      preview: {
+        items: [
+          { amount: 2500000 },
+          { amount: 350000 },
+          { amount: -100000 },
+        ],
+      },
+    }),
+    2750000,
+  )
+
+  assert.equal(
+    computeInvoicePreviewTotal({
+      preview: {
+        totalAmount: 4100000,
+        items: [{ amount: 4100000 }],
+      },
+    }),
+    4100000,
+  )
+
+  assert.equal(
+    computeInvoicePreviewTotal({
+      detail: {
+        summary: { status: 'Issued', baseTotal: 3500000, effectiveTotal: 3650000 },
+        items: [{ amount: 3500000 }],
+      },
+    }),
+    3650000,
+  )
 })

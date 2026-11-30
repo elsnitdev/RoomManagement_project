@@ -112,7 +112,7 @@ select {
 .brand small {
   display: block;
   color: #94a3b8;
-  font-size: 11px;
+  font-size: 14px;
   margin-top: 4px;
   letter-spacing: .025em
 }
@@ -127,7 +127,7 @@ select {
   z-index: 2;
   background: #eff6ff;
   color: #1e40af;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 500;
   letter-spacing: .13em
 }
@@ -208,7 +208,7 @@ select {
   display: block;
   color: #2b60bd;
   font-weight: 500;
-  font-size: 11px;
+  font-size: 14px;
   letter-spacing: .14em;
   line-height: 1.5
 }
@@ -326,7 +326,7 @@ select {
   color: #1d355b;
   border-radius: 12px;
   padding: 11px 13px;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
   box-shadow: 0 12px 26px #061d6b44;
   white-space: nowrap
@@ -598,7 +598,7 @@ select {
 }
 
 .demo-actions small {
-  font-size: 11px;
+  font-size: 14px;
   color: #64748b;
   margin-top: 4px
 }
@@ -803,7 +803,7 @@ select {
   align-items: center;
   gap: 12px;
   padding: 9px 12px;
-  font-size: 13.5px;
+  font-size: 18px;
   font-weight: 600;
   transition: background-color .15s ease, color .15s ease
 }
@@ -833,7 +833,7 @@ select {
   background: rgba(92, 164, 230, .24);
   border-radius: 6px;
   color: #e0f2fe;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700
 }
 
@@ -863,7 +863,7 @@ select {
 
 .sidebar-help p {
   margin: 5px 0 0;
-  font-size: 11px;
+  font-size: 14px;
   color: #8fb3d4;
   line-height: 1.5
 }
@@ -965,7 +965,7 @@ select {
 }
 
 .topbar-profile__meta small {
-  font-size: 11px;
+  font-size: 14px;
   color: #64748b;
   margin-top: 2px
 }
@@ -1045,7 +1045,8 @@ select {
   background: #fff;
   border: 1px solid #e5eaf2;
   border-radius: 13px;
-  box-shadow: 0 2px 9px #1a3b6810
+  box-shadow: 0 2px 9px #1a3b6810;
+  min-width: max-content;
 }
 
 .stat-card {
@@ -1101,7 +1102,7 @@ select {
 }
 
 .stat-note {
-  font-size: 11px;
+  font-size: 14px;
   color: #94a3b8
 }
 
@@ -1257,13 +1258,13 @@ select {
 
 .list-row-main small,
 .person-cell small {
-  font-size: 11px;
+  font-size: 14px;
   color: #94a3b8;
   margin-top: 4px
 }
 
 .list-row-date {
-  font-size: 11px;
+  font-size: 14px;
   color: #94a3b8;
   white-space: nowrap
 }
@@ -1473,7 +1474,7 @@ select {
 .table-sub {
   display: block;
   color: #94a3b8;
-  font-size: 11px;
+  font-size: 14px;
   margin-top: 4px
 }
 
@@ -1487,7 +1488,7 @@ select {
 
 .subtle-count {
   color: #94a3b8;
-  font-size: 11px;
+  font-size: 14px;
   white-space: nowrap
 }
 
@@ -1560,7 +1561,7 @@ select {
 }
 
 .info-item>span {
-  font-size: 11px;
+  font-size: 14px;
   color: #94a3b8;
   margin-bottom: 6px
 }
@@ -1746,7 +1747,7 @@ select {
 }
 
 .property-metrics small {
-  font-size: 11px;
+  font-size: 14px;
   color: #94a3b8
 }
 
@@ -1819,7 +1820,7 @@ select {
   flex-wrap: wrap;
   gap: 17px;
   margin-top: 14px;
-  font-size: 11px;
+  font-size: 14px;
   color: #75859a
 }
 
@@ -1889,7 +1890,7 @@ select {
 }
 
 .mini-room small {
-  font-size: 11px;
+  font-size: 14px;
   color: #94a3b8;
   margin-top: 4px
 }
@@ -1930,7 +1931,7 @@ select {
 }
 
 .task-row small {
-  font-size: 11px;
+  font-size: 14px;
   color: #94a3b8;
   margin-top: 5px
 }
@@ -1987,7 +1988,7 @@ select {
 }
 
 .request-id {
-  font-size: 11px;
+  font-size: 14px;
   color: #94a3b8;
   font-weight: 700
 }
@@ -2008,7 +2009,7 @@ select {
   border-top: 1px solid #eef1f6;
   margin-top: 21px;
   padding-top: 14px;
-  font-size: 11px;
+  font-size: 14px;
   color: #94a3b8
 }
 
@@ -2464,7 +2465,7 @@ select {
   color: #177847;
   border-radius: 999px;
   padding: 7px 10px;
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 500;
   white-space: nowrap
 }
@@ -2652,7 +2653,7 @@ select {
 }
 
 .notif-dropdown__count {
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
   color: #1c5f9f;
   background: #eff6fd;
@@ -2803,7 +2804,7 @@ select {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11px;
+  font-size: 14px;
   color: #94a3b8;
   margin-top: 2px;
 }
@@ -2911,7 +2912,7 @@ select {
   overflow-wrap: anywhere;
 }
 
-.confirm-toast__body > p {
+.confirm-toast__body>p {
   margin: 0;
   color: #475569;
   font-size: 12px;
