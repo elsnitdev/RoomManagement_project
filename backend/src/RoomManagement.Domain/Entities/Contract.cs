@@ -15,6 +15,7 @@ public sealed class Contract
     public ContractStatus Status { get; set; } = ContractStatus.Draft;
     public ContractWorkflow Workflow { get; set; } = ContractWorkflow.LegacyRules;
     public ContractTenancyMode TenancyMode { get; set; } = ContractTenancyMode.CoTenancy;
+    public bool HasContractServices { get; set; }
     public string? Note { get; set; }
     public DateOnly? ClosedOn { get; set; }
     public DateOnly? HandoverOn { get; set; }

@@ -305,6 +305,11 @@ namespace RoomManagement.Data.Migrations
                     b.Property<DateOnly?>("HandoverOn")
                         .HasColumnType("date");
 
+                    b.Property<bool>("HasContractServices")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.Property<decimal>("MonthlyRent")
                         .HasColumnType("decimal(18,2)");
 
@@ -1985,6 +1990,9 @@ namespace RoomManagement.Data.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("ContractId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateTime>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("datetime2(0)")
@@ -2013,17 +2021,23 @@ namespace RoomManagement.Data.Migrations
                     b.HasKey("Id")
                         .HasName("PK_RoomServices");
 
+                    b.HasIndex("ContractId")
+                        .HasDatabaseName("IX_RoomServices_ContractId");
+
                     b.HasIndex("ServiceId")
                         .HasDatabaseName("IX_RoomServices_ServiceId");
 
-                    b.HasIndex("RoomId", "ServiceId")
+                    b.HasIndex("ContractId", "RoomId");
+
+                    b.HasIndex("RoomId", "ContractId", "ServiceId")
                         .IsUnique()
                         .HasDatabaseName("UX_RoomServices_Open")
                         .HasFilter("EndDate IS NULL");
 
-                    b.HasIndex("RoomId", "ServiceId", "StartDate")
+                    b.HasIndex("RoomId", "ContractId", "ServiceId", "StartDate")
                         .IsUnique()
-                        .HasDatabaseName("UX_RoomServices_Start");
+                        .HasDatabaseName("UX_RoomServices_Start")
+                        .HasFilter("[ContractId] IS NOT NULL");
 
                     b.ToTable("RoomServices", "dbo", t =>
                         {
@@ -2908,6 +2922,13 @@ namespace RoomManagement.Data.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired()
                         .HasConstraintName("FK_RoomServices_Services");
+
+                    b.HasOne("RoomManagement.Domain.Entities.Contract", null)
+                        .WithMany()
+                        .HasForeignKey("ContractId", "RoomId")
+                        .HasPrincipalKey("Id", "RoomId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .HasConstraintName("FK_RoomServices_ContractRoom");
                 });
 
             modelBuilder.Entity("RoomManagement.Domain.Entities.Service", b =>

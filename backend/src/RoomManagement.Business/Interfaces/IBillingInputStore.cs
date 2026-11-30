@@ -45,8 +45,18 @@ public interface IBillingInputStore
         string? unit, decimal? defaultPrice, bool isActive, CancellationToken ct);
     /// <summary>Lấy các dịch vụ đã gán cho phòng cùng thông tin dịch vụ.</summary>
     Task<IReadOnlyList<RoomServiceResult>> ListRoomServicesAsync(Guid roomId, CancellationToken ct);
+    /// <summary>Lấy các dịch vụ đã gán theo phòng hoặc hợp đồng cụ thể.</summary>
+    Task<IReadOnlyList<RoomServiceResult>> ListRoomServicesAsync(Guid roomId, Guid? contractId, CancellationToken ct) =>
+        ListRoomServicesAsync(roomId, ct);
+    /// <summary>Lấy các dịch vụ áp dụng cho một hợp đồng cụ thể (fallback về dịch vụ cấp phòng nếu là hợp đồng cũ).</summary>
+    Task<IReadOnlyList<RoomServiceResult>> ListServicesForContractAsync(Contract contract, CancellationToken ct) =>
+        ListRoomServicesAsync(contract.RoomId, ct);
     /// <summary>Gán dịch vụ cho phòng nếu thời gian áp dụng không chồng lấn.</summary>
     Task AddRoomServiceAsync(RoomService assignment, CancellationToken ct);
     Task<RoomService> ReplaceRoomServiceAsync(Guid propertyId, Guid roomId, Guid assignmentId,
         RoomService replacement, CancellationToken ct);
+    Task<ContractServicesSnapshot> GetContractServicesSnapshotAsync(Guid propertyId, Guid contractId,
+        DateOnly currentMonth, CancellationToken ct) => throw new NotSupportedException();
+    Task<ContractServicesSnapshot> UpdateContractServicesAsync(Guid propertyId, Guid contractId,
+        UpdateContractServicesInput input, DateOnly currentMonth, CancellationToken ct) => throw new NotSupportedException();
 }

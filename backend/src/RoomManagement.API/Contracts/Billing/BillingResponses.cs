@@ -26,11 +26,29 @@ public sealed record ServiceResponse(Guid Id, Guid? PropertyId, string Name, str
         new(x.Id, x.PropertyId, x.Name, x.Description, x.Unit, x.DefaultPrice, x.IsActive);
 }
 
-public sealed record RoomServiceResponse(Guid Id, Guid RoomId, Guid ServiceId,
+public sealed record RoomServiceResponse(Guid Id, Guid RoomId, Guid? ContractId, Guid ServiceId,
     string ServiceName, decimal? UnitPrice, int Quantity, DateOnly StartDate, DateOnly? EndDate)
 {
     public static RoomServiceResponse From(RoomServiceResult x) =>
-        new(x.Assignment.Id, x.Assignment.RoomId, x.Assignment.ServiceId,
+        new(x.Assignment.Id, x.Assignment.RoomId, x.Assignment.ContractId, x.Assignment.ServiceId,
             x.Service.Name, x.Assignment.CustomPrice ?? x.Service.DefaultPrice, x.Assignment.Quantity,
             x.Assignment.StartDate, x.Assignment.EndDate);
+}
+
+public sealed record ContractServicesSnapshotResponse(
+    Guid ContractId,
+    Guid RoomId,
+    bool HasContractServices,
+    bool CanEdit,
+    DateOnly EarliestEffectiveDate,
+    DateOnly DefaultEffectiveDate,
+    short? LastInvoicedYear,
+    byte? LastInvoicedMonth,
+    IReadOnlyList<RoomServiceResponse> Assignments)
+{
+    public static ContractServicesSnapshotResponse From(ContractServicesSnapshot x) =>
+        new(x.ContractId, x.RoomId, x.HasContractServices, x.CanEdit,
+            x.EarliestEffectiveDate, x.DefaultEffectiveDate,
+            x.LastInvoicedYear, x.LastInvoicedMonth,
+            x.Assignments.Select(RoomServiceResponse.From).ToList());
 }

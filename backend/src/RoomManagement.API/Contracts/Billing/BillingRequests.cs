@@ -58,7 +58,22 @@ public sealed record AssignRoomServiceRequest(
     decimal? CustomPrice,
     [property: JsonRequired] DateOnly StartDate,
     DateOnly? EndDate,
-    int Quantity = 1)
+    int Quantity = 1,
+    Guid? ContractId = null)
 {
-    public AssignRoomServiceInput ToInput() => new(ServiceId, CustomPrice, StartDate, EndDate, Quantity);
+    public AssignRoomServiceInput ToInput() => new(ServiceId, CustomPrice, StartDate, EndDate, Quantity, ContractId);
+}
+
+public sealed record ContractServiceItemRequest(
+    [property: JsonRequired] Guid ServiceId,
+    [property: JsonRequired] int Quantity,
+    decimal? CustomPrice);
+
+public sealed record UpdateContractServicesRequest(
+    DateOnly? EffectiveFrom,
+    [property: JsonRequired] IReadOnlyList<ContractServiceItemRequest> Services)
+{
+    public UpdateContractServicesInput ToInput() => new(
+        EffectiveFrom,
+        (Services ?? []).Select(x => new ContractServiceItemInput(x.ServiceId, x.Quantity, x.CustomPrice)).ToList());
 }

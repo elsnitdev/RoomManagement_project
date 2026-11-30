@@ -16,9 +16,9 @@ public sealed class RoomServicesController : ControllerBase
     public RoomServicesController(BillingInputService service) => _service = service;
 
     [HttpGet]
-    public async Task<IActionResult> List(Guid propertyId, Guid roomId, CancellationToken ct) =>
+    public async Task<IActionResult> List(Guid propertyId, Guid roomId, [FromQuery] Guid? contractId, CancellationToken ct) =>
         Ok(new ApiResponse<IReadOnlyList<RoomServiceResponse>>(
-            (await _service.ListRoomServicesAsync(propertyId, roomId, ct)).Select(RoomServiceResponse.From).ToList()));
+            (await _service.ListRoomServicesAsync(propertyId, roomId, contractId, ct)).Select(RoomServiceResponse.From).ToList()));
 
     [HttpPost]
     public async Task<IActionResult> Assign(Guid propertyId, Guid roomId,

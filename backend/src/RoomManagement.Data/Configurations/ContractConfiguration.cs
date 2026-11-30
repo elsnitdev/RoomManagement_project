@@ -29,6 +29,7 @@ public sealed class ContractConfiguration : IEntityTypeConfiguration<Contract>
         builder.Property(e => e.Status).HasConversion<string>().HasColumnType("nvarchar(40)").IsRequired().HasDefaultValueSql(@"N'Draft'", "DF_Contracts_Status");
         builder.Property(e => e.Workflow).HasConversion<string>().HasColumnType("nvarchar(24)").IsRequired().HasDefaultValueSql(@"N'LegacyRules'", "DF_Contracts_Workflow");
         builder.Property(e => e.TenancyMode).HasConversion<string>().HasColumnType("nvarchar(32)").IsRequired().HasDefaultValueSql(@"N'CoTenancy'");
+        builder.Property(e => e.HasContractServices).HasColumnType("bit").IsRequired().HasDefaultValue(false);
         builder.Property(e => e.Note).HasColumnType("nvarchar(1000)");
         builder.Property(e => e.ClosedOn).HasColumnType("date");
         builder.Property(e => e.HandoverOn).HasColumnType("date");

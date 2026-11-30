@@ -22,20 +22,23 @@ public sealed class MeterImportStore(RoomManagementDbContext db, ILandlordStore 
     ];
 
     public async Task<MeterImportResult> InspectAsync(Guid propertyId, DateOnly period,
-        IReadOnlyList<MeterImportRowInput>? rows, CancellationToken ct, bool includeUnoccupied = false)
+        IReadOnlyList<MeterImportRowInput>? rows, CancellationToken ct, bool includeUnoccupied = false,
+        bool includeAllRooms = false)
     {
-        var snapshot = await LoadAsync(propertyId, period, rows?.Select(x => x.RoomId).ToArray(), ct, includeUnoccupied);
+        var snapshot = await LoadAsync(propertyId, period, rows?.Select(x => x.RoomId).ToArray(), ct,
+            includeUnoccupied, includeAllRooms);
         var inputs = rows ?? snapshot.Rooms.Values.OrderBy(x => x.RoomNumber, StringComparer.OrdinalIgnoreCase)
             .SelectMany(room => snapshot.Contracts[room.Id].Where(x => Overlaps(x, period) &&
-                    !((x.HandoverOn is not null || x.Status == ContractStatus.Terminated) &&
-                      snapshot.Invoices[room.Id].Any(invoice => invoice.ContractId == x.Id &&
-                          invoice.Status == InvoiceStatus.Issued)))
+                    (includeAllRooms ||
+                     !((x.HandoverOn is not null || x.Status == ContractStatus.Terminated) &&
+                       snapshot.Invoices[room.Id].Any(invoice => invoice.ContractId == x.Id &&
+                           invoice.Status == InvoiceStatus.Issued))))
                 .OrderBy(x => x.StartDate).ThenBy(x => x.Id)
                 .Select(contract => new MeterImportRowInput(room.Id, null, null, ContractId: contract.Id))
-                .Concat(includeUnoccupied && !snapshot.Contracts[room.Id].Any(x => Overlaps(x, period))
+                .Concat((includeUnoccupied || includeAllRooms) && !snapshot.Contracts[room.Id].Any(x => Overlaps(x, period))
                     ? [new MeterImportRowInput(room.Id, null, null)] : [])).ToList();
         return new MeterImportResult(propertyId, (short)period.Year, (byte)period.Month,
-            inputs.Select(row => Assess(snapshot, period, row, committing: false).Row).ToList());
+            inputs.Select(row => Assess(snapshot, period, row, committing: false, includeAllRooms).Row).ToList());
     }
 
     public async Task<MeterImportRow> SaveAsync(Guid propertyId, DateOnly period, OperatorContext actor,
@@ -224,18 +227,18 @@ public sealed class MeterImportStore(RoomManagementDbContext db, ILandlordStore 
     }
 
     private async Task<Snapshot> LoadAsync(Guid propertyId, DateOnly period, Guid[]? roomIds, CancellationToken ct,
-        bool includeUnoccupied = false)
+        bool includeUnoccupied = false, bool includeAllRooms = false)
     {
         var periodEnd = period.AddMonths(1).AddDays(-1);
         var roomQuery = db.Rooms.AsNoTracking().Where(x => x.PropertyId == propertyId);
-        if (roomIds is null)
+        if (roomIds is null && !includeAllRooms)
             roomQuery = roomQuery.Where(room => db.Contracts.Any(x => x.RoomId == room.Id &&
                 OccupancyStatuses.Contains(x.Status) && x.StartDate <= periodEnd &&
                 (x.HandoverOn ?? x.EndDate ?? DateOnly.MaxValue) >= period) ||
                 includeUnoccupied && room.Status != RoomStatus.Inactive &&
                 (room.OpeningElectricity == null && !db.MeterReadings.Any(x => x.RoomId == room.Id && x.MeterType == UtilityType.Electricity) ||
                  room.OpeningWater == null && !db.MeterReadings.Any(x => x.RoomId == room.Id && x.MeterType == UtilityType.Water)));
-        else
+        else if (roomIds is not null)
             roomQuery = roomQuery.Where(x => roomIds.Contains(x.Id));
         var rooms = await roomQuery.OrderBy(x => x.RoomNumber).ThenBy(x => x.Id)
             .Take(RoomManagement.Business.Services.MeterImportService.MaxRows + 1).ToDictionaryAsync(x => x.Id, ct);
@@ -246,11 +249,13 @@ public sealed class MeterImportStore(RoomManagementDbContext db, ILandlordStore 
         var metersWithHistory = await db.MeterReadings.AsNoTracking()
             .Where(x => ids.Contains(x.RoomId))
             .Select(x => new { x.RoomId, x.MeterType }).Distinct().ToListAsync(ct);
-        var readings = await db.MeterReadings.AsNoTracking().Where(x => ids.Contains(x.RoomId) &&
-            (x.Year > previous.Year || x.Year == previous.Year && x.Month >= previous.Month ||
-                x.ContractId != null && db.Contracts.Any(c => c.Id == x.ContractId &&
-                    c.HandoverOn != null && c.HandoverOn < period &&
-                    c.HandoverOn.Value.Year == x.Year && c.HandoverOn.Value.Month == x.Month))).ToListAsync(ct);
+        var readings = includeAllRooms
+            ? await db.MeterReadings.AsNoTracking().Where(x => ids.Contains(x.RoomId)).ToListAsync(ct)
+            : await db.MeterReadings.AsNoTracking().Where(x => ids.Contains(x.RoomId) &&
+                (x.Year > previous.Year || x.Year == previous.Year && x.Month >= previous.Month ||
+                    x.ContractId != null && db.Contracts.Any(c => c.Id == x.ContractId &&
+                        c.HandoverOn != null && c.HandoverOn < period &&
+                        c.HandoverOn.Value.Year == x.Year && c.HandoverOn.Value.Month == x.Month))).ToListAsync(ct);
         var invoices = await db.Invoices.AsNoTracking().Where(x => ids.Contains(x.RoomId) &&
             x.InvoiceType == InvoiceType.Monthly && x.BillingYear == period.Year && x.BillingMonth == period.Month &&
             x.Status != InvoiceStatus.Cancelled).ToListAsync(ct);
@@ -259,7 +264,7 @@ public sealed class MeterImportStore(RoomManagementDbContext db, ILandlordStore 
     }
 
     private static (MeterImportRow Row, Contract? Contract, Invoice? Invoice) Assess(
-        Snapshot snapshot, DateOnly period, MeterImportRowInput input, bool committing)
+        Snapshot snapshot, DateOnly period, MeterImportRowInput input, bool committing, bool includeAllRooms = false)
     {
         if (!snapshot.Rooms.TryGetValue(input.RoomId, out var room))
             return (Unavailable(input, "", "Không tìm thấy phòng đủ điều kiện trong khu trọ."), null, null);
@@ -286,14 +291,22 @@ public sealed class MeterImportStore(RoomManagementDbContext db, ILandlordStore 
         MeterImportCell Cell(UtilityType type, decimal? value, decimal? expected, decimal? expectedCurrent, decimal? opening)
         {
             var meter = readings.Where(x => x.MeterType == type).ToList();
-            var existing = contract is null ? null : At(meter, period, contract.Id, allowCommon: current.Count == 1);
+            var existing = contract is null
+                ? (includeAllRooms ? meter.FirstOrDefault(x => x.Year == period.Year && x.Month == period.Month && x.ContractId is null) : null)
+                : At(meter, period, contract.Id, allowCommon: current.Count == 1);
             if (existing is not null && opening is null && (value is null || value == existing.CurrentValue))
                 return new MeterImportCell("AlreadyRecorded", existing.PreviousValue, existing.CurrentValue,
                     "METER_IMPORT_ALREADY_RECORDED", "Đã ghi chỉ số cho kỳ này.", existing.Id);
             var hasHistory = snapshot.MetersWithHistory.Contains((room.Id, type));
             var storedOpening = room.OpeningMeterValue(type);
+            var vacantBaseline = contract is null && includeAllRooms
+                ? meter.Where(x => InPeriod(x) < period)
+                    .OrderByDescending(InPeriod)
+                    .ThenByDescending(x => x.RecordedAt)
+                    .FirstOrDefault()?.CurrentValue
+                : null;
             var baseline = existing?.PreviousValue ??
-                (contract is null ? null : StartingReading(meter, contracts, contract, period)?.CurrentValue) ??
+                (contract is null ? vacantBaseline : StartingReading(meter, contracts, contract, period)?.CurrentValue) ??
                 (hasHistory ? null : storedOpening);
             var canEnterOpening = false;
             MeterImportCell Result(string status, string? code = null, string? message = null) =>

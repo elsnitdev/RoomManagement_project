@@ -25,12 +25,42 @@ public sealed record InvoicePreviewResult(Guid ContractId, Guid RoomId, short Ye
 public sealed record MeterCostSnapshot(decimal PreviousValue, decimal CurrentValue,
     decimal Usage, decimal UnitPrice, decimal Amount);
 public sealed record MonthlyBillingCandidate(Guid ContractId, Guid RoomId, string RoomNumber,
-    string ContractCode, Guid? InvoiceId, InvoiceStatus? InvoiceStatus);
+    string ContractCode, Guid? InvoiceId, InvoiceStatus? InvoiceStatus)
+{
+    public string? TenantName { get; init; }
+    public DateOnly? ContractStartDate { get; init; }
+    public DateOnly? ContractEndDate { get; init; }
+    public DateOnly? HandoverOn { get; init; }
+}
 public sealed record MonthlyBillingWorkItem(Guid ContractId, Guid RoomId, string RoomNumber,
     string ContractCode, string Status, IReadOnlyList<string> MissingInputs,
-    Guid? InvoiceId, InvoiceStatus? InvoiceStatus);
+    Guid? InvoiceId, InvoiceStatus? InvoiceStatus)
+{
+    public string? TenantName { get; init; }
+    public string? InvoiceCode { get; init; }
+    public DateOnly? DueDate { get; init; }
+    public decimal? RentAmount { get; init; }
+    public decimal? ElectricityAmount { get; init; }
+    public decimal? WaterAmount { get; init; }
+    public decimal? ServiceAmount { get; init; }
+    public decimal? AdjustmentAmount { get; init; }
+    public decimal? TotalAmount { get; init; }
+    public MeterCostSnapshot? ElectricityReading { get; init; }
+    public MeterCostSnapshot? WaterReading { get; init; }
+    public string? ReviewVersion { get; init; }
+    public string? ErrorCode { get; init; }
+    public string? ErrorMessage { get; init; }
+    public int? BillableDays { get; init; }
+    public int? PeriodDays { get; init; }
+}
 public sealed record MonthlyBillingWorklist(short Year, byte Month,
-    IReadOnlyList<MonthlyBillingWorkItem> Items);
+    IReadOnlyList<MonthlyBillingWorkItem> Items)
+{
+    public decimal? ElectricityUnitPrice { get; init; }
+    public decimal? WaterUnitPrice { get; init; }
+    public string? ElectricityUnit { get; init; }
+    public string? WaterUnit { get; init; }
+}
 public sealed record BillingBatchResult(Guid? ContractId, Guid? InvoiceId, string Status,
     string? Code = null, string? Message = null);
 public sealed record InvoiceApproval(Guid InvoiceId, string Version);

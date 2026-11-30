@@ -467,6 +467,9 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
             onOpenUtilityInputs={() =>
               navigate(`landlord/utilities/${propertyId}/inputs`)
             }
+            onOpenMonthlyBatch={() =>
+              navigate(`landlord/billing/monthly/${propertyId}/${month}`)
+            }
             onFocusUnpaid={() => {
               setListStatus("Unpaid");
               setPage(1);

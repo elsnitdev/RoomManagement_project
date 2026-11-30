@@ -17,6 +17,7 @@ public sealed class RoomServiceConfiguration : IEntityTypeConfiguration<RoomServ
         builder.HasKey(e => e.Id).HasName("PK_RoomServices");
         builder.Property(e => e.Id).HasColumnType("uniqueidentifier").IsRequired().ValueGeneratedNever();
         builder.Property(e => e.RoomId).HasColumnType("uniqueidentifier").IsRequired();
+        builder.Property(e => e.ContractId).HasColumnType("uniqueidentifier");
         builder.Property(e => e.ServiceId).HasColumnType("uniqueidentifier").IsRequired();
         builder.Property(e => e.Quantity).HasColumnType("int").IsRequired().HasDefaultValue(1);
         builder.Property(e => e.CustomPrice).HasColumnType("decimal(18,2)");
@@ -24,9 +25,11 @@ public sealed class RoomServiceConfiguration : IEntityTypeConfiguration<RoomServ
         builder.Property(e => e.EndDate).HasColumnType("date");
         builder.Property(e => e.CreatedAt).HasColumnType("datetime2(0)").IsRequired().HasDefaultValueSql(@"SYSUTCDATETIME()", "DF_RoomServices_CreatedAt");
         builder.HasOne<Room>().WithMany().HasForeignKey(e => e.RoomId).OnDelete(DeleteBehavior.NoAction).HasConstraintName("FK_RoomServices_Rooms");
+        builder.HasOne<Contract>().WithMany().HasForeignKey(e => new { e.ContractId, e.RoomId }).HasPrincipalKey(e => new { e.Id, e.RoomId }).OnDelete(DeleteBehavior.NoAction).HasConstraintName("FK_RoomServices_ContractRoom");
         builder.HasOne<Service>().WithMany().HasForeignKey(e => e.ServiceId).OnDelete(DeleteBehavior.NoAction).HasConstraintName("FK_RoomServices_Services");
-        builder.HasIndex(e => new { e.RoomId, e.ServiceId, e.StartDate }).HasDatabaseName("UX_RoomServices_Start").IsUnique();
-        builder.HasIndex(e => new { e.RoomId, e.ServiceId }).HasDatabaseName("UX_RoomServices_Open").IsUnique().HasFilter(@"EndDate IS NULL");
+        builder.HasIndex(e => new { e.RoomId, e.ContractId, e.ServiceId, e.StartDate }).HasDatabaseName("UX_RoomServices_Start").IsUnique();
+        builder.HasIndex(e => new { e.RoomId, e.ContractId, e.ServiceId }).HasDatabaseName("UX_RoomServices_Open").IsUnique().HasFilter(@"EndDate IS NULL");
+        builder.HasIndex(e => e.ContractId).HasDatabaseName("IX_RoomServices_ContractId");
         builder.HasIndex(e => e.ServiceId).HasDatabaseName("IX_RoomServices_ServiceId");
     }
 }

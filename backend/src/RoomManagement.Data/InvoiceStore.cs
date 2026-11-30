@@ -31,17 +31,41 @@ public sealed class InvoiceStore : IInvoiceStore
                                     contract.Status == ContractStatus.PendingSettlement || contract.Status == ContractStatus.Expired ||
                                     contract.Status == ContractStatus.Terminated)
                                orderby room.RoomNumber, contract.StartDate
-                               select new { contract.Id, contract.RoomId, room.RoomNumber, contract.ContractCode })
+                               select new
+                               {
+                                   contract.Id,
+                                   contract.RoomId,
+                                   room.RoomNumber,
+                                   contract.ContractCode,
+                                   contract.StartDate,
+                                   contract.EndDate,
+                                   contract.HandoverOn
+                               })
             .ToListAsync(ct);
         var ids = contracts.Select(x => x.Id).ToArray();
         var invoices = await _db.Invoices.AsNoTracking().Where(x => ids.Contains(x.ContractId) &&
             x.InvoiceType == InvoiceType.Monthly && x.BillingYear == year && x.BillingMonth == month &&
             x.Status != InvoiceStatus.Cancelled).Select(x => new { x.ContractId, x.Id, x.Status }).ToListAsync(ct);
+        var tenants = await (from link in _db.ContractTenants.AsNoTracking()
+                             join profile in _db.TenantProfiles.AsNoTracking() on link.TenantId equals profile.Id
+                             where ids.Contains(link.ContractId)
+                             orderby link.IsContactPerson descending, link.JoinDate, link.Id
+                             select new { link.ContractId, profile.FullName }).ToListAsync(ct);
+        var tenantByContract = tenants
+            .GroupBy(x => x.ContractId)
+            .ToDictionary(g => g.Key, g => g.First().FullName);
         return contracts.Select(x =>
         {
             var invoice = invoices.FirstOrDefault(i => i.ContractId == x.Id);
+            tenantByContract.TryGetValue(x.Id, out var tenantName);
             return new MonthlyBillingCandidate(x.Id, x.RoomId, x.RoomNumber, x.ContractCode,
-                invoice?.Id, invoice?.Status);
+                invoice?.Id, invoice?.Status)
+            {
+                TenantName = tenantName,
+                ContractStartDate = x.StartDate,
+                ContractEndDate = x.EndDate,
+                HandoverOn = x.HandoverOn
+            };
         }).ToList();
     }
 
@@ -511,7 +535,8 @@ public sealed class InvoiceStore : IInvoiceStore
         var invoice = await OwnedInvoices(ownerId).AsNoTracking().SingleOrDefaultAsync(x => x.Id == invoiceId, ct)
             ?? throw NotFound();
         if (invoice.Status != InvoiceStatus.Issued ||
-            invoice.InvoiceType is not (InvoiceType.Monthly or InvoiceType.Damage or InvoiceType.Other))
+            invoice.InvoiceType is not (InvoiceType.Monthly or InvoiceType.Damage or InvoiceType.Other) &&
+            !(invoice.InvoiceType == InvoiceType.Deposit && input.Type == InvoiceAdjustmentType.Discount))
             throw Invalid("INVOICE_INVALID_STATUS", "Hóa đơn này không thể điều chỉnh.");
         var existing = await _db.InvoiceAdjustments.AsNoTracking()
             .SingleOrDefaultAsync(x => x.IdempotencyKey == input.IdempotencyKey, ct);

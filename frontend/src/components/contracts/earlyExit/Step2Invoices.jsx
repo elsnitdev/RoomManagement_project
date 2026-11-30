@@ -1,11 +1,17 @@
 import { useState } from 'react'
-import { formatDateVN, formatMoney, listContractPeriods, todayVN } from './earlyExitHelpers'
+import { EDITABLE_ITEM_TYPES, formatDateVN, formatMoney, formatSignedMoney, listContractPeriods, todayVN } from './earlyExitHelpers'
+
+const EXTRA_TYPE_LABELS = {
+  Damage: 'Phí sửa chữa / hư hỏng',
+  Other: 'Khoản thu khác',
+  Discount: 'Giảm trừ',
+}
 
 export default function Step2Invoices({
   propertyId, contract, period, handoverOn, missingMonthlyPeriods,
   monthly, currentDetail, currentPreview, previewLoading, previewError,
   oneOffs, allowed, busy,
-  onCreateDraft, onAddMonthlyItem, onCreateOneOff, onIssueDrafts, onQuickIssuePriorPeriod,
+  onCreateDraft, onAddMonthlyItem, onRemoveMonthlyItem, onCreateOneOff, onCancelOneOff, onIssueDrafts, onQuickIssuePriorPeriod,
   onBack, onNext, onRefresh,
 }) {
   const [showExtra, setShowExtra] = useState(false)
@@ -14,6 +20,9 @@ export default function Step2Invoices({
   const [extraDesc, setExtraDesc] = useState('')
   const [extraAmount, setExtraAmount] = useState('')
   const [oneOffDueDate, setOneOffDueDate] = useState(todayVN)
+  const [confirmExtra, setConfirmExtra] = useState(false)
+  const [confirmDeleteItemId, setConfirmDeleteItemId] = useState(null)
+  const [confirmDeleteOneOffId, setConfirmDeleteOneOffId] = useState(null)
 
   const allPeriods = listContractPeriods(contract.startDate, period)
   const finalKey = `${String(period.month).padStart(2, '0')}/${period.year}`
@@ -27,23 +36,50 @@ export default function Step2Invoices({
   )
   const draftOneOffs = oneOffs.filter(r => r.status === 'Draft')
 
+  const parsedAmount = Number(extraAmount)
+  const validExtra = Boolean(extraDesc.trim()) && Number.isFinite(parsedAmount) && parsedAmount > 0
+  const signedExtra = extraType === 'Discount' ? -parsedAmount : parsedAmount
+  const projectedFinalTotal = validExtra && extraMode === 'monthly' ? finalTotal + signedExtra : finalTotal
+  const discountExceedsTotal = validExtra && extraMode === 'monthly' && extraType === 'Discount' && parsedAmount > finalTotal
+  const canDeleteMonthlyItems = !finalIssued && Boolean(monthly?.id) && items.some(r => EDITABLE_ITEM_TYPES.includes(r.type))
+
+  function resetExtraForm() {
+    setExtraDesc('')
+    setExtraAmount('')
+    setConfirmExtra(false)
+    setShowExtra(false)
+  }
+
   async function handleSubmitExtra(event) {
     event.preventDefault()
-    const amount = Number(extraAmount)
-    if (!extraDesc.trim() || !Number.isFinite(amount) || amount <= 0) return
+    if (!validExtra || discountExceedsTotal) return
+    if (!confirmExtra) {
+      setConfirmExtra(true)
+      return
+    }
     const ok = extraMode === 'monthly'
-      ? await onAddMonthlyItem({ type: extraType, description: extraDesc.trim(), amount })
+      ? await onAddMonthlyItem({ type: extraType, description: extraDesc.trim(), amount: parsedAmount })
       : await onCreateOneOff({
           type: extraType === 'Damage' ? 'Damage' : 'Other',
           description: extraDesc.trim(),
-          amount,
+          amount: parsedAmount,
           dueDate: oneOffDueDate,
         })
     if (ok) {
-      setExtraDesc('')
-      setExtraAmount('')
-      setShowExtra(false)
+      resetExtraForm()
+    } else {
+      setConfirmExtra(false)
     }
+  }
+
+  async function handleConfirmRemoveItem(row) {
+    const ok = await onRemoveMonthlyItem(row)
+    if (ok) setConfirmDeleteItemId(null)
+  }
+
+  async function handleConfirmCancelOneOff(row) {
+    const ok = await onCancelOneOff(row)
+    if (ok) setConfirmDeleteOneOffId(null)
   }
 
   return (
@@ -145,17 +181,57 @@ export default function Step2Invoices({
               <tr>
                 <th>Khoản mục</th>
                 <th className="is-num">Thành tiền</th>
+                {canDeleteMonthlyItems && <th className="is-num">Thao tác</th>}
               </tr>
             </thead>
             <tbody>
-              {items.length ? items.map((row, i) => (
-                <tr key={row.id || i}>
-                  <td>{row.description}</td>
-                  <td className="is-num"><strong>{formatMoney(row.amount)}</strong></td>
-                </tr>
-              )) : (
+              {items.length ? items.map((row, i) => {
+                const editable = !finalIssued && Boolean(monthly?.id) && EDITABLE_ITEM_TYPES.includes(row.type)
+                const confirmingDelete = confirmDeleteItemId === row.id
+                return (
+                  <tr key={row.id || i}>
+                    <td>{row.description}</td>
+                    <td className="is-num"><strong>{formatMoney(row.amount)}</strong></td>
+                    {canDeleteMonthlyItems && (
+                      <td className="is-num">
+                        {editable ? (
+                          confirmingDelete ? (
+                            <span className="ee-inline-confirm">
+                              <button
+                                type="button"
+                                className="contract-button contract-button--danger ee-btn-compact"
+                                disabled={busy}
+                                onClick={() => handleConfirmRemoveItem(row)}
+                              >
+                                Xác nhận xóa
+                              </button>
+                              <button
+                                type="button"
+                                className="contract-button contract-button--ghost ee-btn-compact"
+                                disabled={busy}
+                                onClick={() => setConfirmDeleteItemId(null)}
+                              >
+                                Hủy
+                              </button>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="contract-button contract-button--ghost ee-btn-compact ee-btn-danger-text"
+                              disabled={busy}
+                              onClick={() => setConfirmDeleteItemId(row.id)}
+                            >
+                              Xóa
+                            </button>
+                          )
+                        ) : '—'}
+                      </td>
+                    )}
+                  </tr>
+                )
+              }) : (
                 <tr>
-                  <td colSpan={2} className="ee-text-muted">Chưa có dữ liệu hóa đơn.</td>
+                  <td colSpan={canDeleteMonthlyItems ? 3 : 2} className="ee-text-muted">Chưa có dữ liệu hóa đơn.</td>
                 </tr>
               )}
             </tbody>
@@ -176,6 +252,7 @@ export default function Step2Invoices({
                   value={extraMode}
                   onChange={e => {
                     setExtraMode(e.target.value)
+                    setConfirmExtra(false)
                     if (e.target.value === 'separate' && extraType === 'Discount') setExtraType('Damage')
                   }}
                 >
@@ -185,7 +262,7 @@ export default function Step2Invoices({
               </label>
               <label>
                 Loại khoản
-                <select value={extraType} onChange={e => setExtraType(e.target.value)}>
+                <select value={extraType} onChange={e => { setExtraType(e.target.value); setConfirmExtra(false) }}>
                   <option value="Damage">Phí sửa chữa / hư hỏng</option>
                   <option value="Other">Khoản thu khác</option>
                   {extraMode === 'monthly' && <option value="Discount">Giảm trừ</option>}
@@ -199,13 +276,13 @@ export default function Step2Invoices({
                   step="0.01"
                   required
                   value={extraAmount}
-                  onChange={e => setExtraAmount(e.target.value)}
+                  onChange={e => { setExtraAmount(e.target.value); setConfirmExtra(false) }}
                 />
               </label>
               {extraMode === 'separate' ? (
                 <label>
                   Hạn thanh toán
-                  <input type="date" required value={oneOffDueDate} onChange={e => setOneOffDueDate(e.target.value)} />
+                  <input type="date" required value={oneOffDueDate} onChange={e => { setOneOffDueDate(e.target.value); setConfirmExtra(false) }} />
                 </label>
               ) : (
                 <label>
@@ -214,7 +291,7 @@ export default function Step2Invoices({
                     maxLength="255"
                     required
                     value={extraDesc}
-                    onChange={e => setExtraDesc(e.target.value)}
+                    onChange={e => { setExtraDesc(e.target.value); setConfirmExtra(false) }}
                     placeholder="VD: Thay ổ khóa, vệ sinh phòng..."
                   />
                 </label>
@@ -226,15 +303,63 @@ export default function Step2Invoices({
                     maxLength="255"
                     required
                     value={extraDesc}
-                    onChange={e => setExtraDesc(e.target.value)}
+                    onChange={e => { setExtraDesc(e.target.value); setConfirmExtra(false) }}
                     placeholder="VD: Thay ổ khóa, vệ sinh phòng..."
                   />
                 </label>
               )}
             </div>
+
+            {validExtra && (
+              <div className={`ee-extra-preview ${discountExceedsTotal ? 'ee-extra-preview--error' : ''}`}>
+                <div className="ee-extra-preview__head">
+                  <strong>Xem trước khoản sẽ thêm</strong>
+                  <span>{extraMode === 'monthly' ? 'Gộp vào hóa đơn tháng cuối' : 'Hóa đơn phát sinh riêng (Nháp)'}</span>
+                </div>
+                <div className="ee-extra-preview__row">
+                  <span>{EXTRA_TYPE_LABELS[extraType]} · {extraDesc.trim()}</span>
+                  <strong className={extraType === 'Discount' ? 'ee-text-positive' : ''}>
+                    {formatSignedMoney(signedExtra)}
+                  </strong>
+                </div>
+                {extraMode === 'monthly' ? (
+                  <div className="ee-extra-preview__total">
+                    <span>Tổng hóa đơn tháng cuối dự kiến ({formatMoney(finalTotal)} {formatSignedMoney(signedExtra)})</span>
+                    <strong>{formatMoney(Math.max(0, projectedFinalTotal))}</strong>
+                  </div>
+                ) : (
+                  <div className="ee-extra-preview__total">
+                    <span>Hạn thanh toán: {formatDateVN(oneOffDueDate)}</span>
+                    <strong>{formatMoney(parsedAmount)}</strong>
+                  </div>
+                )}
+                {discountExceedsTotal && (
+                  <p className="ee-extra-preview__warn">
+                    Số tiền giảm trừ ({formatMoney(parsedAmount)}) vượt quá tổng hóa đơn tháng cuối ({formatMoney(finalTotal)}).
+                  </p>
+                )}
+              </div>
+            )}
+
             <div className="ee-inline-form__actions">
-              <button type="button" className="contract-button contract-button--ghost" onClick={() => setShowExtra(false)}>Hủy</button>
-              <button type="submit" className="contract-button contract-button--primary" disabled={busy}>Lưu khoản này</button>
+              {confirmExtra ? (
+                <>
+                  <span className="ee-inline-confirm__label">Xác nhận thêm khoản này vào hồ sơ tất toán?</span>
+                  <button type="button" className="contract-button contract-button--ghost" disabled={busy} onClick={() => setConfirmExtra(false)}>
+                    Quay lại sửa
+                  </button>
+                  <button type="submit" className="contract-button contract-button--primary" disabled={busy || discountExceedsTotal}>
+                    Xác nhận lưu
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button type="button" className="contract-button contract-button--ghost" onClick={resetExtraForm}>Hủy</button>
+                  <button type="submit" className="contract-button contract-button--primary" disabled={busy || !validExtra || discountExceedsTotal}>
+                    Lưu khoản này
+                  </button>
+                </>
+              )}
             </div>
           </form>
         )}
@@ -242,15 +367,52 @@ export default function Step2Invoices({
         {oneOffs.length > 0 && (
           <div className="ee-sublist">
             <div className="ee-sublist__head">Hóa đơn phát sinh riêng ({oneOffs.length})</div>
-            {oneOffs.map(row => (
-              <div key={row.id} className="ee-sublist__row">
-                <span>
-                  <strong>{row.code}</strong> · {row.type === 'Damage' ? 'Sửa chữa' : 'Thu khác'}{' '}
-                  <span className="ee-text-muted">({row.status === 'Draft' ? 'Nháp' : 'Đã phát hành'})</span>
-                </span>
-                <strong>{formatMoney(row.effectiveTotal ?? row.baseTotal)}</strong>
-              </div>
-            ))}
+            {oneOffs.map(row => {
+              const isDraft = row.status === 'Draft'
+              const confirmingDelete = confirmDeleteOneOffId === row.id
+              return (
+                <div key={row.id} className="ee-sublist__row">
+                  <span>
+                    <strong>{row.code}</strong> · {row.type === 'Damage' ? 'Sửa chữa' : 'Thu khác'}{' '}
+                    <span className="ee-text-muted">({isDraft ? 'Nháp' : 'Đã phát hành'})</span>
+                  </span>
+                  <div className="ee-sublist__right">
+                    <strong>{formatMoney(row.effectiveTotal ?? row.baseTotal)}</strong>
+                    {isDraft && (
+                      confirmingDelete ? (
+                        <span className="ee-inline-confirm">
+                          <button
+                            type="button"
+                            className="contract-button contract-button--danger ee-btn-compact"
+                            disabled={busy}
+                            onClick={() => handleConfirmCancelOneOff(row)}
+                          >
+                            Xác nhận xóa
+                          </button>
+                          <button
+                            type="button"
+                            className="contract-button contract-button--ghost ee-btn-compact"
+                            disabled={busy}
+                            onClick={() => setConfirmDeleteOneOffId(null)}
+                          >
+                            Hủy
+                          </button>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="contract-button contract-button--ghost ee-btn-compact ee-btn-danger-text"
+                          disabled={busy}
+                          onClick={() => setConfirmDeleteOneOffId(row.id)}
+                        >
+                          Xóa nháp
+                        </button>
+                      )
+                    )}
+                  </div>
+                </div>
+              )
+            })}
           </div>
         )}
       </div>

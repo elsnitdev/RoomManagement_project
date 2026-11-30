@@ -240,4 +240,13 @@ export const contractApi = {
       `${one(propertyId, contractId)}/tenants/${encodeURIComponent(linkId)}/rules-evidence/${encodeURIComponent(id)}/content`,
       { responseType: "blob" },
     ),
+  services: (propertyId, contractId, signal) =>
+    apiRequest(`${one(propertyId, contractId)}/services`, { signal }).then(
+      data,
+    ),
+  updateServices: (propertyId, contractId, body) =>
+    apiRequest(`${one(propertyId, contractId)}/services`, {
+      method: "PUT",
+      body,
+    }).then(data),
 };

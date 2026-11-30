@@ -1547,3 +1547,126 @@
     padding: 0;
   }
 }
+
+/* Xem trước khoản phát sinh / giảm trừ */
+.ee-extra-preview {
+  padding: 12px 14px;
+  border-radius: 9px;
+  border: 1px solid #bfdbfe;
+  background: #f0f9ff;
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.ee-extra-preview--error {
+  border-color: #fecaca;
+  background: #fef2f2;
+}
+
+.ee-extra-preview__head,
+.ee-extra-preview__row,
+.ee-extra-preview__total {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ee-extra-preview__head {
+  font-size: 12px;
+  color: var(--ee-muted);
+}
+
+.ee-extra-preview__head strong {
+  color: #1e40af;
+}
+
+.ee-extra-preview__total {
+  padding-top: 8px;
+  border-top: 1px dashed #cbd5e1;
+  font-weight: 700;
+  color: var(--ee-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.ee-extra-preview__warn {
+  margin: 0;
+  color: #b91c1c;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.ee-inline-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ee-inline-confirm__label {
+  margin-right: auto;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ee-ink);
+  align-self: center;
+}
+
+.ee-sublist__right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ee-btn-danger-text {
+  color: #b91c1c;
+}
+
+.ee-btn-danger-text:hover {
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+/* Toast thông báo nổi */
+.ee-toast {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 60;
+  max-width: min(420px, calc(100vw - 32px));
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.16);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.ee-toast--success {
+  background: #065f46;
+  color: #ffffff;
+}
+
+.ee-toast--danger {
+  background: #991b1b;
+  color: #ffffff;
+}
+
+.ee-toast__close {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+  opacity: 0.85;
+}
+
+.ee-toast__close:hover {
+  opacity: 1;
+}

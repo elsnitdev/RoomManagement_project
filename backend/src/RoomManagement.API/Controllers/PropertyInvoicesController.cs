@@ -55,7 +55,7 @@ public sealed class PropertyInvoicesController : ControllerBase
     [HttpPost("monthly/close")]
     public async Task<IActionResult> CloseMonth(Guid propertyId, CloseBillingMonthRequest request, CancellationToken ct) =>
         Ok(new ApiResponse<IReadOnlyList<BillingBatchResult>>(
-            await _service.CloseMonthAsync(propertyId, request.Year, request.Month, ct)));
+            await _service.CloseMonthAsync(propertyId, request.Year, request.Month, ct, request.ContractIds)));
 
     [HttpPost("monthly/issue")]
     public async Task<IActionResult> IssueMonth(Guid propertyId, IssueBillingMonthRequest request, CancellationToken ct) =>

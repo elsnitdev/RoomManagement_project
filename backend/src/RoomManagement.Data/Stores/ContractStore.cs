@@ -1085,14 +1085,57 @@ public sealed class ContractStore : IContractStore
     }
     if (target == firstPeriod)
     {
-      var opening = await _db.Rooms.AsNoTracking().Where(x => x.Id == contract.RoomId)
-          .Select(x => new { x.OpeningElectricity, x.OpeningWater }).SingleAsync(ct);
-      if (opening.OpeningElectricity is not null || opening.OpeningWater is not null)
+      var predecessor = await _db.Contracts.AsNoTracking()
+          .Where(x => x.RoomId == contract.RoomId && x.Id != contract.Id &&
+              (x.Status == ContractStatus.Terminated || x.Status == ContractStatus.Expired ||
+               x.Status == ContractStatus.PendingSettlement || x.Status == ContractStatus.PendingMoveOut ||
+               x.Status == ContractStatus.Active) &&
+              x.StartDate <= contract.StartDate &&
+              (x.HandoverOn != null && x.HandoverOn <= contract.StartDate ||
+               x.HandoverOn == null && x.ClosedOn != null && x.ClosedOn <= contract.StartDate ||
+               x.HandoverOn == null && x.ClosedOn == null && x.EndDate != null && x.EndDate <= contract.StartDate))
+          .OrderByDescending(x => x.HandoverOn ?? x.ClosedOn ?? x.EndDate)
+          .ThenByDescending(x => x.StartDate)
+          .ThenByDescending(x => x.CreatedAt)
+          .FirstOrDefaultAsync(ct);
+
+      if (predecessor is not null)
       {
-        var history = await _db.MeterReadings.AsNoTracking().Where(x => x.RoomId == contract.RoomId)
-            .Select(x => x.MeterType).Distinct().ToListAsync(ct);
-        if (!history.Contains(UtilityType.Electricity)) electricity = opening.OpeningElectricity;
-        if (!history.Contains(UtilityType.Water)) water = opening.OpeningWater;
+        var refDate = (predecessor.HandoverOn ?? predecessor.ClosedOn ?? predecessor.EndDate)!.Value;
+        var prevReadings = await _db.MeterReadings.AsNoTracking()
+            .Where(x => x.RoomId == contract.RoomId &&
+                x.Year == refDate.Year && x.Month == refDate.Month &&
+                (x.ContractId == predecessor.Id || x.ContractId == null))
+            .OrderByDescending(x => x.ContractId != null)
+            .ThenByDescending(x => x.RecordedAt)
+            .ToListAsync(ct);
+        electricity = prevReadings.FirstOrDefault(x => x.MeterType == UtilityType.Electricity)?.CurrentValue;
+        water = prevReadings.FirstOrDefault(x => x.MeterType == UtilityType.Water)?.CurrentValue;
+      }
+      else
+      {
+        var prevMonth = firstPeriod.AddMonths(-1);
+        var prevReadings = await _db.MeterReadings.AsNoTracking()
+            .Where(x => x.RoomId == contract.RoomId &&
+                x.Year == prevMonth.Year && x.Month == prevMonth.Month &&
+                x.ContractId == null)
+            .OrderByDescending(x => x.RecordedAt)
+            .ToListAsync(ct);
+        electricity = prevReadings.FirstOrDefault(x => x.MeterType == UtilityType.Electricity)?.CurrentValue;
+        water = prevReadings.FirstOrDefault(x => x.MeterType == UtilityType.Water)?.CurrentValue;
+      }
+
+      if (electricity is null || water is null)
+      {
+        var opening = await _db.Rooms.AsNoTracking().Where(x => x.Id == contract.RoomId)
+            .Select(x => new { x.OpeningElectricity, x.OpeningWater }).SingleAsync(ct);
+        if (opening.OpeningElectricity is not null || opening.OpeningWater is not null)
+        {
+          var history = await _db.MeterReadings.AsNoTracking().Where(x => x.RoomId == contract.RoomId)
+              .Select(x => x.MeterType).Distinct().ToListAsync(ct);
+          if (electricity is null && !history.Contains(UtilityType.Electricity)) electricity = opening.OpeningElectricity;
+          if (water is null && !history.Contains(UtilityType.Water)) water = opening.OpeningWater;
+        }
       }
     }
     var snapshot = JsonSerializer.Serialize(new
@@ -1389,43 +1432,15 @@ public sealed class ContractStore : IContractStore
           x.CustomPrice is null && catalog[x.ServiceId].DefaultPrice is null))
         throw new BusinessException(BusinessErrorType.Validation, "ROOM_SERVICE_INVALID",
             "Dịch vụ hoặc giá dịch vụ không hợp lệ.");
-      var active = await _db.RoomServices.Where(x => x.RoomId == room.Id &&
-          x.StartDate <= effective && (x.EndDate == null || x.EndDate >= effective)).ToListAsync(ct);
-      var servicesChanged = active.Count != requestedServices.Count || active.Any(current =>
-      {
-        var wanted = requestedServices.FirstOrDefault(x => x.ServiceId == current.ServiceId);
-        return wanted is null || current.Quantity != wanted.Quantity ||
-            current.CustomPrice != (wanted.CustomPrice ?? catalog[wanted.ServiceId].DefaultPrice);
-      });
-      if (servicesChanged && await _db.Invoices.AnyAsync(x => x.RoomId == room.Id && x.InvoiceType == InvoiceType.Monthly &&
-          x.BillingYear == effective.Year && x.BillingMonth == effective.Month &&
-          x.Status != InvoiceStatus.Cancelled, ct))
-        throw new BusinessException(BusinessErrorType.Conflict, "ROOM_SERVICE_PERIOD_BILLED",
-            "Kỳ bắt đầu hợp đồng đã có hóa đơn; không thể đổi dịch vụ của kỳ đó.");
-      foreach (var current in active)
-      {
-        var wanted = requestedServices.FirstOrDefault(x => x.ServiceId == current.ServiceId);
-        var wantedPrice = wanted is null ? null : wanted.CustomPrice ?? catalog[wanted.ServiceId].DefaultPrice;
-        if (wanted is not null && current.Quantity == wanted.Quantity && current.CustomPrice == wantedPrice)
-          continue;
-        if (current.StartDate == effective && wanted is not null)
-        {
-          current.Quantity = wanted.Quantity;
-          current.CustomPrice = wantedPrice;
-          continue;
-        }
-        if (current.StartDate == effective) _db.RoomServices.Remove(current);
-        else current.EndDate = effective.AddDays(-1);
-      }
+      contract.HasContractServices = true;
       foreach (var wanted in requestedServices)
       {
         var price = wanted.CustomPrice ?? catalog[wanted.ServiceId].DefaultPrice;
-        if (active.Any(x => x.ServiceId == wanted.ServiceId &&
-            (x.StartDate == effective || x.Quantity == wanted.Quantity && x.CustomPrice == price))) continue;
         _db.RoomServices.Add(new RoomManagement.Domain.Entities.RoomService
         {
           Id = Guid.NewGuid(),
           RoomId = room.Id,
+          ContractId = contract.Id,
           ServiceId = wanted.ServiceId,
           Quantity = wanted.Quantity,
           CustomPrice = price,

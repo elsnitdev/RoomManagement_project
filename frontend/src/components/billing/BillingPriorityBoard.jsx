@@ -1,5 +1,4 @@
 import { useState } from "react";
-import MonthlyBillingActions from "./MonthlyBillingActions";
 import {
   AlertCircle,
   ArrowRight,
@@ -43,6 +42,7 @@ export default function BillingPriorityBoard({
   roomName,
   onOpenMeters,
   onOpenUtilityInputs,
+  onOpenMonthlyBatch,
   onFocusUnpaid,
   onOpenInvoice,
 }) {
@@ -352,14 +352,59 @@ export default function BillingPriorityBoard({
           )}
 
           <div className="bill-meters-actions">
-            <MonthlyBillingActions
-              propertyId={propertyId}
-              month={month}
-              work={work}
-              loading={worklistLoading}
-              onChanged={onBillingChanged}
-              onOpenInvoice={onOpenInvoice}
-            />
+            {!worklistLoading && (
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "10px",
+                  paddingTop: "10px",
+                  borderTop: "1px solid #e6edf5",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    gap: "6px",
+                    fontSize: "12px",
+                    color: "#5b7086",
+                  }}
+                >
+                  <span>
+                    <strong>
+                      {work.filter((x) => x.status === "ReadyToPreview").length}
+                    </strong>{" "}
+                    sẵn sàng
+                  </span>
+                  <span>·</span>
+                  <span>
+                    <strong>
+                      {work.filter((x) => x.status === "Draft").length}
+                    </strong>{" "}
+                    bản nháp
+                  </span>
+                  <span>·</span>
+                  <span>
+                    <strong>
+                      {work.filter((x) => x.status === "Issued").length}
+                    </strong>{" "}
+                    đã phát hành
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="bill-button bill-button--primary bill-btn-compact"
+                  disabled={!propertyId || !month}
+                  onClick={() => onOpenMonthlyBatch?.()}
+                >
+                  <span>Chốt kỳ &amp; tạo hóa đơn hàng loạt</span>
+                  <ArrowRight size={14} />
+                </button>
+              </div>
+            )}
           </div>
         </section>
 

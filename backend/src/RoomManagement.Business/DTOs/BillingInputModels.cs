@@ -13,5 +13,17 @@ public sealed record CreateServiceInput(string Name, string? Description, string
 public sealed record UpdateServiceInput(string Name, string? Description, string? Unit,
     decimal? DefaultPrice, bool IsActive);
 public sealed record AssignRoomServiceInput(Guid ServiceId, decimal? CustomPrice,
-    DateOnly StartDate, DateOnly? EndDate, int Quantity = 1);
+    DateOnly StartDate, DateOnly? EndDate, int Quantity = 1, Guid? ContractId = null);
 public sealed record RoomServiceResult(RoomService Assignment, Service Service);
+public sealed record ContractServiceItemInput(Guid ServiceId, int Quantity, decimal? CustomPrice);
+public sealed record UpdateContractServicesInput(DateOnly? EffectiveFrom, IReadOnlyList<ContractServiceItemInput> Services);
+public sealed record ContractServicesSnapshot(
+    Guid ContractId,
+    Guid RoomId,
+    bool HasContractServices,
+    bool CanEdit,
+    DateOnly EarliestEffectiveDate,
+    DateOnly DefaultEffectiveDate,
+    short? LastInvoicedYear,
+    byte? LastInvoicedMonth,
+    IReadOnlyList<RoomServiceResult> Assignments);

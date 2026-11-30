@@ -16,8 +16,8 @@ public sealed class MeterReadingImportController(MeterImportService service) : C
 {
     [HttpGet("readings")]
     public async Task<ApiResponse<MeterImportResult>> Readings(Guid propertyId, [FromQuery] short year,
-        [FromQuery] byte month, CancellationToken ct) =>
-        new(await service.ListAsync(propertyId, year, month, ct));
+        [FromQuery] byte month, [FromQuery] bool includeAllRooms = false, CancellationToken ct = default) =>
+        new(await service.ListAsync(propertyId, year, month, ct, includeAllRooms: includeAllRooms));
 
     [HttpGet("template")]
     public async Task<IActionResult> Template(Guid propertyId, [FromQuery] short year, [FromQuery] byte month,

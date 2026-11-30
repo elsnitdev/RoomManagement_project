@@ -19,11 +19,11 @@ public sealed class MeterImportService(ICurrentLandlord current, ILandlordStore 
     }
 
     public async Task<MeterImportResult> ListAsync(Guid propertyId, short year, byte month, CancellationToken ct,
-        bool includeUnoccupied = false)
+        bool includeUnoccupied = false, bool includeAllRooms = false)
     {
         var period = Period(year, month);
         await AuthorizeAsync(propertyId, ct);
-        var result = await store.InspectAsync(propertyId, period, null, ct, includeUnoccupied);
+        var result = await store.InspectAsync(propertyId, period, null, ct, includeUnoccupied, includeAllRooms);
         if (result.Rows.Count > MaxRows)
             throw Validation("METER_IMPORT_TOO_MANY_ROWS", $"Khu trọ vượt giới hạn {MaxRows} phòng.");
         return result;

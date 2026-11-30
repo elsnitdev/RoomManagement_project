@@ -23,6 +23,7 @@ import ContractFilePicker from "./ContractFilePicker";
 import { validateContractFiles } from "./contractDocumentFiles";
 import { LandlordRules } from "./ContractRules";
 import EarlyExitFlow, { SettlementRefundEvidencePanel } from "./EarlyExitFlow";
+import ContractServicesModal from "./ContractServicesModal";
 import StartEarlyExitModal from "./earlyExit/StartEarlyExitModal";
 import EarlyExitSettlementPage from "./earlyExit/EarlyExitSettlementPage";
 import {
@@ -432,6 +433,7 @@ function LandlordContractsView({
   const [depositInvoiceError, setDepositInvoiceError] = useState(false);
   const [depositRevision, setDepositRevision] = useState(0);
   const [startExitOpen, setStartExitOpen] = useState(false);
+  const [servicesModalOpen, setServicesModalOpen] = useState(false);
   const [form, setForm] = useState(newForm);
   const [contractFiles, setContractFiles] = useState([]);
   const [roomSearch, setRoomSearch] = useState("");
@@ -547,7 +549,7 @@ function LandlordContractsView({
             customPrice:
               item.customPrice == null ? "" : String(item.customPrice),
           })),
-          servicesConfirmed: true,
+          servicesConfirmed: false,
         }));
       })
       .catch((cause) => {
@@ -694,7 +696,8 @@ function LandlordContractsView({
       : [];
 
   const sortedTenantCandidates = useMemo(() => {
-    return [...matchingTenants].sort((a, b) => {
+    const source = mode === "new" ? lookedUpTenants : matchingTenants;
+    return [...source].sort((a, b) => {
       const aSelected =
         a.id === form.tenantId || form.additionalTenantIds.includes(a.id);
       const bSelected =
@@ -707,7 +710,7 @@ function LandlordContractsView({
       }
       return (a.fullName || "").localeCompare(b.fullName || "", "vi");
     });
-  }, [matchingTenants, form.tenantId, form.additionalTenantIds]);
+  }, [mode, lookedUpTenants, matchingTenants, form.tenantId, form.additionalTenantIds]);
 
   const detailFamilyMode = detail?.tenancyMode === "PrimaryTenantWithFamily";
   const detailHasParty = detail?.tenants?.some(
@@ -926,7 +929,6 @@ function LandlordContractsView({
         toggleTenant(entry.id);
         setLookupPhone("");
         setLookupCitizenId("");
-        setShowLookupBox(false);
       }
     } catch (err) {
       setLookupError(
@@ -1056,6 +1058,12 @@ function LandlordContractsView({
       )
     ) {
       reportError("Số lượng hoặc đơn giá dịch vụ không hợp lệ ở Bước 4.");
+      return;
+    }
+    if (!form.servicesConfirmed) {
+      reportError(
+        "Vui lòng tích chọn xác nhận đã kiểm tra cấu hình dịch vụ phòng trước khi lưu.",
+      );
       return;
     }
     setBusy(true);
@@ -1878,36 +1886,6 @@ function LandlordContractsView({
                 </section>
                 <section className="ct-card">
                   <h2>Người tham gia hợp đồng</h2>
-                  <fieldset className="ct-mode-options">
-                    <legend>Chế độ thuê</legend>
-                    {[
-                      [
-                        "CoTenancy",
-                        "Đồng thuê",
-                        "Mỗi người được mời cần tài khoản và tự xác nhận tham gia.",
-                      ],
-                      [
-                        "PrimaryTenantWithFamily",
-                        "Một người đứng tên, người thân cùng ở",
-                        "Người đứng tên chấp thuận; người thân được duyệt cư trú và không cần tài khoản.",
-                      ],
-                    ].map(([value, label, help]) => (
-                      <label
-                        key={value}
-                        className={`ct-mode-option ${form.tenancyMode === value ? "is-selected" : ""}`}
-                      >
-                        <input
-                          type="radio"
-                          name="tenancyMode"
-                          value={value}
-                          checked={form.tenancyMode === value}
-                          onChange={() => patchForm("tenancyMode", value)}
-                        />
-                        <strong>{label}</strong>
-                        <small>{help}</small>
-                      </label>
-                    ))}
-                  </fieldset>
                   <div className="ct-tenant-unified-box">
                     <div className="ct-member-heading">
                       <div>
@@ -1919,7 +1897,7 @@ function LandlordContractsView({
                             color: "#1e293b",
                           }}
                         >
-                          Danh sách người thuê tham gia hợp đồng
+                          Tra cứu người thuê tham gia hợp đồng
                         </h3>
                         <p
                           style={{
@@ -1928,9 +1906,9 @@ function LandlordContractsView({
                             color: "#64748b",
                           }}
                         >
-                          Chọn một hoặc nhiều người thuê vào hợp đồng.{" "}
+                          Tra cứu tài khoản người thuê qua SĐT và CCCD để thêm vào hợp đồng.{" "}
                           <strong>
-                            Người được chọn đầu tiên sẽ mặc định là Người đứng
+                            Người được thêm đầu tiên sẽ mặc định là Người đứng
                             tên (đại diện)
                           </strong>
                           ; bạn có thể tích chọn lại người đại diện bất kỳ lúc
@@ -1961,112 +1939,72 @@ function LandlordContractsView({
                       </div>
                     </div>
 
-                    {/* Toolbar: Search + Toggle lookup */}
-                    <div className="ct-tenant-toolbar">
-                      <div className="ct-tenant-search-wrap">
-                        <Search size={16} />
-                        <input
-                          type="search"
-                          className="ct-tenant-search-input"
-                          placeholder="Tìm người thuê theo tên, SĐT, CCCD, email..."
-                          value={tenantSearch}
-                          onChange={(e) => setTenantSearch(e.target.value)}
-                        />
-                        {tenantSearch && (
-                          <button
-                            type="button"
-                            className="ct-tenant-search-clear"
-                            aria-label="Xóa từ khóa tìm kiếm"
-                            onClick={() => setTenantSearch("")}
-                          >
-                            <X size={12} />
-                          </button>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        className="contract-button contract-button--secondary"
-                        onClick={() => setShowLookupBox((prev) => !prev)}
-                        style={{
-                          fontSize: "12px",
-                          padding: "6px 12px",
-                          minHeight: "38px",
-                        }}
+                    {/* Direct Lookup Box by Phone + CitizenId */}
+                    <div
+                      className="ct-lookup-box"
+                      style={{ marginTop: "4px" }}
+                    >
+                      <p
+                        className="ct-member-note"
+                        style={{ margin: "0 0 10px" }}
                       >
-                        {showLookupBox
-                          ? "Đóng tra cứu SĐT+CCCD"
-                          : "+ Tra cứu tài khoản bằng SĐT + CCCD"}
-                      </button>
-                    </div>
-
-                    {/* Collapsible Lookup Box */}
-                    {showLookupBox && (
-                      <div
-                        className="ct-lookup-box"
-                        style={{ marginTop: "4px" }}
-                      >
-                        <p
-                          className="ct-member-note"
-                          style={{ margin: "0 0 10px" }}
+                        Nhập <strong>Số điện thoại</strong> và{" "}
+                        <strong>Số CCCD</strong> để tra cứu tài khoản người
+                        thuê trong hệ thống và đưa vào hợp đồng ngay.
+                      </p>
+                      <div className="ct-lookup-fields">
+                        <label>
+                          Số điện thoại
+                          <input
+                            type="tel"
+                            inputMode="tel"
+                            maxLength={10}
+                            placeholder="0912345678"
+                            value={lookupPhone}
+                            onChange={(e) => {
+                              setLookupPhone(e.target.value);
+                              setLookupError("");
+                            }}
+                          />
+                        </label>
+                        <label>
+                          Số CCCD (12 số)
+                          <input
+                            inputMode="numeric"
+                            maxLength={12}
+                            placeholder="12 chữ số"
+                            value={lookupCitizenId}
+                            onChange={(e) => {
+                              setLookupCitizenId(e.target.value);
+                              setLookupError("");
+                            }}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          className="contract-button contract-button--secondary"
+                          disabled={
+                            lookupBusy ||
+                            !lookupPhone.trim() ||
+                            !lookupCitizenId.trim()
+                          }
+                          onClick={handleLookupAndAdd}
                         >
-                          Nhập <strong>Số điện thoại</strong> và{" "}
-                          <strong>Số CCCD</strong> để tra cứu tài khoản người
-                          thuê trong hệ thống và đưa vào hợp đồng ngay.
-                        </p>
-                        <div className="ct-lookup-fields">
-                          <label>
-                            Số điện thoại
-                            <input
-                              type="tel"
-                              inputMode="tel"
-                              maxLength={10}
-                              placeholder="0912345678"
-                              value={lookupPhone}
-                              onChange={(e) => {
-                                setLookupPhone(e.target.value);
-                                setLookupError("");
-                              }}
-                            />
-                          </label>
-                          <label>
-                            Số CCCD (12 số)
-                            <input
-                              inputMode="numeric"
-                              maxLength={12}
-                              placeholder="12 chữ số"
-                              value={lookupCitizenId}
-                              onChange={(e) => {
-                                setLookupCitizenId(e.target.value);
-                                setLookupError("");
-                              }}
-                            />
-                          </label>
-                          <button
-                            type="button"
-                            className="contract-button contract-button--secondary"
-                            disabled={
-                              lookupBusy ||
-                              !lookupPhone.trim() ||
-                              !lookupCitizenId.trim()
-                            }
-                            onClick={handleLookupAndAdd}
-                          >
-                            {lookupBusy
-                              ? "Đang tra cứu..."
-                              : "Thêm vào danh sách"}
-                          </button>
-                        </div>
-                        {lookupError && (
-                          <p
-                            className="form-error"
-                            role="alert"
-                            style={{ marginTop: "8px" }}
-                          >
-                            {lookupError}
-                          </p>
-                        )}
+                          {lookupBusy
+                            ? "Đang tra cứu..."
+                            : "Thêm vào danh sách"}
+                        </button>
                       </div>
-                    )}
+                      {lookupError && (
+                        <p
+                          className="form-error"
+                          role="alert"
+                          style={{ marginTop: "8px" }}
+                        >
+                          {lookupError}
+                        </p>
+                      )}
+                    </div>
 
                     {/* Warning if members selected without representative */}
                     {selectedMembers.length > 0 && !chosenTenant && (
@@ -2247,35 +2185,8 @@ function LandlordContractsView({
                     ) : (
                       <div className="ct-card ct-member-empty">
                         <p style={{ margin: 0, color: "#64748b" }}>
-                          {tenantSearch.trim()
-                            ? `Không tìm thấy người thuê nào khớp với từ khóa "${tenantSearch}".`
-                            : "Chưa có hồ sơ người thuê khả dụng."}
+                          Chưa có người thuê nào được thêm. Vui lòng nhập SĐT và CCCD ở trên để tra cứu tài khoản người thuê.
                         </p>
-                        <div
-                          style={{
-                            marginTop: "10px",
-                            display: "flex",
-                            gap: "8px",
-                            justifyContent: "center",
-                          }}
-                        >
-                          {tenantSearch.trim() && (
-                            <button
-                              type="button"
-                              className="contract-button contract-button--secondary"
-                              onClick={() => setTenantSearch("")}
-                            >
-                              Xóa bộ lọc tìm kiếm
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className="contract-button contract-button--secondary"
-                            onClick={() => navigate("landlord/tenants")}
-                          >
-                            Đến danh mục người thuê
-                          </button>
-                        </div>
                       </div>
                     )}
                   </div>
@@ -2476,7 +2387,12 @@ function LandlordContractsView({
                     <button
                       type="submit"
                       className="contract-button contract-button--primary"
-                      disabled={busy}
+                      disabled={busy || !form.servicesConfirmed}
+                      title={
+                        !form.servicesConfirmed
+                          ? "Vui lòng tích chọn xác nhận đã kiểm tra cấu hình dịch vụ phòng"
+                          : undefined
+                      }
                     >
                       {busy ? "Đang lưu…" : "Lưu bản nháp"}
                     </button>
@@ -3080,22 +2996,35 @@ function LandlordContractsView({
                       />
                       <span className="ct-service-review__text">
                         Khi thêm hoặc ghi ngày rời của một người, hãy rà lại số
-                        lượng dịch vụ tính theo người hoặc phương tiện. Mở tab
-                        “Giá, chỉ số và dịch vụ” để chỉnh cho kỳ sau.
+                        lượng dịch vụ tính theo người hoặc phương tiện. Bạn có
+                        thể chỉnh sửa dịch vụ theo hợp đồng ngay tại đây để áp
+                        dụng cho các hóa đơn tiếp theo mà không ảnh hưởng hóa
+                        đơn đã tạo.
                       </span>
                     </div>
                     <button
                       type="button"
                       className="contract-button contract-button--secondary ct-btn-compact"
-                      onClick={() =>
-                        navigate(
-                          `landlord/billing/rooms/${propertyId}/${detail.roomId}`,
-                        )
-                      }
+                      onClick={() => setServicesModalOpen(true)}
                     >
                       Rà dịch vụ phòng
                     </button>
                   </div>
+                  <ContractServicesModal
+                    open={servicesModalOpen}
+                    propertyId={propertyId}
+                    contractId={contractId}
+                    roomId={detail.roomId}
+                    roomNumber={detail.roomNumber}
+                    contractCode={detail.contractCode}
+                    onClose={() => setServicesModalOpen(false)}
+                    onSaved={(msg) => notify?.(msg)}
+                    onOpenRoomBilling={() =>
+                      navigate(
+                        `landlord/billing/rooms/${propertyId}/${detail.roomId}`,
+                      )
+                    }
+                  />
                   {detail.tenants?.length ? (
                     <ul className="ct-people">
                       {detail.tenants.map((item) => (

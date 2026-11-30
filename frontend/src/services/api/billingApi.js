@@ -51,7 +51,10 @@ export const billingApi = {
   propertyServices: (propertyId, signal) => apiRequest(`${property(propertyId)}/services`, { signal }).then(data),
   createPropertyService: (propertyId, body) => apiRequest(`${property(propertyId)}/services`, { method: 'POST', body }).then(data),
   updateService: (propertyId, serviceId, body) => apiRequest(`${property(propertyId)}/services/${id(serviceId)}`, { method: 'PUT', body }).then(data),
-  roomServices: (propertyId, roomId, signal) => apiRequest(`${room(propertyId, roomId)}/services`, { signal }).then(data),
+  roomServices: (propertyId, roomId, signal, contractId) => {
+    const query = contractId ? `?${params({ contractId })}` : ''
+    return apiRequest(`${room(propertyId, roomId)}/services${query}`, { signal }).then(data)
+  },
   assignService: (propertyId, roomId, body) => apiRequest(`${room(propertyId, roomId)}/services`, { method: 'POST', body }).then(data),
   reviseRoomService: (propertyId, roomId, assignmentId, body) => apiRequest(`${room(propertyId, roomId)}/services/${id(assignmentId)}`, { method: 'PUT', body }).then(data),
   invoices: (propertyId, page = 1, signal, roomId, filters = {}) => apiRequest(`${property(propertyId)}/invoices?${params({ page, pageSize: 20, roomId, ...filters })}`, { signal }),

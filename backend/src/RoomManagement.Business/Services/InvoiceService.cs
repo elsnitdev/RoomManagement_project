@@ -45,40 +45,132 @@ public sealed class InvoiceService
             throw NotFound("PROPERTY_NOT_FOUND", "Không tìm thấy khu trọ.");
         var candidates = await _invoices.ListMonthlyCandidatesAsync(propertyId, owner, y, m, ct);
         var first = new DateOnly(y, m, 1);
+        var periodDays = DateTime.DaysInMonth(y, m);
+        var last = new DateOnly(y, m, periodDays);
         var electricRate = await _inputs.RateAtAsync(propertyId, UtilityType.Electricity, first, ct);
         var waterRate = await _inputs.RateAtAsync(propertyId, UtilityType.Water, first, ct);
         var items = new List<MonthlyBillingWorkItem>(candidates.Count);
         foreach (var candidate in candidates)
         {
             var missing = new List<string>();
-            if (candidate.InvoiceId is null)
+            int? billableDays = null;
+            if (candidate.ContractStartDate is { } start)
             {
-                if (electricRate is null) missing.Add("ElectricityRate");
-                if (waterRate is null) missing.Add("WaterRate");
-                var contract = await _invoices.GetOwnedContractAsync(propertyId, candidate.ContractId, owner, ct);
-                if (contract is not null)
+                var effStart = start > first ? start : first;
+                var effEnd = candidate.ContractEndDate is { } end && end < last ? end : last;
+                if (candidate.HandoverOn is { } handover && handover < effEnd) effEnd = handover;
+                var days = effEnd.DayNumber - effStart.DayNumber + 1;
+                if (days > 0) billableDays = days;
+            }
+
+            if (candidate.InvoiceId is { } existingInvoiceId)
+            {
+                var detail = await _invoices.GetOwnedDetailAsync(existingInvoiceId, owner, ct);
+                decimal? rentAmt = null, elecAmt = null, waterAmt = null, svcAmt = null, adjAmt = null, totalAmt = null;
+                string? reviewVersion = null;
+                if (detail is not null)
                 {
-                    if (await _inputs.ReadingForContractAsync(contract, UtilityType.Electricity, y, m, ct) is null)
-                        missing.Add("ElectricityReading");
-                    if (await _inputs.ReadingForContractAsync(contract, UtilityType.Water, y, m, ct) is null)
-                        missing.Add("WaterReading");
+                    rentAmt = detail.Items.Where(x => x.ItemType == InvoiceItemType.Rent).Sum(x => x.Amount);
+                    elecAmt = detail.Items.Where(x => x.ItemType == InvoiceItemType.Electricity).Sum(x => x.Amount);
+                    waterAmt = detail.Items.Where(x => x.ItemType == InvoiceItemType.Water).Sum(x => x.Amount);
+                    svcAmt = detail.Items.Where(x => x.ItemType == InvoiceItemType.Service).Sum(x => x.Amount);
+                    adjAmt = detail.Items.Where(x => x.ItemType is InvoiceItemType.Discount or InvoiceItemType.Damage or InvoiceItemType.Other).Sum(x => x.Amount);
+                    totalAmt = detail.Invoice.TotalAmount;
+                    if (detail.Invoice.Status == InvoiceStatus.Draft)
+                        reviewVersion = InvoiceReviewVersion.ForDraft(detail.Invoice, detail.Items);
+                }
+                items.Add(new MonthlyBillingWorkItem(candidate.ContractId, candidate.RoomId,
+                    candidate.RoomNumber, candidate.ContractCode,
+                    candidate.InvoiceStatus == InvoiceStatus.Issued ? "Issued" : "Draft",
+                    missing, candidate.InvoiceId, candidate.InvoiceStatus)
+                {
+                    TenantName = candidate.TenantName,
+                    InvoiceCode = detail?.Invoice.InvoiceCode,
+                    DueDate = detail?.Invoice.DueDate,
+                    RentAmount = rentAmt,
+                    ElectricityAmount = elecAmt,
+                    WaterAmount = waterAmt,
+                    ServiceAmount = svcAmt,
+                    AdjustmentAmount = adjAmt,
+                    TotalAmount = totalAmt,
+                    ElectricityReading = detail?.ElectricityReading,
+                    WaterReading = detail?.WaterReading,
+                    ReviewVersion = reviewVersion,
+                    BillableDays = billableDays,
+                    PeriodDays = periodDays
+                });
+                continue;
+            }
+
+            MeterCostSnapshot? elecSnap = null;
+            MeterCostSnapshot? waterSnap = null;
+            if (electricRate is null) missing.Add("ElectricityRate");
+            if (waterRate is null) missing.Add("WaterRate");
+            var contract = await _invoices.GetOwnedContractAsync(propertyId, candidate.ContractId, owner, ct);
+            if (contract is not null)
+            {
+                var elecReading = await _inputs.ReadingForContractAsync(contract, UtilityType.Electricity, y, m, ct);
+                if (elecReading is null) missing.Add("ElectricityReading");
+                else
+                {
+                    var used = elecReading.CurrentValue - elecReading.PreviousValue;
+                    var price = electricRate?.UnitPrice ?? 0m;
+                    elecSnap = new MeterCostSnapshot(elecReading.PreviousValue, elecReading.CurrentValue, used, price, used * price);
+                }
+                var waterReading = await _inputs.ReadingForContractAsync(contract, UtilityType.Water, y, m, ct);
+                if (waterReading is null) missing.Add("WaterReading");
+                else
+                {
+                    var used = waterReading.CurrentValue - waterReading.PreviousValue;
+                    var price = waterRate?.UnitPrice ?? 0m;
+                    waterSnap = new MeterCostSnapshot(waterReading.PreviousValue, waterReading.CurrentValue, used, price, used * price);
                 }
             }
+
             var needsAttention = false;
-            if (candidate.InvoiceId is null && missing.Count == 0)
+            string? errorCode = null;
+            string? errorMessage = null;
+            InvoicePreviewResult? preview = null;
+            if (missing.Count == 0)
             {
-                try { await PreviewMonthlyAsync(propertyId, new MonthlyInvoiceInput(candidate.ContractId, y, m), ct); }
-                catch (BusinessException ex) { missing.Add(ex.Code); needsAttention = true; }
+                try { preview = await PreviewMonthlyAsync(propertyId, new MonthlyInvoiceInput(candidate.ContractId, y, m), ct); }
+                catch (BusinessException ex)
+                {
+                    missing.Add(ex.Code);
+                    needsAttention = true;
+                    errorCode = ex.Code;
+                    errorMessage = ex.Message;
+                }
             }
             items.Add(new MonthlyBillingWorkItem(candidate.ContractId, candidate.RoomId,
                 candidate.RoomNumber, candidate.ContractCode,
-                candidate.InvoiceStatus == InvoiceStatus.Issued ? "Issued" :
-                candidate.InvoiceStatus == InvoiceStatus.Draft ? "Draft" :
                 needsAttention ? "NeedsAttention" :
                 missing.Count > 0 ? "MissingInputs" : "ReadyToPreview",
-                missing, candidate.InvoiceId, candidate.InvoiceStatus));
+                missing, candidate.InvoiceId, candidate.InvoiceStatus)
+            {
+                TenantName = candidate.TenantName,
+                DueDate = preview?.DueDate,
+                RentAmount = preview?.Items.Where(x => x.Type == InvoiceItemType.Rent).Sum(x => x.Amount),
+                ElectricityAmount = preview?.Items.Where(x => x.Type == InvoiceItemType.Electricity).Sum(x => x.Amount),
+                WaterAmount = preview?.Items.Where(x => x.Type == InvoiceItemType.Water).Sum(x => x.Amount),
+                ServiceAmount = preview?.Items.Where(x => x.Type == InvoiceItemType.Service).Sum(x => x.Amount),
+                AdjustmentAmount = preview?.Items.Where(x => x.Type is InvoiceItemType.Discount or InvoiceItemType.Damage or InvoiceItemType.Other).Sum(x => x.Amount),
+                TotalAmount = preview?.TotalAmount,
+                ElectricityReading = preview?.ElectricityReading ?? elecSnap,
+                WaterReading = preview?.WaterReading ?? waterSnap,
+                ErrorCode = errorCode,
+                ErrorMessage = errorMessage,
+                BillableDays = billableDays,
+                PeriodDays = periodDays
+            });
         }
-        return new MonthlyBillingWorklist(y, m, items);
+        return new MonthlyBillingWorklist(y, m, items)
+        {
+            ElectricityUnitPrice = electricRate?.UnitPrice,
+            WaterUnitPrice = waterRate?.UnitPrice,
+            ElectricityUnit = electricRate?.Unit,
+            WaterUnit = waterRate?.Unit
+        };
     }
 
     public async Task<InvoicePreviewResult> PreviewMonthlyAsync(Guid propertyId, MonthlyInvoiceInput input, CancellationToken ct)
@@ -116,7 +208,7 @@ public sealed class InvoiceService
                 $"Kỳ {input.Month:D2}/{input.Year} còn thiếu: {string.Join(", ", missingInputs)}.");
         }
 
-        var assignments = await _inputs.ListRoomServicesAsync(contract.RoomId, ct);
+        var assignments = await _inputs.ListServicesForContractAsync(contract, ct);
         var services = new List<BillableRoomService>();
         foreach (var assignment in assignments.OrderBy(x => x.Assignment.ServiceId))
         {
@@ -191,10 +283,21 @@ public sealed class InvoiceService
     }
 
     public async Task<IReadOnlyList<BillingBatchResult>> CloseMonthAsync(Guid propertyId, short year, byte month,
-        CancellationToken ct)
+        CancellationToken ct, IReadOnlyList<Guid>? contractIds = null)
     {
         var context = await MonthlyBatchContextAsync(propertyId, year, month, ct);
+        HashSet<Guid>? selectedSet = null;
+        if (contractIds is not null)
+        {
+            if (contractIds.Count is < 1 or > 500 ||
+                contractIds.Any(id => id == Guid.Empty) ||
+                contractIds.Distinct().Count() != contractIds.Count)
+                throw Validation("INVOICE_CONTRACTS_INVALID", "Danh sách hợp đồng cần tạo nháp không hợp lệ.");
+            selectedSet = contractIds.ToHashSet();
+        }
         var candidates = await _invoices.ListMonthlyCandidatesAsync(propertyId, context.OwnerLandlordUserId, year, month, ct);
+        if (selectedSet is not null)
+            candidates = candidates.Where(c => selectedSet.Contains(c.ContractId)).ToList();
         var results = new List<BillingBatchResult>(candidates.Count);
         foreach (var candidate in candidates)
         {

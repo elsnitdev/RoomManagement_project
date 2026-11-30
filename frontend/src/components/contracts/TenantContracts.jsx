@@ -1213,14 +1213,16 @@ export default function TenantContracts({ contractId = "", navigate, notify }) {
                 }}
               >
                 <span className="tc-action-highlight__badge" aria-hidden="true">
-                  <ShieldAlert size={18} />
+                  {/* <ShieldAlert size={18} />
+                   */}
+                  <Clock size={19} />
                 </span>
                 <span className="tc-action-highlight__copy">
-                  <strong>
+                  <span>
                     {actionContracts.length > 0
                       ? `Bạn có ${actionContracts.length} hợp đồng cần thao tác duyệt`
                       : `Bạn có ${unacceptedRulesCount} nội quy khu trọ đang chờ chấp thuận`}
-                  </strong>
+                  </span>
                   <small>
                     {actionContracts.length > 0
                       ? "Nhấp để mở danh sách hợp đồng cần xác nhận / duyệt ngay"

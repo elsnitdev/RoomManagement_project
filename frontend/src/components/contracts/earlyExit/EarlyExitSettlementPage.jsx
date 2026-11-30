@@ -61,7 +61,14 @@ export default function EarlyExitSettlementPage({ propertyId, contractId, naviga
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
+  const [toast, setToast] = useState(null)
   const [revision, setRevision] = useState(0)
+
+  useEffect(() => {
+    if (!toast) return
+    const timer = window.setTimeout(() => setToast(null), 4000)
+    return () => window.clearTimeout(timer)
+  }, [toast])
 
   const backToDetail = () => navigate(`landlord/contracts/${propertyId}/${contractId}`)
 
@@ -203,12 +210,15 @@ export default function EarlyExitSettlementPage({ propertyId, contractId, naviga
       const result = await task()
       if (okMessage) {
         setSuccess(okMessage)
+        setToast({ tone: 'success', text: okMessage })
         notify?.(okMessage)
       }
       setRevision(v => v + 1)
       return result ?? true
     } catch (cause) {
-      setError(cause.message || 'Không thể hoàn tất thao tác.')
+      const errMsg = cause.message || 'Không thể hoàn tất thao tác.'
+      setError(errMsg)
+      setToast({ tone: 'danger', text: errMsg })
       setRevision(v => v + 1)
       return null
     } finally {
@@ -290,6 +300,17 @@ export default function EarlyExitSettlementPage({ propertyId, contractId, naviga
     }, 'Đã thêm khoản vào hóa đơn tháng cuối.'))
   }
 
+  async function handleRemoveMonthlyItem(item) {
+    if (!monthly?.id) return false
+    return Boolean(await runAction(async () => {
+      const detail = await billingApi.invoice(monthly.id)
+      const remaining = detail.items
+        .filter(r => EDITABLE_ITEM_TYPES.includes(r.type) && r.id !== item.id)
+        .map(r => ({ id: r.id, type: r.type, description: r.description, quantity: r.quantity, unitPrice: r.unitPrice }))
+      await billingApi.saveDraftItems(monthly.id, { items: remaining })
+    }, `Đã xóa khoản "${item.description}" khỏi hóa đơn tháng cuối.`))
+  }
+
   async function handleCreateOneOff({ type, description, amount, dueDate }) {
     return Boolean(await runAction(async () => {
       const body = {
@@ -304,6 +325,13 @@ export default function EarlyExitSettlementPage({ propertyId, contractId, naviga
       await billingApi.createOneOff(propertyId, { ...body, idempotencyKey: key })
       clearPendingOneOffKey(contractId)
     }, 'Đã tạo hóa đơn phát sinh riêng dạng nháp.'))
+  }
+
+  async function handleCancelOneOff(row) {
+    return Boolean(await runAction(
+      () => billingApi.cancel(row.id),
+      `Đã xóa hóa đơn phát sinh nháp ${row.code}.`,
+    ))
   }
 
   async function handleIssueDrafts() {
@@ -411,7 +439,7 @@ export default function EarlyExitSettlementPage({ propertyId, contractId, naviga
   async function handleWaiveAllRemaining(reason) {
     return Boolean(await runAction(async () => {
       const openInvoices = invoices.filter(
-        r => r.status === 'Issued' && ['Monthly', 'Damage', 'Other'].includes(r.type) && Number(r.amountDue) > 0,
+        r => r.status === 'Issued' && ['Monthly', 'Damage', 'Other', 'Deposit'].includes(r.type) && Number(r.amountDue) > 0,
       )
       for (const inv of openInvoices) {
         await billingApi.addAdjustment(inv.id, {
@@ -423,7 +451,7 @@ export default function EarlyExitSettlementPage({ propertyId, contractId, naviga
         })
       }
       setCloseWithDebtMode(false)
-    }, 'Đã giảm trừ phần công nợ còn lại.'))
+    }, 'Đã miễn giảm toàn bộ phần công nợ còn lại.'))
   }
 
   async function handleCompleteSettlement({ depositDisposition, refundAmount, note, allowUnpaidClose, refundSelection }) {
@@ -700,7 +728,9 @@ export default function EarlyExitSettlementPage({ propertyId, contractId, naviga
                   busy={busy}
                   onCreateDraft={handleCreateDraft}
                   onAddMonthlyItem={handleAddMonthlyItem}
+                  onRemoveMonthlyItem={handleRemoveMonthlyItem}
                   onCreateOneOff={handleCreateOneOff}
+                  onCancelOneOff={handleCancelOneOff}
                   onIssueDrafts={handleIssueDrafts}
                   onQuickIssuePriorPeriod={handleQuickIssuePriorPeriod}
                   onBack={() => setStep(1)}
@@ -767,6 +797,12 @@ export default function EarlyExitSettlementPage({ propertyId, contractId, naviga
           </div>
         </>
       ) : null}
+      {toast && (
+        <div className={`ee-toast ee-toast--${toast.tone}`} role="status" aria-live="polite">
+          <span>{toast.text}</span>
+          <button type="button" className="ee-toast__close" aria-label="Đóng thông báo" onClick={() => setToast(null)}>×</button>
+        </div>
+      )}
     </div>
   )
 }

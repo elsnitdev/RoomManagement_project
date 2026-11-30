@@ -34,6 +34,7 @@ import RoomManagementPage from "./pages/RoomManagementPage";
 import RoomDirectoryPage from "./pages/RoomDirectoryPage";
 import RoomDetailPage from "./pages/RoomDetailPage";
 import CreateRoomPage from "./pages/CreateRoomPage";
+import MonthlyBatchBillingPage from "./pages/MonthlyBatchBillingPage";
 import LandlordBilling from "./components/billing/LandlordBilling";
 import LandlordContracts from "./components/contracts/LandlordContracts";
 import { PropertyRules } from "./components/contracts/ContractRules";
@@ -187,8 +188,10 @@ export default function App() {
           : action
             ? "Chi tiết phòng"
             : "Quản lý phòng"
-        : page === "billing" && detailId && detailId !== "rooms"
-          ? "Chi tiết hóa đơn"
+        : page === "billing" && detailId === "monthly"
+          ? "Chốt kỳ & tạo hóa đơn hàng loạt"
+          : page === "billing" && detailId && detailId !== "rooms" && detailId !== "status"
+            ? "Chi tiết hóa đơn"
           : page === "tenants" && detailId
             ? "Chi tiết người thuê"
             : titleMap[page] ||
@@ -412,8 +415,10 @@ export default function App() {
                   ? "Chỗ ở của tôi"
                   : page === "properties"
                     ? propertyPageTitle
-                    : page === "billing" && roomId && roomId !== "rooms"
-                      ? "Chi tiết hóa đơn"
+                    : page === "billing" && roomId === "monthly"
+                      ? "Chốt kỳ & tạo hóa đơn hàng loạt"
+                      : page === "billing" && roomId && roomId !== "rooms" && roomId !== "status"
+                        ? "Chi tiết hóa đơn"
                       : titleMap[page]}
               </strong>
             </span>
@@ -515,6 +520,16 @@ export default function App() {
             page === "managers" &&
             user?.role === "Landlord" ? (
             <ManagerManagement notify={notify} />
+          ) : activeRole === "landlord" &&
+            page === "billing" &&
+            roomId === "monthly" ? (
+            <MonthlyBatchBillingPage
+              key={`${propertySection || ""}:${roomAction || ""}`}
+              initialPropertyId={propertySection}
+              initialPeriod={roomAction}
+              navigate={navigate}
+              notify={notify}
+            />
           ) : activeRole === "landlord" && page === "billing" ? (
             <LandlordBilling
               invoiceId={

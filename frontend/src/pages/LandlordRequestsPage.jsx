@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Bell } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Bell, Check, CircleAlert, Save, X } from "lucide-react";
 import { listProperties } from "../services/api/PropertyApi";
 import { requestApi } from "../services/api/requestApi";
 import {
@@ -31,6 +31,77 @@ function formatDateTime(value) {
   }
 }
 
+function StatusConfirmationToast({ pending, busy, onCancel, onConfirm }) {
+  const cancelRef = useRef(null);
+  const open = Boolean(pending);
+
+  useEffect(() => {
+    if (open) cancelRef.current?.focus();
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onEscape = (event) => {
+      if (event.key === "Escape" && !busy) onCancel();
+    };
+    window.addEventListener("keydown", onEscape);
+    return () => window.removeEventListener("keydown", onEscape);
+  }, [open, busy, onCancel]);
+
+  if (!pending) return null;
+
+  const fromLabel = statusInfo[pending.fromStatus]?.label || pending.fromStatus;
+  const toLabel = statusInfo[pending.toStatus]?.label || pending.toStatus;
+
+  return (
+    <div
+      className="confirm-toast"
+      role="alertdialog"
+      aria-labelledby="request-status-confirm-title"
+      aria-describedby="request-status-confirm-desc"
+      aria-modal="false"
+    >
+      <div className="confirm-toast__icon">
+        <CircleAlert size={22} aria-hidden="true" />
+      </div>
+      <div className="confirm-toast__body">
+        <h2 id="request-status-confirm-title">
+          Xác nhận cập nhật trạng thái xử lý?
+        </h2>
+        <p id="request-status-confirm-desc">
+          Chuyển yêu cầu <strong>{pending.requestTitle}</strong> từ{" "}
+          <strong>{fromLabel}</strong> sang <strong>{toLabel}</strong>.
+        </p>
+        {pending.error && (
+          <p className="confirm-toast__error" role="alert">
+            {pending.error}
+          </p>
+        )}
+        <div className="confirm-toast__actions">
+          <button
+            ref={cancelRef}
+            type="button"
+            className="confirm-toast__cancel"
+            onClick={onCancel}
+            disabled={busy}
+          >
+            <X size={16} aria-hidden="true" /> Hủy
+          </button>
+          <button
+            type="button"
+            className="confirm-toast__confirm"
+            onClick={onConfirm}
+            disabled={busy}
+          >
+            <Check size={16} aria-hidden="true" />{" "}
+            {busy ? "Đang lưu..." : "Xác nhận lưu"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function LandlordRequestsPage({ notify, navigate }) {
   const [properties, setProperties] = useState([]);
 
@@ -43,6 +114,8 @@ export default function LandlordRequestsPage({ notify, navigate }) {
   const [loadingRequests, setLoadingRequests] = useState(true);
   const [requestError, setRequestError] = useState("");
   const [selectedRequest, setSelectedRequest] = useState(null);
+  const [draftStatus, setDraftStatus] = useState("");
+  const [confirmStatusChange, setConfirmStatusChange] = useState(null);
   const [updatingStatus, setUpdatingStatus] = useState(false);
 
   useEffect(() => {
@@ -94,8 +167,19 @@ export default function LandlordRequestsPage({ notify, navigate }) {
     matchesRequestTitleFilter(item.title, titleFilter),
   );
 
+  useEffect(() => {
+    setDraftStatus(selectedRequest?.status || "");
+    setConfirmStatusChange(null);
+  }, [selectedRequest?.id, selectedRequest?.status]);
+
+  const hasStatusChanged = Boolean(
+    selectedRequest && draftStatus && draftStatus !== selectedRequest.status,
+  );
+
   async function handleSelectRequest(item) {
     setSelectedRequest(item);
+    setDraftStatus(item.status || "");
+    setConfirmStatusChange(null);
     try {
       const detail = await requestApi.getLandlordRequestById(item.id);
       setSelectedRequest(detail);
@@ -107,22 +191,44 @@ export default function LandlordRequestsPage({ notify, navigate }) {
     }
   }
 
-  async function handleChangeStatus(requestId, newStatus) {
+  function handleRequestSaveStatus() {
+    if (!selectedRequest || !hasStatusChanged || updatingStatus) return;
+    setConfirmStatusChange({
+      requestId: selectedRequest.id,
+      requestTitle: getRequestDisplayTitle(selectedRequest.title),
+      fromStatus: selectedRequest.status,
+      toStatus: draftStatus,
+      error: "",
+    });
+  }
+
+  async function handleConfirmStatusUpdate() {
+    if (!confirmStatusChange || updatingStatus) return;
+    const { requestId, toStatus } = confirmStatusChange;
     setUpdatingStatus(true);
+    setConfirmStatusChange((current) =>
+      current ? { ...current, error: "" } : null,
+    );
     try {
       const updated = await requestApi.updateLandlordRequestStatus(
         requestId,
-        newStatus,
+        toStatus,
       );
       setSelectedRequest(updated);
+      setDraftStatus(updated.status || toStatus);
       setRequests((current) =>
         current.map((r) => (r.id === updated.id ? updated : r)),
       );
+      setConfirmStatusChange(null);
       notify?.(
-        `Đã cập nhật trạng thái xử lý: ${statusInfo[newStatus]?.label || newStatus}.`,
+        `Đã cập nhật trạng thái xử lý: ${statusInfo[toStatus]?.label || toStatus}.`,
       );
     } catch (e) {
-      notify?.(e.message || "Không thể cập nhật trạng thái.");
+      const message = e.message || "Không thể cập nhật trạng thái.";
+      setConfirmStatusChange((current) =>
+        current ? { ...current, error: message } : null,
+      );
+      notify?.(message);
     } finally {
       setUpdatingStatus(false);
     }
@@ -442,31 +548,75 @@ export default function LandlordRequestsPage({ notify, navigate }) {
                 }}
               >
                 {["Open", "InProgress", "Resolved", "Closed"].map((stKey) => {
-                  const active = selectedRequest.status === stKey;
+                  const isSelectedStatus = draftStatus === stKey;
+                  const isCurrentSaved = selectedRequest.status === stKey;
                   return (
                     <button
                       key={stKey}
                       type="button"
-                      disabled={updatingStatus || active}
-                      className={active ? "button button--primary" : "button"}
+                      disabled={updatingStatus}
+                      aria-pressed={isSelectedStatus}
+                      className={
+                        isSelectedStatus ? "button button--primary" : "button"
+                      }
                       style={{
                         padding: "8px 10px",
                         fontSize: "12px",
-                        opacity: active ? 1 : 0.9,
+                        opacity: isSelectedStatus ? 1 : 0.9,
+                        borderColor:
+                          !isSelectedStatus && isCurrentSaved
+                            ? "#93c5fd"
+                            : undefined,
                       }}
-                      onClick={() =>
-                        handleChangeStatus(selectedRequest.id, stKey)
-                      }
+                      onClick={() => {
+                        setDraftStatus(stKey);
+                        setConfirmStatusChange(null);
+                      }}
                     >
                       {statusInfo[stKey]?.label || stKey}
                     </button>
                   );
                 })}
               </div>
+
+              <div
+                style={{
+                  marginTop: "12px",
+                  display: "flex",
+                  justifyContent: "flex-end",
+                  gap: "8px",
+                }}
+              >
+                <button
+                  type="button"
+                  className="button button--primary full-width"
+                  disabled={!hasStatusChanged || updatingStatus}
+                  onClick={handleRequestSaveStatus}
+                  style={{
+                    minHeight: "40px",
+                    fontSize: "13px",
+                    opacity: !hasStatusChanged || updatingStatus ? 0.55 : 1,
+                    cursor:
+                      !hasStatusChanged || updatingStatus
+                        ? "not-allowed"
+                        : "pointer",
+                  }}
+                >
+                  <Save size={15} aria-hidden="true" />
+                  <span>{updatingStatus ? "Đang lưu..." : "Lưu"}</span>
+                </button>
+              </div>
             </div>
           </aside>
         )}
       </div>
+
+      <StatusConfirmationToast
+        pending={confirmStatusChange}
+        busy={updatingStatus}
+        onCancel={() => setConfirmStatusChange(null)}
+        onConfirm={handleConfirmStatusUpdate}
+      />
     </>
   );
 }

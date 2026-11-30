@@ -16,8 +16,14 @@ public sealed record MonthlyInvoiceRequest(
     public MonthlyInvoiceInput ToInput() => new(ContractId, Year, Month, DiscountAmount, DiscountReason, PreviewVersion);
 }
 
-public sealed record CloseBillingMonthRequest(short Year, byte Month);
-public sealed record IssueBillingMonthRequest(short Year, byte Month, IReadOnlyList<InvoiceApproval> Invoices);
+public sealed record CloseBillingMonthRequest(
+    [property: JsonRequired][Range(2000, 2100)] short Year,
+    [property: JsonRequired][Range(1, 12)] byte Month,
+    IReadOnlyList<Guid>? ContractIds = null);
+public sealed record IssueBillingMonthRequest(
+    [property: JsonRequired][Range(2000, 2100)] short Year,
+    [property: JsonRequired][Range(1, 12)] byte Month,
+    [property: JsonRequired] IReadOnlyList<InvoiceApproval> Invoices);
 
 public sealed record EditableInvoiceItemRequest(Guid? Id, InvoiceItemType Type,
     string Description, decimal Quantity, decimal UnitPrice)

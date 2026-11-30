@@ -30,7 +30,8 @@ export default function Step3Receivables({
   const [waiveReason, setWaiveReason] = useState(WAIVE_REASONS[0])
 
   const activeInvoices = invoices.filter(
-    row => row.type !== 'Deposit' && ['Draft', 'Issued'].includes(row.status),
+    row => ['Draft', 'Issued'].includes(row.status) &&
+      (row.type !== 'Deposit' || (row.status === 'Issued' && Number(row.amountDue) > 0)),
   )
   const allCleared = allowed('CompleteSettlement')
   const canDefer = allowed('CompleteSettlementWithDebt')
@@ -53,8 +54,8 @@ export default function Step3Receivables({
       setPayEvidence(null)
     } else if (kind === 'adjust') {
       setAdjType('Discount')
-      setAdjAmount('')
-      setAdjReason('')
+      setAdjAmount(inv.type === 'Deposit' ? String(due) : '')
+      setAdjReason(inv.type === 'Deposit' ? 'Miễn trừ tiền cọc chưa thu khi tất toán hợp đồng' : '')
     }
   }
 
@@ -187,7 +188,9 @@ export default function Step3Receivables({
             const isOpen = openAction?.invoiceId === inv.id
             const title = inv.type === 'Monthly'
               ? `Hóa đơn tháng ${String(inv.billingMonth).padStart(2, '0')}/${inv.billingYear}`
-              : inv.type === 'Damage' ? 'Hóa đơn sửa chữa / hư hỏng' : 'Hóa đơn phát sinh khác'
+              : inv.type === 'Deposit'
+                ? 'Hóa đơn tiền đặt cọc (chưa thu đủ)'
+                : inv.type === 'Damage' ? 'Hóa đơn sửa chữa / hư hỏng' : 'Hóa đơn phát sinh khác'
 
             return (
               <article key={inv.id} className={`ee-invoice ${cleared ? 'ee-invoice--cleared' : ''}`}>
@@ -254,11 +257,11 @@ export default function Step3Receivables({
                     )}
                     <button
                       type="button"
-                      className="contract-button contract-button--ghost"
+                      className={inv.type === 'Deposit' ? 'contract-button contract-button--secondary' : 'contract-button contract-button--ghost'}
                       disabled={busy}
                       onClick={() => toggleAction(inv, 'adjust')}
                     >
-                      Phụ thu / Giảm trừ
+                      {inv.type === 'Deposit' ? 'Miễn trừ nợ cọc' : 'Phụ thu / Giảm trừ'}
                     </button>
                   </div>
                 )}
@@ -315,13 +318,19 @@ export default function Step3Receivables({
 
                 {isOpen && openAction.kind === 'adjust' && (
                   <form className="ee-inline-form" onSubmit={e => handleAdjustSubmit(e, inv)}>
-                    <p className="ee-inline-form__title">Điều chỉnh hóa đơn {inv.code}</p>
+                    <p className="ee-inline-form__title">
+                      {inv.type === 'Deposit' ? `Miễn trừ nợ cọc cho ${inv.code}` : `Điều chỉnh hóa đơn ${inv.code}`}
+                    </p>
                     <div className="ee-form-2">
                       <label>
                         Loại điều chỉnh
-                        <select value={adjType} onChange={e => setAdjType(e.target.value)}>
-                          <option value="Discount">Giảm trừ</option>
-                          <option value="AdditionalCharge">Phụ thu</option>
+                        <select
+                          value={inv.type === 'Deposit' ? 'Discount' : adjType}
+                          disabled={inv.type === 'Deposit'}
+                          onChange={e => setAdjType(e.target.value)}
+                        >
+                          <option value="Discount">{inv.type === 'Deposit' ? 'Miễn trừ nợ cọc' : 'Giảm trừ'}</option>
+                          {inv.type !== 'Deposit' && <option value="AdditionalCharge">Phụ thu</option>}
                         </select>
                       </label>
                       <label>

@@ -2867,3 +2867,128 @@ select {
     padding-right: 12px;
   }
 }
+
+/* Persistent confirmation toast for user-confirmed actions */
+.confirm-toast {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 120;
+  width: min(430px, calc(100vw - 32px));
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  padding: 18px;
+  background: #fff;
+  border: 1px solid #cbd9f0;
+  border-left: 4px solid #1d4ed8;
+  border-radius: 13px;
+  box-shadow: 0 18px 52px #19314a3d;
+  color: #25364b;
+}
+
+.confirm-toast__icon {
+  width: 37px;
+  height: 37px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: #1d4ed8;
+  background: #eff6ff;
+  border-radius: 10px;
+}
+
+.confirm-toast__body {
+  min-width: 0;
+  flex: 1;
+}
+
+.confirm-toast__body h2 {
+  margin: 0 0 6px;
+  color: #1e293b;
+  font-size: 15px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.confirm-toast__body > p {
+  margin: 0;
+  color: #475569;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.confirm-toast__error {
+  margin-top: 10px !important;
+  color: #b91c1c !important;
+  font-weight: 700;
+}
+
+.confirm-toast__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 15px;
+  flex-wrap: wrap;
+}
+
+.confirm-toast__actions button {
+  min-height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 13px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.confirm-toast__cancel {
+  border: 1px solid #dbe4ef;
+  background: #fff;
+  color: #455b75;
+}
+
+.confirm-toast__cancel:hover:not(:disabled) {
+  background: #f3f7fb;
+}
+
+.confirm-toast__confirm {
+  border: 1px solid #1d4ed8;
+  background: #1d4ed8;
+  color: #fff;
+}
+
+.confirm-toast__confirm:hover:not(:disabled) {
+  background: #1e40af;
+}
+
+.confirm-toast__actions button:focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+.confirm-toast__actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (max-width: 620px) {
+  .confirm-toast {
+    right: 12px;
+    bottom: 12px;
+    width: calc(100vw - 24px);
+    padding: 14px;
+    gap: 10px;
+  }
+
+  .confirm-toast__actions {
+    justify-content: stretch;
+  }
+
+  .confirm-toast__actions button {
+    flex: 1;
+  }
+}

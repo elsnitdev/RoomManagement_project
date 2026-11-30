@@ -184,7 +184,7 @@ public sealed class BillingInputService
             throw Validation("ROOM_SERVICE_INVALID", "Thời gian hoặc đơn giá dịch vụ không hợp lệ.");
         var assignment = new RoomServiceEntity
         {
-            Id = Guid.NewGuid(), RoomId = roomId, ServiceId = input.ServiceId,
+            Id = Guid.NewGuid(), RoomId = roomId, ContractId = input.ContractId, ServiceId = input.ServiceId,
             CustomPrice = input.CustomPrice ?? service.DefaultPrice, Quantity = input.Quantity, StartDate = input.StartDate,
             EndDate = input.EndDate, CreatedAt = DateTime.UtcNow
         };
@@ -202,23 +202,53 @@ public sealed class BillingInputService
             input.CustomPrice is { } price && price != decimal.Round(price, 2))
             throw Validation("ROOM_SERVICE_INVALID", "Thông tin thay đổi dịch vụ không hợp lệ.");
         var replacement = new RoomServiceEntity { Id = Guid.NewGuid(), RoomId = roomId,
-            ServiceId = input.ServiceId, Quantity = input.Quantity,
+            ContractId = input.ContractId, ServiceId = input.ServiceId, Quantity = input.Quantity,
             CustomPrice = input.CustomPrice ?? service.DefaultPrice, StartDate = input.StartDate,
             CreatedAt = DateTime.UtcNow };
         if (replacement.CustomPrice is null)
             throw Validation("SERVICE_PRICE_MISSING", "Dịch vụ chưa có đơn giá.");
-        await _store.ReplaceRoomServiceAsync(propertyId, roomId, assignmentId, replacement, ct);
-        return new RoomServiceResult(replacement, service);
+        var saved = await _store.ReplaceRoomServiceAsync(propertyId, roomId, assignmentId, replacement, ct);
+        return new RoomServiceResult(saved, service);
     }
 
     private static DateOnly CurrentMonth() => new(VietnamDate.Today.Year, VietnamDate.Today.Month, 1);
     private static DateOnly NextMonth() => CurrentMonth().AddMonths(1);
 
-    public async Task<IReadOnlyList<RoomServiceResult>> ListRoomServicesAsync(Guid propertyId, Guid roomId, CancellationToken ct)
+    public Task<IReadOnlyList<RoomServiceResult>> ListRoomServicesAsync(Guid propertyId, Guid roomId, CancellationToken ct) =>
+        ListRoomServicesAsync(propertyId, roomId, null, ct);
+
+    public async Task<IReadOnlyList<RoomServiceResult>> ListRoomServicesAsync(Guid propertyId, Guid roomId,
+        Guid? contractId, CancellationToken ct)
     {
         var owner = await OwnerAsync(ct);
         await EnsureRoomAsync(propertyId, roomId, owner, ct);
-        return await _store.ListRoomServicesAsync(roomId, ct);
+        return await _store.ListRoomServicesAsync(roomId, contractId, ct);
+    }
+
+    public async Task<ContractServicesSnapshot> GetContractServicesAsync(Guid propertyId, Guid contractId,
+        CancellationToken ct)
+    {
+        var owner = await OwnerAsync(ct);
+        await EnsurePropertyAsync(propertyId, owner, ct);
+        return await _store.GetContractServicesSnapshotAsync(propertyId, contractId, CurrentMonth(), ct);
+    }
+
+    public async Task<ContractServicesSnapshot> UpdateContractServicesAsync(Guid propertyId, Guid contractId,
+        UpdateContractServicesInput input, CancellationToken ct)
+    {
+        var owner = await OwnerAsync(ct);
+        await EnsurePropertyAsync(propertyId, owner, ct);
+        if (input.Services is null)
+            throw Validation("ROOM_SERVICE_INVALID", "Danh sách dịch vụ không hợp lệ.");
+        if (input.EffectiveFrom is { } eff && eff.Day != 1)
+            throw Validation("ROOM_SERVICE_INVALID", "Ngày áp dụng phải là ngày mùng 1 của tháng.");
+        if (input.Services.Select(x => x.ServiceId).Distinct().Count() != input.Services.Count)
+            throw Validation("ROOM_SERVICE_INVALID", "Danh sách dịch vụ không được chứa dịch vụ trùng lặp.");
+        if (input.Services.Any(x => x.Quantity <= 0 ||
+            x.CustomPrice is < 0 ||
+            x.CustomPrice is { } price && price != decimal.Round(price, 2)))
+            throw Validation("ROOM_SERVICE_INVALID", "Số lượng hoặc đơn giá dịch vụ không hợp lệ.");
+        return await _store.UpdateContractServicesAsync(propertyId, contractId, input, CurrentMonth(), ct);
     }
 
     private static BusinessException Validation(string code, string message) => new(BusinessErrorType.Validation, code, message);

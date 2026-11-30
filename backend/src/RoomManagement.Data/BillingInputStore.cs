@@ -292,24 +292,93 @@ public sealed class BillingInputStore : IBillingInputStore
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<RoomServiceResult>> ListRoomServicesAsync(Guid roomId, CancellationToken ct) =>
-        await (from assignment in _db.RoomServices.AsNoTracking()
-               join service in _db.Services.AsNoTracking() on assignment.ServiceId equals service.Id
-               where assignment.RoomId == roomId
-               orderby assignment.StartDate descending, service.Name
-               select new RoomServiceResult(assignment, service)).ToListAsync(ct);
+    public Task<IReadOnlyList<RoomServiceResult>> ListRoomServicesAsync(Guid roomId, CancellationToken ct) =>
+        ListRoomServicesAsync(roomId, null, ct);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<RoomServiceResult>> ListRoomServicesAsync(Guid roomId, Guid? contractId, CancellationToken ct)
+    {
+        if (contractId is { } explicitContractId)
+            return await QueryRoomServicesAsync(roomId, explicitContractId, ct);
+
+        var openContract = await FindCurrentOpenContractAsync(roomId, ct);
+        if (openContract is not null)
+            return await ListServicesForContractAsync(openContract, ct);
+
+        return await QueryRoomServicesAsync(roomId, null, ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<RoomServiceResult>> ListServicesForContractAsync(Contract contract, CancellationToken ct)
+    {
+        var contractServices = await QueryRoomServicesAsync(contract.RoomId, contract.Id, ct);
+        if (contract.HasContractServices || contractServices.Count > 0)
+            return contractServices;
+        return await QueryRoomServicesAsync(contract.RoomId, null, ct);
+    }
+
+    private Task<List<RoomServiceResult>> QueryRoomServicesAsync(Guid roomId, Guid? contractId, CancellationToken ct) =>
+        (from assignment in _db.RoomServices.AsNoTracking()
+         join service in _db.Services.AsNoTracking() on assignment.ServiceId equals service.Id
+         where assignment.RoomId == roomId && assignment.ContractId == contractId
+         orderby assignment.StartDate descending, service.Name
+         select new RoomServiceResult(assignment, service)).ToListAsync(ct);
+
+    private Task<Contract?> FindCurrentOpenContractAsync(Guid roomId, CancellationToken ct) =>
+        _db.Contracts.AsNoTracking()
+            .Where(c => c.RoomId == roomId &&
+                c.Status != ContractStatus.Terminated &&
+                c.Status != ContractStatus.Expired &&
+                c.Status != ContractStatus.Cancelled)
+            .OrderByDescending(c => c.Status == ContractStatus.Active ||
+                c.Status == ContractStatus.PendingMoveOut ||
+                c.Status == ContractStatus.PendingSettlement)
+            .ThenByDescending(c => c.CreatedAt)
+            .FirstOrDefaultAsync(ct);
 
     /// <inheritdoc />
     public async Task AddRoomServiceAsync(RoomService assignment, CancellationToken ct)
     {
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-        var hasInvoice = await _db.Invoices.AnyAsync(x => x.RoomId == assignment.RoomId &&
-            x.InvoiceType == InvoiceType.Monthly && x.Status != InvoiceStatus.Cancelled &&
-            x.BillingYear != null && x.BillingMonth != null &&
-            (x.BillingYear > assignment.StartDate.Year ||
-             x.BillingYear == assignment.StartDate.Year && x.BillingMonth >= assignment.StartDate.Month), ct);
+        if (assignment.ContractId is { } explicitContractId)
+        {
+            if (!await _db.Contracts.AnyAsync(c => c.Id == explicitContractId && c.RoomId == assignment.RoomId, ct))
+                throw new BusinessException(BusinessErrorType.NotFound, "CONTRACT_NOT_FOUND", "Không tìm thấy hợp đồng của phòng.");
+        }
+        else
+        {
+            var openContract = await FindCurrentOpenContractAsync(assignment.RoomId, ct);
+            if (openContract is not null)
+            {
+                var useContractScope = openContract.HasContractServices ||
+                    await _db.RoomServices.AnyAsync(x => x.RoomId == assignment.RoomId && x.ContractId == openContract.Id, ct) ||
+                    !await _db.RoomServices.AnyAsync(x => x.RoomId == assignment.RoomId && x.ContractId == null, ct);
+                if (useContractScope)
+                    assignment.ContractId = openContract.Id;
+            }
+        }
+
+        var hasInvoice = assignment.ContractId is { } targetContractId
+            ? await _db.Invoices.AnyAsync(x => x.ContractId == targetContractId &&
+                x.InvoiceType == InvoiceType.Monthly && x.Status != InvoiceStatus.Cancelled &&
+                x.BillingYear != null && x.BillingMonth != null &&
+                (x.BillingYear > assignment.StartDate.Year ||
+                 x.BillingYear == assignment.StartDate.Year && x.BillingMonth >= assignment.StartDate.Month), ct)
+            : await (from invoice in _db.Invoices
+                join contract in _db.Contracts on invoice.ContractId equals contract.Id
+                where invoice.RoomId == assignment.RoomId &&
+                    !contract.HasContractServices &&
+                    contract.Status != ContractStatus.Terminated &&
+                    contract.Status != ContractStatus.Expired &&
+                    contract.Status != ContractStatus.Cancelled &&
+                    invoice.InvoiceType == InvoiceType.Monthly && invoice.Status != InvoiceStatus.Cancelled &&
+                    invoice.BillingYear != null && invoice.BillingMonth != null &&
+                    (invoice.BillingYear > assignment.StartDate.Year ||
+                     invoice.BillingYear == assignment.StartDate.Year && invoice.BillingMonth >= assignment.StartDate.Month)
+                select invoice.Id).AnyAsync(ct);
         if (hasInvoice) throw Conflict("ROOM_SERVICE_INVOICE_EXISTS", "Kỳ áp dụng đã có hóa đơn.");
         var overlap = await _db.RoomServices.AnyAsync(x => x.RoomId == assignment.RoomId &&
+            x.ContractId == assignment.ContractId &&
             x.ServiceId == assignment.ServiceId &&
             (assignment.EndDate == null || x.StartDate <= assignment.EndDate.Value) &&
             (x.EndDate == null || x.EndDate.Value >= assignment.StartDate), ct);
@@ -326,21 +395,38 @@ public sealed class BillingInputStore : IBillingInputStore
         var existing = await _db.RoomServices.SingleOrDefaultAsync(x => x.Id == assignmentId &&
             x.RoomId == roomId && x.ServiceId == replacement.ServiceId, ct)
             ?? throw new BusinessException(BusinessErrorType.NotFound, "ROOM_SERVICE_NOT_FOUND", "Không tìm thấy dịch vụ của phòng.");
+        replacement.ContractId = existing.ContractId;
         if (existing.StartDate >= replacement.StartDate ||
             existing.EndDate is { } end && end < replacement.StartDate)
             throw Conflict("ROOM_SERVICE_OVERLAP", "Kỳ áp dụng dịch vụ không hợp lệ.");
         if (await _db.RoomServices.AnyAsync(x => x.RoomId == roomId &&
+            x.ContractId == existing.ContractId &&
             x.ServiceId == replacement.ServiceId && x.Id != existing.Id &&
             (x.EndDate == null || x.EndDate >= replacement.StartDate), ct))
             throw Conflict("ROOM_SERVICE_OVERLAP", "Đã có phiên bản dịch vụ khác cho kỳ này.");
-        var hasInvoice = await (from invoice in _db.Invoices
-            join room in _db.Rooms on invoice.RoomId equals room.Id
-            where room.Id == roomId && room.PropertyId == propertyId &&
-                invoice.InvoiceType == InvoiceType.Monthly && invoice.Status != InvoiceStatus.Cancelled &&
-                invoice.BillingYear != null && invoice.BillingMonth != null &&
-                (invoice.BillingYear > replacement.StartDate.Year ||
-                 invoice.BillingYear == replacement.StartDate.Year && invoice.BillingMonth >= replacement.StartDate.Month)
-            select invoice.Id).AnyAsync(ct);
+        var hasInvoice = existing.ContractId is { } targetContractId
+            ? await (from invoice in _db.Invoices
+                join room in _db.Rooms on invoice.RoomId equals room.Id
+                where room.Id == roomId && room.PropertyId == propertyId &&
+                    invoice.ContractId == targetContractId &&
+                    invoice.InvoiceType == InvoiceType.Monthly && invoice.Status != InvoiceStatus.Cancelled &&
+                    invoice.BillingYear != null && invoice.BillingMonth != null &&
+                    (invoice.BillingYear > replacement.StartDate.Year ||
+                     invoice.BillingYear == replacement.StartDate.Year && invoice.BillingMonth >= replacement.StartDate.Month)
+                select invoice.Id).AnyAsync(ct)
+            : await (from invoice in _db.Invoices
+                join room in _db.Rooms on invoice.RoomId equals room.Id
+                join contract in _db.Contracts on invoice.ContractId equals contract.Id
+                where room.Id == roomId && room.PropertyId == propertyId &&
+                    !contract.HasContractServices &&
+                    contract.Status != ContractStatus.Terminated &&
+                    contract.Status != ContractStatus.Expired &&
+                    contract.Status != ContractStatus.Cancelled &&
+                    invoice.InvoiceType == InvoiceType.Monthly && invoice.Status != InvoiceStatus.Cancelled &&
+                    invoice.BillingYear != null && invoice.BillingMonth != null &&
+                    (invoice.BillingYear > replacement.StartDate.Year ||
+                     invoice.BillingYear == replacement.StartDate.Year && invoice.BillingMonth >= replacement.StartDate.Month)
+                select invoice.Id).AnyAsync(ct);
         if (hasInvoice) throw Conflict("ROOM_SERVICE_INVOICE_EXISTS", "Kỳ áp dụng đã có hóa đơn.");
         existing.EndDate = replacement.StartDate.AddDays(-1);
         await _db.SaveChangesAsync(ct);
@@ -349,6 +435,202 @@ public sealed class BillingInputStore : IBillingInputStore
         await tx.CommitAsync(ct);
         return replacement;
     }
+
+    public async Task<ContractServicesSnapshot> GetContractServicesSnapshotAsync(Guid propertyId, Guid contractId,
+        DateOnly currentMonth, CancellationToken ct)
+    {
+        var contract = await (from c in _db.Contracts.AsNoTracking()
+            join r in _db.Rooms.AsNoTracking() on c.RoomId equals r.Id
+            where c.Id == contractId && r.PropertyId == propertyId
+            select c).SingleOrDefaultAsync(ct)
+            ?? throw new BusinessException(BusinessErrorType.NotFound, "CONTRACT_NOT_FOUND", "Không tìm thấy hợp đồng.");
+        return await BuildContractServicesSnapshotAsync(contract, currentMonth, ct);
+    }
+
+    public async Task<ContractServicesSnapshot> UpdateContractServicesAsync(Guid propertyId, Guid contractId,
+        UpdateContractServicesInput input, DateOnly currentMonth, CancellationToken ct)
+    {
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        var contract = await (from c in _db.Contracts
+            join r in _db.Rooms on c.RoomId equals r.Id
+            where c.Id == contractId && r.PropertyId == propertyId
+            select c).SingleOrDefaultAsync(ct)
+            ?? throw new BusinessException(BusinessErrorType.NotFound, "CONTRACT_NOT_FOUND", "Không tìm thấy hợp đồng.");
+
+        if (IsContractClosed(contract.Status))
+            throw new BusinessException(BusinessErrorType.InvalidOperation, "CONTRACT_CLOSED",
+                "Hợp đồng đã kết thúc, không thể chỉnh sửa dịch vụ.");
+
+        var (lastInvoicedYear, lastInvoicedMonth, earliestEffectiveDate, _) =
+            await ResolveContractServiceEffectiveDatesAsync(contract, currentMonth, ct);
+
+        var contractStartMonth = new DateOnly(contract.StartDate.Year, contract.StartDate.Month, 1);
+        var effectiveFrom = input.EffectiveFrom ?? earliestEffectiveDate;
+        if (effectiveFrom.Day != 1 || effectiveFrom < contractStartMonth)
+            throw new BusinessException(BusinessErrorType.Validation, "ROOM_SERVICE_INVALID",
+                "Ngày áp dụng phải là ngày mùng 1 và không trước tháng bắt đầu hợp đồng.");
+
+        if (lastInvoicedYear is { } invYear && lastInvoicedMonth is { } invMonth &&
+            (invYear > effectiveFrom.Year || invYear == effectiveFrom.Year && invMonth >= effectiveFrom.Month))
+            throw Conflict("ROOM_SERVICE_INVOICE_EXISTS",
+                $"Kỳ áp dụng đã có hóa đơn (hóa đơn gần nhất: tháng {invMonth:D2}/{invYear}). Vui lòng chọn từ kỳ chưa lập hóa đơn.");
+
+        var existingRows = await _db.RoomServices
+            .Where(x => x.RoomId == contract.RoomId && x.ContractId == contract.Id)
+            .ToListAsync(ct);
+
+        if (!contract.HasContractServices && existingRows.Count == 0)
+        {
+            var legacyRows = await _db.RoomServices.AsNoTracking()
+                .Where(x => x.RoomId == contract.RoomId && x.ContractId == null)
+                .ToListAsync(ct);
+            foreach (var legacy in legacyRows.Where(x => x.StartDate < effectiveFrom))
+            {
+                var copied = new RoomService
+                {
+                    Id = Guid.NewGuid(),
+                    RoomId = contract.RoomId,
+                    ContractId = contract.Id,
+                    ServiceId = legacy.ServiceId,
+                    Quantity = legacy.Quantity,
+                    CustomPrice = legacy.CustomPrice,
+                    StartDate = legacy.StartDate,
+                    EndDate = legacy.EndDate,
+                    CreatedAt = DateTime.UtcNow
+                };
+                _db.RoomServices.Add(copied);
+                existingRows.Add(copied);
+            }
+        }
+        contract.HasContractServices = true;
+
+        var catalog = await _db.Services.AsNoTracking()
+            .Where(x => x.PropertyId == propertyId)
+            .ToDictionaryAsync(x => x.Id, ct);
+        var existingServiceIds = existingRows.Select(x => x.ServiceId).ToHashSet();
+
+        var wantedByServiceId = new Dictionary<Guid, (Guid ServiceId, int Quantity, decimal Price)>();
+        foreach (var item in input.Services)
+        {
+            if (!catalog.TryGetValue(item.ServiceId, out var svc))
+                throw new BusinessException(BusinessErrorType.NotFound, "SERVICE_NOT_FOUND",
+                    "Không tìm thấy dịch vụ của khu trọ.");
+            if (!svc.IsActive && !existingServiceIds.Contains(item.ServiceId))
+                throw new BusinessException(BusinessErrorType.NotFound, "SERVICE_NOT_FOUND",
+                    "Không tìm thấy dịch vụ đang hoạt động.");
+            var resolvedPrice = item.CustomPrice ?? svc.DefaultPrice;
+            if (resolvedPrice is null)
+                throw new BusinessException(BusinessErrorType.Validation, "SERVICE_PRICE_MISSING",
+                    $"Dịch vụ \"{svc.Name}\" chưa có đơn giá.");
+            wantedByServiceId[item.ServiceId] = (item.ServiceId, item.Quantity, resolvedPrice.Value);
+        }
+
+        var dayBefore = effectiveFrom.AddDays(-1);
+        var futureRows = existingRows.Where(x => x.StartDate >= effectiveFrom).ToList();
+        if (futureRows.Count > 0)
+        {
+            _db.RoomServices.RemoveRange(futureRows);
+            foreach (var row in futureRows) existingRows.Remove(row);
+        }
+
+        var satisfied = new HashSet<Guid>();
+        foreach (var row in existingRows.Where(x => x.EndDate == null || x.EndDate >= effectiveFrom))
+        {
+            if (wantedByServiceId.TryGetValue(row.ServiceId, out var wanted) &&
+                row.EndDate == null &&
+                row.Quantity == wanted.Quantity &&
+                row.CustomPrice == wanted.Price)
+            {
+                satisfied.Add(row.ServiceId);
+            }
+            else
+            {
+                row.EndDate = dayBefore;
+            }
+        }
+
+        await _db.SaveChangesAsync(ct);
+
+        var now = DateTime.UtcNow;
+        foreach (var wanted in wantedByServiceId.Values)
+        {
+            if (satisfied.Contains(wanted.ServiceId)) continue;
+            var reopenable = existingRows.FirstOrDefault(x =>
+                x.ServiceId == wanted.ServiceId &&
+                x.EndDate == dayBefore &&
+                x.Quantity == wanted.Quantity &&
+                x.CustomPrice == wanted.Price);
+            if (reopenable is not null)
+            {
+                reopenable.EndDate = null;
+            }
+            else
+            {
+                _db.RoomServices.Add(new RoomService
+                {
+                    Id = Guid.NewGuid(),
+                    RoomId = contract.RoomId,
+                    ContractId = contract.Id,
+                    ServiceId = wanted.ServiceId,
+                    Quantity = wanted.Quantity,
+                    CustomPrice = wanted.Price,
+                    StartDate = effectiveFrom,
+                    EndDate = null,
+                    CreatedAt = now
+                });
+            }
+        }
+
+        await SaveAsync("ROOM_SERVICE_CONFLICT", ct);
+        await tx.CommitAsync(ct);
+        return await BuildContractServicesSnapshotAsync(contract, currentMonth, ct);
+    }
+
+    private async Task<ContractServicesSnapshot> BuildContractServicesSnapshotAsync(Contract contract,
+        DateOnly currentMonth, CancellationToken ct)
+    {
+        var (lastInvoicedYear, lastInvoicedMonth, earliestEffectiveDate, defaultEffectiveDate) =
+            await ResolveContractServiceEffectiveDatesAsync(contract, currentMonth, ct);
+        var assignments = await ListServicesForContractAsync(contract, ct);
+        return new ContractServicesSnapshot(
+            contract.Id,
+            contract.RoomId,
+            contract.HasContractServices,
+            !IsContractClosed(contract.Status),
+            earliestEffectiveDate,
+            defaultEffectiveDate,
+            lastInvoicedYear,
+            lastInvoicedMonth,
+            assignments);
+    }
+
+    private async Task<(short? LastYear, byte? LastMonth, DateOnly Earliest, DateOnly Default)>
+        ResolveContractServiceEffectiveDatesAsync(Contract contract, DateOnly currentMonth, CancellationToken ct)
+    {
+        var lastInvoiced = await _db.Invoices.AsNoTracking()
+            .Where(x => x.ContractId == contract.Id &&
+                x.InvoiceType == InvoiceType.Monthly &&
+                x.Status != InvoiceStatus.Cancelled &&
+                x.BillingYear != null && x.BillingMonth != null)
+            .OrderByDescending(x => x.BillingYear)
+            .ThenByDescending(x => x.BillingMonth)
+            .Select(x => new { Year = x.BillingYear!.Value, Month = x.BillingMonth!.Value })
+            .FirstOrDefaultAsync(ct);
+
+        var contractStartMonth = new DateOnly(contract.StartDate.Year, contract.StartDate.Month, 1);
+        if (lastInvoiced is not null)
+        {
+            var afterLastInvoice = new DateOnly(lastInvoiced.Year, lastInvoiced.Month, 1).AddMonths(1);
+            var earliest = afterLastInvoice > contractStartMonth ? afterLastInvoice : contractStartMonth;
+            return (lastInvoiced.Year, lastInvoiced.Month, earliest, earliest);
+        }
+
+        var defaultDate = currentMonth > contractStartMonth ? currentMonth : contractStartMonth;
+        return (null, null, contractStartMonth, defaultDate);
+    }
+
+    private static bool IsContractClosed(ContractStatus status) =>
+        status is ContractStatus.Terminated or ContractStatus.Expired or ContractStatus.Cancelled;
 
     /// <summary>Lưu thay đổi và chuyển lỗi trùng dữ liệu thành lỗi nghiệp vụ.</summary>
     private async Task SaveAsync(string code, CancellationToken ct)
