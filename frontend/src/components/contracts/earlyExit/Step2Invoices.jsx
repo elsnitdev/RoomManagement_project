@@ -165,7 +165,14 @@ export default function Step2Invoices({
         {previewError && (
           <div className="ee-alert ee-alert--danger">
             <span>{previewError}</span>
-            <button type="button" className="contract-button contract-button--ghost" onClick={onRefresh}>Thử lại</button>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              {onBack && (
+                <button type="button" className="contract-button contract-button--secondary" onClick={onBack}>
+                  Nhập chỉ số điện nước
+                </button>
+              )}
+              <button type="button" className="contract-button contract-button--ghost" onClick={onRefresh}>Thử lại</button>
+            </div>
           </div>
         )}
 

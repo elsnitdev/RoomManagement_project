@@ -29,7 +29,7 @@
 .pm-detail-hero p {
   margin: 0;
   color: var(--pm-muted);
-  font-size: 13px;
+  font-size: 16px;
   line-height: 1.6
 }
 
@@ -61,7 +61,7 @@
 }
 
 .pm-section-heading p {
-  font-size: 12px;
+  font-size: 14px;
   color: #8795a8;
   margin: 6px 0 0
 }
@@ -113,7 +113,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 13px;
+  font-size: 16px;
   color: #334155;
   font-weight: 650
 }
@@ -166,7 +166,7 @@
   background: transparent;
   outline: 0;
   color: #1e293b;
-  font-size: 13px
+  font-size: 16px
 }
 
 .pm-search input::placeholder {
@@ -181,7 +181,7 @@
   padding: 0 13px;
   background: #edf4ff;
   color: #1d4ed8;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 750
 }
 
@@ -194,7 +194,7 @@
   align-items: center;
   gap: 8px;
   color: #65768e;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700
 }
 
@@ -206,7 +206,7 @@
   border-radius: 9px;
   background: #fff;
   color: #34465d;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 650
 }
 
@@ -282,7 +282,7 @@
 }
 
 .pm-description {
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.6;
   color: #8795a8;
   margin: 10px 0 19px;
@@ -312,7 +312,7 @@
   border: 0;
   background: none;
   color: #1d4ed8;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 500;
   display: inline-flex;
   align-items: center;
@@ -425,14 +425,14 @@
 }
 
 .pm-info-grid strong {
-  font-size: 13px;
+  font-size: 16px;
   color: #26364d;
   font-weight: 700;
   overflow-wrap: anywhere
 }
 
 .pm-info-grid p {
-  font-size: 13px;
+  font-size: 16px;
   color: #52657d;
   line-height: 1.7;
   margin: 0;
@@ -457,7 +457,7 @@
   border-radius: 8px;
   background: #fff9ed;
   color: #855a14;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.5
 }
 
@@ -477,7 +477,7 @@
   min-width: 750px;
   border-collapse: collapse;
   text-align: left;
-  font-size: 12px
+  font-size: 14px
 }
 
 .pm-room-table thead {
@@ -508,13 +508,13 @@
 
 .pm-room-table td:first-child strong {
   color: #213b6c;
-  font-size: 13px
+  font-size: 16px
 }
 
 .pm-room-table td:first-child small {
   color: #9aa8b8;
   margin-top: 4px;
-  font-size: 11px
+  font-size: 14px
 }
 
 .pm-room-table tbody tr:hover {
@@ -571,13 +571,13 @@
 
 .pm-empty p {
   max-width: 320px;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.6;
   margin: 7px 0 15px
 }
 
 .pm-loading {
-  font-size: 13px
+  font-size: 16px
 }
 
 .pm-feedback {
@@ -600,12 +600,12 @@
 }
 
 .pm-feedback strong {
-  font-size: 13px
+  font-size: 16px
 }
 
 .pm-feedback p {
   margin: 3px 0 0;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.5
 }
 
@@ -617,7 +617,7 @@
   margin-top: 20px;
   padding-top: 17px;
   border-top: 1px solid var(--pm-line);
-  font-size: 12px;
+  font-size: 14px;
   color: #78889d
 }
 
@@ -629,7 +629,7 @@
 .pm-pagination .button {
   min-height: 36px;
   padding: 7px 12px;
-  font-size: 12px
+  font-size: 14px
 }
 
 .pm-page button:focus-visible,
@@ -876,7 +876,7 @@
   align-items: center;
   gap: 11px;
   color: #8a9aaf;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700
 }
 
@@ -1005,7 +1005,7 @@
 .pm-detail-field strong {
   display: block;
   color: #263850;
-  font-size: 13px;
+  font-size: 16px;
   line-height: 1.55;
   overflow-wrap: anywhere
 }
@@ -1013,7 +1013,7 @@
 .pm-detail-field p {
   margin: 0;
   color: #52657d;
-  font-size: 13px;
+  font-size: 16px;
   line-height: 1.7;
   white-space: pre-wrap;
   overflow-wrap: anywhere
@@ -1036,7 +1036,7 @@
 .pm-detail-side-status p {
   margin: 9px 0 0;
   color: #65768e;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.55
 }
 
@@ -1066,7 +1066,7 @@
 }
 
 .pm-detail-date strong {
-  font-size: 13px;
+  font-size: 16px;
   color: #2a405b
 }
 
@@ -1127,7 +1127,7 @@
 .pm-confirm-body>p {
   margin: 0;
   color: #64748b;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.55
 }
 
@@ -1153,7 +1153,7 @@
   gap: 7px;
   padding: 8px 12px;
   border-radius: 8px;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 750;
   cursor: pointer
 }
@@ -1309,7 +1309,7 @@
 .pm-batch-stage-heading p {
   margin: 0;
   color: #65758c;
-  font-size: 13px;
+  font-size: 16px;
   line-height: 1.5;
 }
 
@@ -1331,7 +1331,7 @@
   background: #f3f6fb;
   border: 1px solid transparent;
   border-radius: 11px;
-  font-size: 12px;
+  font-size: 14px;
   min-width: 0;
 }
 
@@ -1393,7 +1393,7 @@
   color: #1e5b9e;
   background: #edf5ff;
   border-radius: 9px;
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .pm-batch-button {
@@ -1407,7 +1407,7 @@
   border-radius: 9px;
   background: #fff;
   color: #285078;
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 750;
   cursor: pointer;
   white-space: nowrap;
@@ -1444,7 +1444,7 @@
 .pm-batch-footer {
   padding-top: 14px;
   border-top: 1px solid var(--batch-line);
-  font-size: 12px;
+  font-size: 14px;
   color: #60728b;
   flex-wrap: wrap;
 }
@@ -1484,7 +1484,7 @@
 
 .pm-batch-location-card span {
   color: #697a91;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.4;
 }
 
@@ -1544,7 +1544,7 @@
 .pm-batch-config-card>p {
   margin: -8px 0 0;
   color: #64758c;
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .pm-batch-group-list {
@@ -1574,7 +1574,7 @@
   border-radius: 50%;
   background: #eaf2ff;
   color: #245a9b;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 500;
   flex: none;
 }
@@ -1642,7 +1642,7 @@
   text-align: left;
   vertical-align: top;
   border-bottom: 1px solid #e5ecf4;
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .pm-batch-table th {
@@ -1682,7 +1682,7 @@
   justify-content: space-between;
   padding: 8px 11px;
   color: #60728b;
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .pm-batch-list-footer>div {
@@ -1739,7 +1739,7 @@
 
 .pm-batch-edit-empty p {
   margin: 0;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.5;
 }
 
@@ -1766,7 +1766,7 @@
 
 .pm-batch-review-common strong {
   color: #233b59;
-  font-size: 12px;
+  font-size: 14px;
   overflow-wrap: anywhere;
 }
 
@@ -1788,7 +1788,7 @@
 .pm-batch-loading {
   margin: 0;
   color: #315b90;
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .pm-batch-row-form,
@@ -1912,7 +1912,7 @@
   border-radius: 9px;
   background: #fff;
   color: #34465d;
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .pm-room-row-manager {
@@ -2039,7 +2039,7 @@
   min-height: 0;
   margin: 0;
   color: #6c7f91;
-  font-size: 13px;
+  font-size: 16px;
   line-height: 1.45;
   overflow-wrap: anywhere
 }
@@ -2059,7 +2059,7 @@
 .pm-property-card__desc {
   margin: 0;
   color: #3e5469;
-  font-size: 13px;
+  font-size: 16px;
   line-height: 1.5;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -2120,7 +2120,7 @@
   min-height: 40px;
   padding: 9px 14px;
   border-radius: 9px;
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 700;
   cursor: pointer;
   transition: background-color .15s ease, border-color .15s ease, color .15s ease
@@ -2225,7 +2225,7 @@
   min-height: 40px;
   border-radius: 9px;
   padding: 8px 12px;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer
@@ -2287,7 +2287,7 @@
   background: #f4f8ff;
   color: #2458a8;
   text-align: left;
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 500;
   cursor: pointer
 }
@@ -2391,14 +2391,14 @@
 .pm-billing-bottom p {
   margin: 0;
   color: #65768e;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.6
 }
 
 .pm-inline-error {
   margin: 12px 0 0;
   color: #9d3834;
-  font-size: 12px
+  font-size: 14px
 }
 
 .pm-inline-error button {
@@ -2434,7 +2434,7 @@
   padding: 6px 9px;
   border: 0;
   background: #edf4ff;
-  font-size: 11px
+  font-size: 14px
 }
 
 @media(max-width:768px) {
@@ -2561,7 +2561,7 @@
 .pm-payment-account>p {
   margin: 0 0 19px;
   color: #4f667c;
-  font-size: 13px;
+  font-size: 16px;
   line-height: 1.6;
 }
 
@@ -2606,7 +2606,7 @@
 
 .pm-payment-account-form .field>span {
   color: #304e68;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 750;
 }
 
@@ -2619,7 +2619,7 @@
   background: #fff;
   color: #203047;
   font: inherit;
-  font-size: 13px;
+  font-size: 16px;
 }
 
 .pm-payment-account-form input::placeholder {
@@ -2629,7 +2629,7 @@
 .pm-payment-account-form>p:not(.form-error) {
   margin: -4px 0 0;
   color: #587188;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.5;
 }
 
@@ -2648,7 +2648,7 @@
   background: #f4f9fd;
   color: #205d99;
   font: inherit;
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 500;
   cursor: pointer;
 }
@@ -2825,7 +2825,7 @@
   background: transparent;
   outline: 0;
   font: inherit;
-  font-size: 13px;
+  font-size: 16px;
   color: #0f172a;
 }
 
@@ -2871,7 +2871,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 8px 14px;
-  font-size: 13px;
+  font-size: 16px;
   color: #1e293b;
   cursor: pointer;
   transition: background-color 0.12s, color 0.12s;
@@ -2897,7 +2897,7 @@
   padding: 16px 12px;
   text-align: center;
   color: #94a3b8;
-  font-size: 12.5px;
+  font-size: 14px;
 }
 
 /* Legacy Notice & Address Preview */
@@ -2910,7 +2910,7 @@
   background: #fffbeb;
   border: 1px solid #fde68a;
   color: #92400e;
-  font-size: 13px;
+  font-size: 16px;
   line-height: 1.5;
   margin-bottom: 16px;
 }
@@ -2934,14 +2934,14 @@
   background: #f8fafc;
   border: 1px dashed #cbd5e1;
   border-radius: 8px;
-  font-size: 13px;
+  font-size: 16px;
 }
 
 .pm-address-preview-label {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 11.5px;
+  font-size: 14px;
   font-weight: 650;
   color: #64748b;
   text-transform: uppercase;

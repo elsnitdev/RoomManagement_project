@@ -180,6 +180,55 @@ public sealed class AuthController : ControllerBase
         }
     }
 
+    [HttpPost("forgot-password/request")]
+    [EnableRateLimiting("password-otp")]
+    [ProducesResponseType(typeof(ApiResponse<PasswordOtpReceipt>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> RequestForgotPasswordOtp(
+        [FromBody] ForgotPasswordRequest request,
+        [FromServices] PasswordOtpService passwordOtpService,
+        CancellationToken ct)
+    {
+        var receipt = await passwordOtpService.RequestForgotPasswordOtpAsync(request.Email, ct);
+        if (receipt is not null)
+        {
+            return Ok(new
+            {
+                data = receipt,
+                message = "Nếu email tồn tại trong hệ thống, mã xác minh đã được gửi đến hộp thư của bạn."
+            });
+        }
+
+        return StatusCode(StatusCodes.Status503ServiceUnavailable, ProblemDetailsHelper.Create(
+            StatusCodes.Status503ServiceUnavailable,
+            "Chưa gửi được email",
+            "Không thể gửi mã xác minh lúc này. Vui lòng thử lại sau.",
+            code: "EMAIL_OTP_DELIVERY_FAILED"));
+    }
+
+    [HttpPost("forgot-password/reset")]
+    [EnableRateLimiting("password-otp")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> ResetPasswordWithOtp(
+        [FromBody] ResetPasswordWithOtpRequest request,
+        [FromServices] PasswordOtpService passwordOtpService,
+        CancellationToken ct)
+    {
+        await passwordOtpService.ResetPasswordWithOtpAsync(
+            request.Email,
+            request.ChallengeId,
+            request.OtpCode,
+            request.NewPassword,
+            request.ConfirmPassword,
+            ct);
+
+        return Ok(new { message = "Đặt lại mật khẩu thành công. Bạn có thể đăng nhập bằng mật khẩu mới." });
+    }
+
     [HttpPost("registration-email/request")]
     [EnableRateLimiting("registration-email-verification")]
     public async Task<IActionResult> RequestRegistrationEmail(

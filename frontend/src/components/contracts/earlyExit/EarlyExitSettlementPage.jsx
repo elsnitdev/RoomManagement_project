@@ -26,6 +26,7 @@ const STATUS_META = {
   Active: ['ee-status--active', 'Đang hiệu lực'],
   PendingMoveOut: ['ee-status--moveout', 'Chờ bàn giao'],
   PendingSettlement: ['ee-status--settlement', 'Chờ tất toán'],
+  Expired: ['ee-status--terminated', 'Hết hạn'],
   Terminated: ['ee-status--terminated', 'Đã kết thúc'],
 }
 
@@ -92,11 +93,19 @@ export default function EarlyExitSettlementPage({ propertyId, contractId, naviga
       if (overviewRes.status === 'fulfilled') {
         const ov = overviewRes.value
         setOverview(ov)
+        const loadedReadings = readingRes.status === 'fulfilled' ? (readingRes.value || []) : []
+        const needsFinalReadings = ov.phase === 'PrepareInvoice' && ov.periodYear && ov.periodMonth && (
+          !loadedReadings.some(r => r.type === 'Electricity' && r.year === ov.periodYear && r.month === ov.periodMonth) ||
+          !loadedReadings.some(r => r.type === 'Water' && r.year === ov.periodYear && r.month === ov.periodMonth)
+        )
         setStep(current => {
-          if (ov.contractStatus === 'Terminated' || ov.phase === 'Closed') return 5
+          if (ov.contractStatus === 'Terminated' || ov.contractStatus === 'Expired' || ov.phase === 'Closed') return 5
           if (current === 4 && ov.financialBlockers?.length) return 3
           if (ov.phase === 'Handover') return 1
-          if (ov.phase === 'PrepareInvoice') return current === 0 || current === 1 ? 2 : current
+          if (ov.phase === 'PrepareInvoice') {
+            if (current === 0) return needsFinalReadings ? 1 : 2
+            return current === 1 && !needsFinalReadings ? 2 : current
+          }
           if (ov.phase === 'Complete') return current === 0 ? 4 : current
           return current === 0 ? 3 : current
         })
@@ -526,6 +535,7 @@ export default function EarlyExitSettlementPage({ propertyId, contractId, naviga
   const hasDraft = Boolean(overview?.hasDraftInvoices)
   const canClose = allowed('CompleteSettlement') ||
     (closeWithDebtMode && allowed('CompleteSettlementWithDebt'))
+  const isClosed = contractStatus === 'Terminated' || contractStatus === 'Expired'
   const canStep = n => {
     if (n === 1) return true
     if (n === 2) return !pendingMoveOut
@@ -537,7 +547,7 @@ export default function EarlyExitSettlementPage({ propertyId, contractId, naviga
     if (n === 1) return !pendingMoveOut
     if (n === 2) return finalIssued && !hasDraft && missingMonthlyPeriods.length === 0
     if (n === 3) return canClose
-    if (n === 4) return contractStatus === 'Terminated'
+    if (n === 4) return isClosed
     return false
   }
 
@@ -585,7 +595,7 @@ export default function EarlyExitSettlementPage({ propertyId, contractId, naviga
       )}
       {success && <div className="ee-alert ee-alert--success ee-alert--compact" role="status"><span>{success}</span></div>}
 
-      {contract && overview && contractStatus === 'Terminated' ? (
+      {contract && overview && isClosed ? (
         <section className="ee-card ee-done-sheet">
           <div className="ee-done-head">
             <div className={`ee-done-icon ${outstanding > 0 ? 'ee-done-icon--warn' : ''}`}>

@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { AlertTriangle, ArrowLeft, DoorOpen, Plus, Search } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
+import { useReportNotFound } from "../contexts/NotFoundContext";
 import { useApiQuery } from "../hooks/useApiQuery";
 import {
   deleteRoom,
@@ -60,6 +61,12 @@ export default function RoomManagementPage({ propertyId, navigate, notify }) {
     { enabled: Boolean(user && propertyId) },
   );
   const property = propertyQuery.data?.data;
+  const propertyNotFound = useReportNotFound(propertyQuery.error, {
+    title: "Không tìm thấy khu trọ",
+    backLabel: "Về danh sách khu trọ",
+    backPath: "landlord/properties",
+  });
+  if (propertyNotFound) return null;
   const rooms = roomsQuery.data?.data || [];
   const meta = roomsQuery.data?.meta;
   const roomRows = rowsQuery.data || [];

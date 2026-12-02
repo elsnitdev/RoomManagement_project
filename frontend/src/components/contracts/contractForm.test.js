@@ -3,12 +3,15 @@ import assert from 'node:assert/strict'
 import {
   buildAddContractMemberCall,
   canCancelPendingMember,
+  canEditContractTerms,
   endOfMonth,
   isPendingInvitationMember,
+  isSoleActiveMember,
   occupiedRoomsByMember,
   summarizeContractMembers,
   toCreateContractMembers,
   toCreateContractRequest,
+  toUpdateContractOfferRequest,
 } from './contractForm.js'
 
 test('endOfMonth handles short, leap, and year-end months', () => {
@@ -167,4 +170,89 @@ test('pending invitation members can be cancelled until accepted and are tracked
     leftCount: 0,
     activeSlotCount: 2,
   })
+})
+
+test('any non-left tenant can be removed before contract is Active, and unaccepted representative can be cancelled on Active if another accepted party exists', () => {
+  const rep = {
+    id: 'link-rep',
+    isContactPerson: true,
+    role: 'ContractParty',
+    leaveDate: null,
+    invitationAcceptedOfferVersion: null,
+  }
+  const acceptedOther = {
+    id: 'link-other',
+    isContactPerson: false,
+    role: 'ContractParty',
+    leaveDate: null,
+    invitationAcceptedOfferVersion: 1,
+  }
+
+  for (const status of ['Draft', 'PendingTenantConfirmation', 'PendingOperatorConfirmation', 'PendingStart']) {
+    const preActive = { status, workflow: 'Invitation', offerVersion: 1, tenants: [rep, acceptedOther] }
+    assert.equal(canCancelPendingMember(preActive, rep), true, `Expected rep removable in ${status}`)
+    assert.equal(canCancelPendingMember(preActive, acceptedOther), true, `Expected member removable in ${status}`)
+  }
+
+  const activeByOther = { status: 'Active', workflow: 'Invitation', offerVersion: 1, tenants: [rep, acceptedOther] }
+  assert.equal(canCancelPendingMember(activeByOther, rep), true)
+  assert.equal(canCancelPendingMember(activeByOther, acceptedOther), false)
+
+  const activeFamilyByOccupant = {
+    status: 'Active',
+    workflow: 'Invitation',
+    offerVersion: 1,
+    tenants: [
+      rep,
+      { ...acceptedOther, role: 'AuthorizedOccupant' },
+    ],
+  }
+  assert.equal(canCancelPendingMember(activeFamilyByOccupant, rep), false)
+})
+
+test('canEditContractTerms allows unpaid Draft/PendingTenantConfirmation and blocks paid/partial, confirmed, Active or closed', () => {
+  assert.equal(canEditContractTerms({ status: 'Draft', outstandingAmount: 2000000, depositHeld: 0 }), true)
+  assert.equal(canEditContractTerms({ status: 'PendingTenantConfirmation', depositHeld: 0 }), true)
+  assert.equal(canEditContractTerms({ status: 'Draft', canEditTerms: false }), false)
+  assert.equal(canEditContractTerms({ status: 'Draft', depositHeld: 1000000 }), false)
+  assert.equal(canEditContractTerms({ status: 'PendingTenantConfirmation', tenantConfirmedAt: '2026-12-01T10:00:00Z' }), false)
+  for (const status of ['PendingOperatorConfirmation', 'PendingStart', 'Active', 'PendingMoveOut', 'PendingSettlement', 'PendingCancelSettlement', 'Expired', 'Terminated', 'Cancelled']) {
+    assert.equal(canEditContractTerms({ status }), false, `Expected ${status} not editable`)
+  }
+  assert.equal(canEditContractTerms(null), false)
+})
+
+test('toUpdateContractOfferRequest formats endDate to month-end and normalizes fields', () => {
+  assert.deepEqual(
+    toUpdateContractOfferRequest({
+      startDate: '2026-12-05',
+      endMonth: '2027-02',
+      monthlyRent: '3500000',
+      depositAmount: '2000000',
+      paymentDueDay: '10',
+      tenancyMode: 'PrimaryTenantWithFamily',
+      note: '  Điều chỉnh giá thuê  ',
+    }),
+    {
+      startDate: '2026-12-05',
+      endDate: '2027-02-28',
+      monthlyRent: 3500000,
+      depositAmount: 2000000,
+      paymentDueDay: 10,
+      note: 'Điều chỉnh giá thuê',
+      tenancyMode: 'PrimaryTenantWithFamily',
+    },
+  )
+})
+
+test('isSoleActiveMember returns true only when target is the single non-left tenant', () => {
+  const onlyTenant = { id: 't1', leaveDate: null }
+  const leftTenant = { id: 't2', leaveDate: '2026-11-10' }
+  const secondActive = { id: 't3', leaveDate: null }
+
+  assert.equal(isSoleActiveMember({ tenants: [onlyTenant] }, onlyTenant), true)
+  assert.equal(isSoleActiveMember({ tenants: [onlyTenant, leftTenant] }, onlyTenant), true)
+  assert.equal(isSoleActiveMember({ tenants: [onlyTenant, secondActive] }, onlyTenant), false)
+  assert.equal(isSoleActiveMember({ tenants: [leftTenant] }, leftTenant), false)
+  assert.equal(isSoleActiveMember(null, onlyTenant), false)
 })

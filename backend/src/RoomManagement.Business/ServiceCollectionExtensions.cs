@@ -15,6 +15,7 @@ public static class ServiceCollectionExtensions
                 // Đăng ký các Service xử lý nghiệp vụ (Services)
                 services.AddScoped<IUserService, UserService>();
                 services.AddScoped<IAuthenticationService, AuthenticationService>();
+                services.AddScoped<PasswordOtpService>();
                 services.AddScoped<RegistrationEmailVerificationService>();
                 services.AddScoped<RegistrationEmailChallengeService>();
                 services.AddScoped<ILandlordApprovalService, LandlordApprovalService>();

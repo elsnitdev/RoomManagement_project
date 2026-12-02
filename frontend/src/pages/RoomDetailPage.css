@@ -13,7 +13,7 @@
   gap: 10px;
   min-width: 0;
   color: #71839a;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
 }
 
@@ -33,7 +33,7 @@
   border: 0;
   background: transparent;
   color: var(--color-primary, #0058e1);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 750;
   cursor: pointer;
 }
@@ -74,7 +74,7 @@
   gap: 6px;
   margin: 0;
   color: #526780;
-  font-size: 13px;
+  font-size: 16px;
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
@@ -176,7 +176,7 @@
 .rd-card__heading p {
   margin: 4px 0 0;
   color: var(--rd-muted);
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.5;
 }
 
@@ -204,7 +204,7 @@
 
 .rd-fact strong {
   color: #253a55;
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 750;
   line-height: 1.55;
   overflow-wrap: anywhere;
@@ -213,7 +213,7 @@
 .rd-card>p {
   margin: 0;
   color: #526780;
-  font-size: 13px;
+  font-size: 16px;
   line-height: 1.75;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -228,13 +228,13 @@
 .rd-description h3 {
   margin: 0 0 8px;
   color: #30435e;
-  font-size: 13px;
+  font-size: 16px;
 }
 
 .rd-description p {
   margin: 0;
   color: #526780;
-  font-size: 13px;
+  font-size: 16px;
   line-height: 1.7;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -254,7 +254,7 @@
   border-radius: 8px;
   background: #f8fbff;
   color: #30435e;
-  font-size: 13px;
+  font-size: 16px;
   overflow-wrap: anywhere;
 }
 
@@ -265,7 +265,7 @@
   border-radius: 9px;
   background: #f8fbff;
   color: #60728a;
-  font-size: 13px;
+  font-size: 16px;
   line-height: 1.5;
 }
 
@@ -310,7 +310,7 @@
   border-radius: 9px;
   background: #fff;
   color: #28588e;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 750;
   line-height: 1.35;
   text-decoration: none;
@@ -424,7 +424,7 @@
   color: #1b609f;
   border-radius: 8px;
   padding: 7px 12px;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
   cursor: pointer;
 }
@@ -459,11 +459,11 @@
 }
 
 .rd-meter-warning__text strong {
-  font-size: 13px;
+  font-size: 16px;
 }
 
 .rd-meter-warning__text span {
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.45;
   color: #745114;
 }
@@ -474,7 +474,7 @@
   color: #ffffff;
   border-radius: 8px;
   padding: 8px 13px;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
@@ -492,7 +492,7 @@
 .rd-meter-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12.5px;
+  font-size: 14px;
   text-align: left;
 }
 

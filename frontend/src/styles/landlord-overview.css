@@ -29,7 +29,7 @@
 }
 
 .lo-date {
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -92,7 +92,7 @@
   background: transparent;
   color: #243b53;
   font: inherit;
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 600;
   min-width: 170px;
   cursor: pointer;
@@ -115,7 +115,7 @@
   padding: 0 14px;
   border-radius: 10px;
   font: inherit;
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 650;
   cursor: pointer;
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
@@ -165,7 +165,7 @@
   background: #fff8eb;
   border: 1px solid #f0ddb8;
   color: #855012;
-  font-size: 13px;
+  font-size: 16px;
 }
 
 .lo-partial-banner svg {
@@ -294,7 +294,7 @@
 }
 
 .lo-kpi-label {
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 600;
   color: #64748b;
 }
@@ -320,7 +320,7 @@
   gap: 8px;
   padding-top: 10px;
   border-top: 1px solid #eef3f8;
-  font-size: 12px;
+  font-size: 14px;
   color: #64748b;
 }
 
@@ -358,7 +358,7 @@
 
 .lo-card__head p {
   margin: 0;
-  font-size: 13px;
+  font-size: 16px;
   color: #64748b;
   line-height: 1.45;
 }
@@ -371,7 +371,7 @@
   background: transparent;
   color: #2167aa;
   font: inherit;
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 650;
   cursor: pointer;
   padding: 4px 2px;
@@ -387,7 +387,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 13px;
+  font-size: 16px;
   color: #64748b;
 }
 
@@ -425,7 +425,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 14px;
-  font-size: 13px;
+  font-size: 16px;
   color: #64748b;
 }
 
@@ -470,7 +470,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
   color: #64748b;
   margin-bottom: 2px;
@@ -517,12 +517,12 @@
 }
 
 .lo-vacant-item__info strong {
-  font-size: 13px;
+  font-size: 16px;
   color: #243b53;
 }
 
 .lo-vacant-item__info small {
-  font-size: 12px;
+  font-size: 14px;
   color: #64748b;
   white-space: nowrap;
   overflow: hidden;
@@ -540,7 +540,7 @@
   background: #eff6fd;
   color: #2167aa;
   font: inherit;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 650;
   cursor: pointer;
   flex-shrink: 0;
@@ -622,7 +622,7 @@
 }
 
 .lo-inbox-text small {
-  font-size: 12px;
+  font-size: 14px;
   color: #64748b;
   line-height: 1.4;
 }
@@ -635,7 +635,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 750;
   font-variant-numeric: tabular-nums;
   background: #eef3f8;
@@ -667,13 +667,13 @@
 .lo-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 16px;
 }
 
 .lo-table th {
   text-align: left;
   padding: 10px 12px;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
   color: #64748b;
   border-bottom: 1px solid #dce5ef;
@@ -689,13 +689,13 @@
 
 .lo-table td strong {
   display: block;
-  font-size: 13px;
+  font-size: 16px;
   color: #243b53;
 }
 
 .lo-table td small {
   display: block;
-  font-size: 12px;
+  font-size: 14px;
   color: #64748b;
 }
 
@@ -753,7 +753,7 @@
   border-radius: 8px;
   padding: 6px 10px;
   font: inherit;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 650;
   cursor: pointer;
 }
@@ -773,7 +773,7 @@
   border-radius: 10px;
   background: #f8fafc;
   color: #64748b;
-  font-size: 13px;
+  font-size: 16px;
   text-align: center;
 }
 
@@ -813,7 +813,7 @@
 
 .lo-onboarding-head p {
   margin: 0;
-  font-size: 13px;
+  font-size: 16px;
   color: #64748b;
 }
 
@@ -842,7 +842,7 @@
   border-radius: 50%;
   background: #2167aa;
   color: #ffffff;
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
@@ -858,7 +858,7 @@
 }
 
 .lo-onboarding-steps small {
-  font-size: 13px;
+  font-size: 16px;
   color: #64748b;
   line-height: 1.4;
 }
@@ -887,7 +887,7 @@
 
 .lo-error-card p {
   margin: 0;
-  font-size: 13px;
+  font-size: 16px;
 }
 
 .lo-error-card .lo-btn {
@@ -1041,13 +1041,13 @@
 
   .lo-mobile-inv-card__top strong {
     display: block;
-    font-size: 13px;
+    font-size: 16px;
     color: #243b53;
   }
 
   .lo-mobile-inv-card__top small {
     display: block;
-    font-size: 12px;
+    font-size: 14px;
     color: #64748b;
     margin-top: 2px;
   }
@@ -1058,7 +1058,7 @@
     justify-content: space-between;
     padding-top: 8px;
     border-top: 1px solid #e6edf5;
-    font-size: 12px;
+    font-size: 14px;
     color: #64748b;
   }
 
@@ -1089,7 +1089,7 @@
 }
 
 .lo-room-stat span {
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 650;
   color: #475569;
 }
@@ -1174,7 +1174,7 @@
 }
 
 .lo-property-item__addr {
-  font-size: 12px;
+  font-size: 14px;
   color: #64748b;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1189,7 +1189,7 @@
   margin-top: 6px;
   padding-top: 8px;
   border-top: 1px solid #edf2f7;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 650;
   color: #2167aa;
 }

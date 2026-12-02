@@ -99,11 +99,13 @@ public sealed class ContractStore : IContractStore
       _db.Contracts.AsNoTracking().Where(c => c.Id != contract.Id && c.RoomId == contract.RoomId &&
           c.StartDate <= (contract.EndDate ?? DateOnly.MaxValue) &&
           c.Status != ContractStatus.Cancelled &&
-          ((c.Status == ContractStatus.PendingSettlement ||
-            c.Status == ContractStatus.Expired ||
-            c.Status == ContractStatus.Terminated) && c.HandoverOn != null
-              ? c.HandoverOn >= contract.StartDate
-              : c.EndDate == null || c.EndDate >= contract.StartDate));
+          c.Status != ContractStatus.PendingCancelSettlement &&
+          (c.Status == ContractStatus.PendingSettlement && c.HandoverOn != null
+              ? c.HandoverOn > contract.StartDate
+              : (c.Status == ContractStatus.Expired ||
+                 c.Status == ContractStatus.Terminated) && c.HandoverOn != null
+                  ? c.HandoverOn >= contract.StartDate
+                  : c.EndDate == null || c.EndDate >= contract.StartDate));
 
   public Task<bool> HasOverlappingContractAsync(Contract contract, CancellationToken ct) =>
       OverlappingContracts(contract).AnyAsync(ct);
@@ -242,9 +244,31 @@ public sealed class ContractStore : IContractStore
 
     var drafts = await _db.Invoices.AnyAsync(x => x.ContractId == contract.Id && x.Status == InvoiceStatus.Draft, ct);
 
+    var hasPaidOrPartialInvoice = await _db.InvoiceBalances.AsNoTracking()
+        .AnyAsync(x => x.ContractId == contract.Id && x.Status != "Cancelled" && x.TotalPaid > 0, ct);
+    var hasTenantApproved = contract.TenantConfirmedAt is not null ||
+        (contract.Workflow == ContractWorkflow.Invitation && contract.OfferVersion > 0 &&
+         members.Any(m => m.LeaveDate == null && m.InvitationAcceptedOfferVersion == contract.OfferVersion));
+    var canEditTerms = contract.Status is (ContractStatus.Draft or ContractStatus.PendingTenantConfirmation) &&
+        !hasPaidOrPartialInvoice && !hasTenantApproved;
+    var canEditDepositAmount = canEditTerms;
+    if (canEditTerms && tenantUserId is null)
+    {
+      var activeDeposit = await _db.Invoices.AsNoTracking()
+          .Where(x => x.ContractId == contract.Id && x.InvoiceType == InvoiceType.Deposit &&
+              x.Status != InvoiceStatus.Cancelled)
+          .SingleOrDefaultAsync(ct);
+      if (activeDeposit is not null)
+        canEditDepositAmount = !await InvoiceFinancialActivity.ExistsAsync(_db, activeDeposit, ct);
+    }
+
     return new ContractDetail(contract, roomNumber, tenants, outstanding, deposit, settled, drafts,
         moveOutNotices)
-    { Members = members };
+    {
+      Members = members,
+      CanEditTerms = canEditTerms,
+      CanEditDepositAmount = canEditDepositAmount
+    };
   }
 
   //GetDetailOwnedAsync – Lấy chi tiết hợp đồng thuộc quyền sở hữu của chủ trọ.
@@ -261,7 +285,8 @@ public sealed class ContractStore : IContractStore
       c.Status != ContractStatus.Draft && c.Status != ContractStatus.Cancelled &&
       (
           (c.Workflow == ContractWorkflow.Invitation &&
-           _db.ContractTenants.Any(link => link.ContractId == c.Id && link.LeaveDate == null &&
+           _db.ContractTenants.Any(link => link.ContractId == c.Id &&
+               (link.LeaveDate == null || link.InvitationAcceptedOfferVersion == c.OfferVersion) &&
                _db.TenantProfiles.Any(p => p.Id == link.TenantId && p.UserId == userId)))
           ||
           (c.Workflow == ContractWorkflow.LegacyRules && c.Status == ContractStatus.PendingTenantConfirmation &&
@@ -362,58 +387,167 @@ public sealed class ContractStore : IContractStore
     return link;
   }
 
-  /// <summary>Hủy lời mời và xóa người chưa xác nhận khỏi hợp đồng trong giao dịch.</summary>
+  /// <summary>Xóa người thuê khi hợp đồng chưa kích hoạt hoặc hủy lời mời chờ trên hợp đồng đang hiệu lực.</summary>
   public async Task RemovePendingTenantSafelyAsync(Contract contract, Guid linkId, string actorUserId, CancellationToken ct)
   {
     await using var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
     var room = await _db.Rooms.FromSqlInterpolated($"SELECT * FROM dbo.Rooms WITH (UPDLOCK, HOLDLOCK) WHERE Id = {contract.RoomId}")
         .AsNoTracking().SingleAsync(ct);
-    var current = await _db.Contracts.AsNoTracking().Where(x => x.Id == contract.Id)
-        .Select(x => new { x.Status, x.Workflow, x.OfferVersion, x.ContractCode }).SingleOrDefaultAsync(ct);
-    if (current is null)
-      throw new BusinessException(BusinessErrorType.NotFound, "CONTRACT_NOT_FOUND", "Không tìm thấy hợp đồng.");
-    if (current.Status is not (ContractStatus.Draft or ContractStatus.Active) ||
-        (current.Status == ContractStatus.Active && current.Workflow != ContractWorkflow.Invitation))
+    var tracked = await _db.Contracts.FromSqlInterpolated($"SELECT * FROM dbo.Contracts WITH (UPDLOCK, HOLDLOCK) WHERE Id = {contract.Id}")
+        .SingleOrDefaultAsync(ct)
+        ?? throw new BusinessException(BusinessErrorType.NotFound, "CONTRACT_NOT_FOUND", "Không tìm thấy hợp đồng.");
+    await _db.Entry(tracked).ReloadAsync(ct);
+
+    var originalStatus = tracked.Status;
+    var isPreActive = originalStatus is ContractStatus.Draft
+        or ContractStatus.PendingTenantConfirmation
+        or ContractStatus.PendingOperatorConfirmation
+        or ContractStatus.PendingStart;
+
+    if (!isPreActive && !(originalStatus == ContractStatus.Active && tracked.Workflow == ContractWorkflow.Invitation))
       throw new BusinessException(BusinessErrorType.Conflict, "CONTRACT_ALREADY_CHANGED",
-          "Chỉ có thể hủy lời mời khi hợp đồng ở bản nháp hoặc hợp đồng lời mời đang hiệu lực.");
+          "Chỉ có thể xóa người thuê khi hợp đồng chưa kích hoạt hoặc hủy lời mời chờ trên hợp đồng lời mời đang hiệu lực.");
+
     var link = await _db.ContractTenants.SingleOrDefaultAsync(x => x.ContractId == contract.Id && x.Id == linkId, ct)
         ?? throw new BusinessException(BusinessErrorType.NotFound, "CONTRACT_TENANT_NOT_FOUND",
             "Không tìm thấy người thuê trong hợp đồng.");
     if (link.LeaveDate != null)
       throw new BusinessException(BusinessErrorType.Conflict, "CONTRACT_TENANT_ALREADY_LEFT",
           "Người thuê đã có ngày rời hợp đồng.");
-    if (current.Status == ContractStatus.Active)
+
+    if (originalStatus == ContractStatus.Active && link.InvitationAcceptedOfferVersion == tracked.OfferVersion)
+      throw new BusinessException(BusinessErrorType.InvalidOperation, "INVITATION_ALREADY_ACCEPTED",
+          "Người thuê đã xác nhận tham gia hợp đồng, không thể hủy lời mời. Hãy dùng chức năng ghi ngày rời.");
+
+    var remainingMembers = await (from member in _db.ContractTenants
+                                  join profile in _db.TenantProfiles on member.TenantId equals profile.Id
+                                  where member.ContractId == contract.Id && member.Id != link.Id && member.LeaveDate == null
+                                  orderby member.JoinDate, member.Id
+                                  select new
+                                  {
+                                    Link = member,
+                                    profile.UserId,
+                                    HasContactInfo = !string.IsNullOrWhiteSpace(profile.PhoneNumber) || !string.IsNullOrWhiteSpace(profile.Email)
+                                  }).ToListAsync(ct);
+
+    ContractTenant? replacementContact = null;
+    if (link.IsContactPerson)
     {
-      if (link.InvitationAcceptedOfferVersion == current.OfferVersion)
-        throw new BusinessException(BusinessErrorType.InvalidOperation, "INVITATION_ALREADY_ACCEPTED",
-            "Người thuê đã xác nhận tham gia hợp đồng, không thể hủy lời mời. Hãy dùng chức năng ghi ngày rời.");
-      if (link.IsContactPerson)
+      replacementContact = remainingMembers
+          .Where(x => x.Link.Role == ContractTenantRole.ContractParty && x.HasContactInfo &&
+              (originalStatus != ContractStatus.Active ||
+               x.Link.InvitationAcceptedOfferVersion == tracked.OfferVersion))
+          .OrderByDescending(x => tracked.Workflow == ContractWorkflow.Invitation &&
+              x.Link.InvitationAcceptedOfferVersion == tracked.OfferVersion)
+          .Select(x => x.Link)
+          .FirstOrDefault();
+
+      if (originalStatus == ContractStatus.Active && replacementContact is null)
         throw new BusinessException(BusinessErrorType.InvalidOperation, "CONTACT_CANNOT_BE_REMOVED",
-            "Không thể hủy lời mời của người đại diện đang hiệu lực.");
+            "Không thể hủy lời mời của người đại diện đang hiệu lực khi chưa có người đứng tên đủ điều kiện thay thế.");
     }
+
     var tenantUserId = await _db.TenantProfiles.AsNoTracking()
         .Where(p => p.Id == link.TenantId).Select(p => p.UserId).SingleOrDefaultAsync(ct);
+
+    var now = DateTime.UtcNow;
     _db.ContractTenants.Remove(link);
-    if (current.Status == ContractStatus.Draft)
-      await _db.Contracts.Where(c => c.Id == contract.Id && c.Status == ContractStatus.Draft)
-          .ExecuteUpdateAsync(s => s.SetProperty(c => c.UpdatedAt, DateTime.UtcNow), ct);
-    if (current.Status == ContractStatus.Active && current.Workflow == ContractWorkflow.Invitation &&
-        !string.IsNullOrWhiteSpace(tenantUserId))
+    // Release the unique active contact slot before promoting a replacement contact.
+    await SaveAsync(ct);
+
+    if (replacementContact is not null)
+      replacementContact.IsContactPerson = true;
+
+    if (isPreActive)
+    {
+      tracked.UpdatedAt = now;
+      if (originalStatus != ContractStatus.Draft)
+      {
+        var hasContact = replacementContact is not null ||
+            remainingMembers.Any(x => x.Link.IsContactPerson && x.Link.Role == ContractTenantRole.ContractParty);
+        var validFamilyParty = tracked.TenancyMode != ContractTenancyMode.PrimaryTenantWithFamily ||
+            remainingMembers.Count(x => x.Link.Role == ContractTenantRole.ContractParty) == 1;
+        var canKeepOfferState = remainingMembers.Count > 0 && hasContact && validFamilyParty;
+
+        if (!canKeepOfferState)
+        {
+          tracked.Status = ContractStatus.Draft;
+          tracked.OfferResponseDeadline = null;
+          tracked.OfferResponseTimedOutAt = null;
+          tracked.TenantConfirmedAt = null;
+          tracked.TenantConfirmedByUserId = null;
+          tracked.TenantConfirmedOfferVersion = null;
+          tracked.TenantConfirmedTermsHash = null;
+          tracked.TenantConfirmedRulesVersionId = null;
+          _db.ContractOfferEvents.Add(new ContractOfferEvent
+          {
+            Id = Guid.NewGuid(),
+            ContractId = tracked.Id,
+            OfferVersion = tracked.OfferVersion,
+            Action = "Reset",
+            TermsHash = tracked.OfferTermsHash ?? string.Empty,
+            RulesVersionId = tracked.OfferRulesVersionId ?? Guid.Empty,
+            SnapshotJson = tracked.OfferSnapshotJson ?? "{}",
+            ActorUserId = actorUserId,
+            Note = "Danh sách người thuê không còn đủ điều kiện đề nghị sau khi xóa thành viên, hợp đồng quay về bản nháp.",
+            CreatedAt = now
+          });
+        }
+        else if (originalStatus is ContractStatus.PendingStart or ContractStatus.PendingOperatorConfirmation)
+        {
+          if (tracked.Workflow == ContractWorkflow.Invitation)
+          {
+            var remainingAccepted = remainingMembers
+                .FirstOrDefault(x => x.Link.InvitationAcceptedOfferVersion == tracked.OfferVersion);
+            if (remainingAccepted is null)
+            {
+              tracked.Status = ContractStatus.PendingTenantConfirmation;
+              tracked.TenantConfirmedAt = null;
+              tracked.TenantConfirmedByUserId = null;
+              tracked.TenantConfirmedOfferVersion = null;
+              tracked.TenantConfirmedTermsHash = null;
+              tracked.TenantConfirmedRulesVersionId = null;
+            }
+            else if (tracked.TenantConfirmedByUserId == tenantUserId)
+            {
+              tracked.TenantConfirmedByUserId = remainingAccepted.UserId;
+              tracked.TenantConfirmedAt = remainingAccepted.Link.InvitationAcceptedAt ?? tracked.TenantConfirmedAt;
+            }
+          }
+          else if (tracked.TenantConfirmedByUserId == tenantUserId)
+          {
+            tracked.Status = ContractStatus.Draft;
+            tracked.OfferResponseDeadline = null;
+            tracked.OfferResponseTimedOutAt = null;
+            tracked.TenantConfirmedAt = null;
+            tracked.TenantConfirmedByUserId = null;
+            tracked.TenantConfirmedOfferVersion = null;
+            tracked.TenantConfirmedTermsHash = null;
+            tracked.TenantConfirmedRulesVersionId = null;
+          }
+        }
+      }
+    }
+
+    if (originalStatus != ContractStatus.Draft && !string.IsNullOrWhiteSpace(tenantUserId))
     {
       _db.UserNotifications.Add(new UserNotification
       {
         Id = Guid.NewGuid(),
         UserId = tenantUserId,
         Type = "ContractInvitationCancelled",
-        Title = $"Lời mời tham gia hợp đồng {current.ContractCode} đã bị hủy",
-        Message = "Chủ trọ hoặc quản lý đã hủy lời mời tham gia hợp đồng này.",
+        Title = $"Bạn đã được xóa khỏi hợp đồng {tracked.ContractCode}",
+        Message = originalStatus == ContractStatus.Active
+            ? "Chủ trọ hoặc quản lý đã hủy lời mời tham gia hợp đồng này."
+            : "Chủ trọ hoặc quản lý đã xóa bạn khỏi hợp đồng trước khi hợp đồng có hiệu lực.",
         ContractId = contract.Id,
         PropertyId = room.PropertyId,
         ActorUserId = actorUserId,
         EventKey = $"contract-member-invitation-cancelled:{contract.Id}:{link.Id}",
-        CreatedAt = DateTime.UtcNow
+        CreatedAt = now
       });
     }
+
     await SaveAsync(ct);
     await transaction.CommitAsync(ct);
   }
@@ -636,21 +770,117 @@ public sealed class ContractStore : IContractStore
     return link;
   }
 
-  //ExpireDueAsync – Tự động cập nhật các hợp đồng quá hạn sang trạng thái Expired.
+  //ExpireDueAsync – Tự động cập nhật các hợp đồng quá hạn: chuyển Expired nếu đã sạch hóa đơn/công nợ/cọc, ngược lại chuyển PendingSettlement.
   /// <inheritdoc />
   public async Task ExpireDueAsync(DateOnly today, CancellationToken ct)
   {
+    var now = DateTime.UtcNow;
     await _db.Contracts.Where(c => c.Status == ContractStatus.PendingStart && c.StartDate <= today &&
         (c.EndDate == null || c.EndDate >= today) &&
         _db.Rooms.Any(r => r.Id == c.RoomId && r.Status == RoomStatus.Available))
         .ExecuteUpdateAsync(setters => setters.SetProperty(c => c.Status, ContractStatus.Active)
-            .SetProperty(c => c.UpdatedAt, DateTime.UtcNow), ct);
+            .SetProperty(c => c.UpdatedAt, now), ct);
     await _db.Contracts.Where(c => c.Status == ContractStatus.PendingStart && c.EndDate != null && c.EndDate < today)
         .ExecuteUpdateAsync(setters => setters.SetProperty(c => c.Status, ContractStatus.Expired)
-            .SetProperty(c => c.UpdatedAt, DateTime.UtcNow), ct);
-    await _db.Contracts.Where(c => c.Status == ContractStatus.Active && c.EndDate != null && c.EndDate < today)
-        .ExecuteUpdateAsync(setters => setters.SetProperty(c => c.Status, ContractStatus.Expired)
-            .SetProperty(c => c.UpdatedAt, DateTime.UtcNow), ct);
+            .SetProperty(c => c.UpdatedAt, now), ct);
+
+    var dueContracts = await _db.Contracts.AsNoTracking()
+        .Where(c => c.Status == ContractStatus.Active && c.EndDate != null && c.EndDate < today)
+        .Select(c => new { c.Id, c.StartDate, EndDate = c.EndDate!.Value })
+        .ToListAsync(ct);
+    if (dueContracts.Count == 0) return;
+
+    var dueIds = dueContracts.Select(c => c.Id).ToArray();
+    var issuedMonthly = await _db.Invoices.AsNoTracking()
+        .Where(x => dueIds.Contains(x.ContractId) &&
+            x.InvoiceType == InvoiceType.Monthly &&
+            x.Status == InvoiceStatus.Issued &&
+            x.BillingYear != null && x.BillingMonth != null)
+        .Select(x => new { x.ContractId, Year = x.BillingYear!.Value, Month = x.BillingMonth!.Value })
+        .ToListAsync(ct);
+    var issuedByContract = issuedMonthly
+        .GroupBy(x => x.ContractId)
+        .ToDictionary(g => g.Key, g => g.Select(x => (x.Year, x.Month)).ToHashSet());
+
+    var contractsWithDrafts = (await _db.Invoices.AsNoTracking()
+        .Where(x => dueIds.Contains(x.ContractId) && x.Status == InvoiceStatus.Draft)
+        .Select(x => x.ContractId)
+        .Distinct()
+        .ToListAsync(ct)).ToHashSet();
+
+    var contractsWithOpenBalances = (await _db.InvoiceBalances.AsNoTracking()
+        .Where(x => dueIds.Contains(x.ContractId) && x.Status == "Issued" && x.RemainingAmount != 0)
+        .Select(x => x.ContractId)
+        .Distinct()
+        .ToListAsync(ct)).ToHashSet();
+
+    var contractsWithPendingPayments = (await (from p in _db.Payments.AsNoTracking()
+                                               join i in _db.Invoices.AsNoTracking() on p.InvoiceId equals i.Id
+                                               where dueIds.Contains(i.ContractId) && i.Status == InvoiceStatus.Issued && p.Status == PaymentStatus.Pending
+                                               select i.ContractId).Distinct().ToListAsync(ct)).ToHashSet();
+
+    var depositHeldByContract = await _db.ContractDepositBalances.AsNoTracking()
+        .Where(x => dueIds.Contains(x.ContractId))
+        .GroupBy(x => x.ContractId)
+        .Select(g => new { ContractId = g.Key, Held = g.Sum(x => (decimal?)x.DepositHeld) ?? 0m })
+        .ToDictionaryAsync(x => x.ContractId, x => x.Held, ct);
+
+    var toExpireIds = new List<Guid>();
+    var toPendingSettlement = new List<(Guid Id, DateOnly EndDate)>();
+
+    foreach (var item in dueContracts)
+    {
+      var billedPeriods = issuedByContract.TryGetValue(item.Id, out var periods) ? periods : null;
+      var allPeriodsIssued = billedPeriods is not null;
+      if (allPeriodsIssued)
+      {
+        for (var period = new DateOnly(item.StartDate.Year, item.StartDate.Month, 1);
+             period <= item.EndDate; period = period.AddMonths(1))
+        {
+          if (!billedPeriods!.Contains(((short)period.Year, (byte)period.Month)))
+          {
+            allPeriodsIssued = false;
+            break;
+          }
+        }
+      }
+
+      var depositHeld = depositHeldByContract.GetValueOrDefault(item.Id, 0m);
+      var isCleanlySettled = allPeriodsIssued &&
+          !contractsWithDrafts.Contains(item.Id) &&
+          !contractsWithOpenBalances.Contains(item.Id) &&
+          !contractsWithPendingPayments.Contains(item.Id) &&
+          depositHeld == 0m;
+
+      if (isCleanlySettled)
+        toExpireIds.Add(item.Id);
+      else
+        toPendingSettlement.Add((item.Id, item.EndDate));
+    }
+
+    if (toExpireIds.Count > 0)
+    {
+      await _db.Contracts
+          .Where(c => toExpireIds.Contains(c.Id) && c.Status == ContractStatus.Active && c.EndDate != null && c.EndDate < today)
+          .ExecuteUpdateAsync(setters => setters.SetProperty(c => c.Status, ContractStatus.Expired)
+              .SetProperty(c => c.UpdatedAt, now), ct);
+    }
+
+    foreach (var (contractId, endDate) in toPendingSettlement)
+    {
+      var updated = await _db.Contracts
+          .Where(c => c.Id == contractId && c.Status == ContractStatus.Active && c.EndDate != null && c.EndDate < today)
+          .ExecuteUpdateAsync(setters => setters
+              .SetProperty(c => c.Status, ContractStatus.PendingSettlement)
+              .SetProperty(c => c.HandoverOn, c => c.HandoverOn ?? endDate)
+              .SetProperty(c => c.UpdatedAt, now), ct);
+      if (updated > 0)
+      {
+        await _db.ContractTenants
+            .Where(t => t.ContractId == contractId && t.LeaveDate == null && t.JoinDate <= endDate)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(t => t.LeaveDate, endDate), ct);
+      }
+    }
   }
 
   //ActivateSafelyAsync – Kích hoạt hợp đồng an toàn, kiểm tra trạng thái phòng, người thuê và trùng lịch.
@@ -1279,7 +1509,10 @@ public sealed class ContractStore : IContractStore
       Note = note,
       CreatedAt = DateTime.UtcNow
     });
-    contract.Status = ContractStatus.Terminated;
+    var isNaturalExpiry = contract.EndDate is { } endDate &&
+        handoverOn >= endDate &&
+        string.IsNullOrWhiteSpace(contract.ClosureReason);
+    contract.Status = isNaturalExpiry ? ContractStatus.Expired : ContractStatus.Terminated;
     contract.ClosedOn = VietnamDate.Today;
     contract.UpdatedAt = DateTime.UtcNow;
 
@@ -1960,33 +2193,183 @@ public sealed class ContractStore : IContractStore
     var tracked = await _db.Contracts.FromSqlInterpolated($"SELECT * FROM dbo.Contracts WITH (UPDLOCK, HOLDLOCK) WHERE Id = {contract.Id}")
         .SingleAsync(ct);
     await _db.Entry(tracked).ReloadAsync(ct);
-    if (tracked.Status is not (ContractStatus.Draft or ContractStatus.PendingTenantConfirmation or ContractStatus.PendingOperatorConfirmation))
+    if (tracked.Status is ContractStatus.PendingOperatorConfirmation or ContractStatus.PendingStart)
+      throw new BusinessException(BusinessErrorType.InvalidOperation, "CONTRACT_ALREADY_CONFIRMED",
+          "Người thuê đã xác nhận hợp đồng, không thể chỉnh sửa điều khoản.");
+    if (tracked.Status is not (ContractStatus.Draft or ContractStatus.PendingTenantConfirmation))
       throw new BusinessException(BusinessErrorType.InvalidOperation, "CONTRACT_CANNOT_EDIT",
-          "Chỉ có thể chỉnh sửa hợp đồng trước khi kích hoạt.");
+          "Chỉ có thể chỉnh sửa hợp đồng trước khi kích hoạt và chưa có người thuê xác nhận.");
+
+    var hasTenantApproved = tracked.TenantConfirmedAt is not null ||
+        (tracked.Workflow == ContractWorkflow.Invitation && tracked.OfferVersion > 0 &&
+         await _db.ContractTenants.AnyAsync(x => x.ContractId == tracked.Id && x.LeaveDate == null &&
+             x.InvitationAcceptedOfferVersion == tracked.OfferVersion, ct));
+    if (hasTenantApproved)
+      throw new BusinessException(BusinessErrorType.InvalidOperation, "CONTRACT_ALREADY_CONFIRMED",
+          "Người thuê đã xác nhận hợp đồng, không thể chỉnh sửa điều khoản.");
+
+    if (await _db.InvoiceBalances.AsNoTracking()
+        .AnyAsync(x => x.ContractId == tracked.Id && x.Status != "Cancelled" && x.TotalPaid > 0, ct))
+      throw new BusinessException(BusinessErrorType.Conflict, "CONTRACT_INVOICE_PAID",
+          "Hợp đồng đã có hóa đơn ở trạng thái đã thanh toán hoặc thanh toán một phần, không thể chỉnh sửa điều khoản.");
 
     var wasSent = tracked.Status != ContractStatus.Draft;
+    var oldStartDate = tracked.StartDate;
+    var oldEndDate = tracked.EndDate;
+    var oldDepositAmount = tracked.DepositAmount;
+    var oldTenancyMode = tracked.TenancyMode;
     var endDate = input.EndDate!.Value;
     var today = VietnamDate.Today;
     if (endDate < today)
       throw new BusinessException(BusinessErrorType.Validation, "CONTRACT_END_DATE_INVALID",
           "Ngày kết thúc hợp đồng không được trước hôm nay.");
-    if (tracked.DepositAmount != input.DepositAmount && await _db.Invoices.AnyAsync(x =>
-        x.ContractId == tracked.Id && x.InvoiceType == InvoiceType.Deposit && x.Status != InvoiceStatus.Cancelled, ct))
-      throw new BusinessException(BusinessErrorType.Conflict, "CONTRACT_DEPOSIT_ALREADY_INVOICED",
-          "Hợp đồng đã có hóa đơn cọc. Hãy xử lý hóa đơn cọc trước khi đổi số tiền.");
-    if ((tracked.StartDate != input.StartDate || tracked.EndDate != endDate) &&
-        await _db.ContractTenants.AnyAsync(x => x.ContractId == tracked.Id &&
-            (x.JoinDate < input.StartDate || x.JoinDate > endDate || x.LeaveDate > endDate ||
-             tracked.Workflow == ContractWorkflow.Invitation && x.LeaveDate == null && x.JoinDate > input.StartDate), ct))
-      throw new BusinessException(BusinessErrorType.Conflict, "CONTRACT_MEMBER_OUTSIDE_PERIOD",
-          "Thời gian của thành viên không phù hợp với thời hạn mới của hợp đồng.");
-    if ((tracked.StartDate != input.StartDate || tracked.EndDate != endDate) &&
+
+    if ((oldStartDate != input.StartDate || oldEndDate != endDate) &&
         await _db.Invoices.AnyAsync(x => x.ContractId == tracked.Id && x.InvoiceType == InvoiceType.Monthly &&
             x.Status != InvoiceStatus.Cancelled, ct))
       throw new BusinessException(BusinessErrorType.Conflict, "CONTRACT_PERIOD_ALREADY_INVOICED",
           "Hợp đồng đã có hóa đơn tháng. Hãy xử lý hóa đơn trước khi đổi thời hạn.");
 
+    if ((oldStartDate != input.StartDate || oldEndDate != endDate) &&
+        await _db.ContractTenants.AnyAsync(x => x.ContractId == tracked.Id && x.LeaveDate != null &&
+            (x.JoinDate < input.StartDate || x.JoinDate > endDate || x.LeaveDate > endDate), ct))
+      throw new BusinessException(BusinessErrorType.Conflict, "CONTRACT_MEMBER_OUTSIDE_PERIOD",
+          "Thời gian của thành viên không phù hợp với thời hạn mới của hợp đồng.");
+
     var now = DateTime.UtcNow;
+
+    // Synchronize deposit invoice when DepositAmount or StartDate changes
+    if (oldDepositAmount != input.DepositAmount || oldStartDate != input.StartDate)
+    {
+      var depositId = await _db.Invoices.AsNoTracking()
+          .Where(x => x.ContractId == tracked.Id && x.InvoiceType == InvoiceType.Deposit &&
+              x.Status != InvoiceStatus.Cancelled)
+          .Select(x => (Guid?)x.Id).SingleOrDefaultAsync(ct);
+
+      if (depositId is { } existingDepositId)
+      {
+        await InvoiceTransactionLock.AcquireAsync(_db, existingDepositId, ct);
+        var depositInvoice = await _db.Invoices.SingleAsync(x => x.Id == existingDepositId, ct);
+        var hasActivity = await InvoiceFinancialActivity.ExistsAsync(_db, depositInvoice, ct);
+
+        if (oldDepositAmount != input.DepositAmount)
+        {
+          if (hasActivity)
+            throw new BusinessException(BusinessErrorType.Conflict, "CONTRACT_DEPOSIT_HAS_FINANCIAL_ACTIVITY",
+                "Hóa đơn cọc đã có giao dịch tài chính. Không thể thay đổi số tiền cọc.");
+
+          if (input.DepositAmount == 0)
+          {
+            depositInvoice.Status = InvoiceStatus.Cancelled;
+          }
+          else
+          {
+            depositInvoice.TotalAmount = input.DepositAmount;
+            depositInvoice.DueDate = input.StartDate > today ? input.StartDate : today;
+            var depositItem = await _db.InvoiceItems
+                .FirstOrDefaultAsync(x => x.InvoiceId == depositInvoice.Id && x.ItemType == InvoiceItemType.Deposit, ct);
+            if (depositItem is not null)
+            {
+              depositItem.UnitPrice = input.DepositAmount;
+              depositItem.Amount = input.DepositAmount;
+            }
+          }
+        }
+        else if (!hasActivity)
+        {
+          depositInvoice.DueDate = input.StartDate > today ? input.StartDate : today;
+        }
+      }
+      else if (input.DepositAmount > 0)
+      {
+        var invoiceId = Guid.NewGuid();
+        _db.Invoices.Add(new Invoice
+        {
+          Id = invoiceId,
+          ContractId = tracked.Id,
+          RoomId = tracked.RoomId,
+          InvoiceCode = $"DEP-{invoiceId:N}",
+          InvoiceType = InvoiceType.Deposit,
+          IssueDate = today,
+          DueDate = input.StartDate > today ? input.StartDate : today,
+          TotalAmount = input.DepositAmount,
+          Status = InvoiceStatus.Issued,
+          CreatedAt = now
+        });
+        _db.InvoiceItems.Add(new InvoiceItem
+        {
+          Id = Guid.NewGuid(),
+          InvoiceId = invoiceId,
+          ItemType = InvoiceItemType.Deposit,
+          Description = "Tiền đặt cọc",
+          Quantity = 1,
+          UnitPrice = input.DepositAmount,
+          Amount = input.DepositAmount,
+          CreatedAt = now
+        });
+      }
+    }
+
+    // Synchronize active members' JoinDate and Role (for TenancyMode changes)
+    var activeLinks = await _db.ContractTenants
+        .Where(x => x.ContractId == tracked.Id && x.LeaveDate == null)
+        .OrderBy(x => x.JoinDate).ThenBy(x => x.Id)
+        .ToListAsync(ct);
+
+    if (oldStartDate != input.StartDate || oldEndDate != endDate)
+    {
+      foreach (var member in activeLinks)
+      {
+        if (tracked.Workflow == ContractWorkflow.Invitation ||
+            member.JoinDate == oldStartDate ||
+            member.JoinDate < input.StartDate ||
+            member.JoinDate > endDate)
+        {
+          member.JoinDate = input.StartDate;
+        }
+      }
+    }
+
+    if (oldTenancyMode != input.TenancyMode && activeLinks.Count > 0)
+    {
+      if (input.TenancyMode == ContractTenancyMode.CoTenancy)
+      {
+        foreach (var member in activeLinks)
+          member.Role = ContractTenantRole.ContractParty;
+      }
+      else if (input.TenancyMode == ContractTenancyMode.PrimaryTenantWithFamily)
+      {
+        var primary = activeLinks.FirstOrDefault(x => x.IsContactPerson) ?? activeLinks[0];
+        foreach (var member in activeLinks)
+        {
+          if (member.Id == primary.Id)
+          {
+            member.Role = ContractTenantRole.ContractParty;
+          }
+          else
+          {
+            member.Role = ContractTenantRole.AuthorizedOccupant;
+            member.ResidenceApprovedAt ??= now;
+            member.ResidenceApprovedByUserId ??= actorUserId;
+          }
+        }
+      }
+    }
+
+    // Synchronize contract-scoped RoomServices StartDate if contract start month changed
+    if (oldStartDate != input.StartDate)
+    {
+      var oldServiceStart = new DateOnly(oldStartDate.Year, oldStartDate.Month, 1);
+      var newServiceStart = new DateOnly(input.StartDate.Year, input.StartDate.Month, 1);
+      if (oldServiceStart != newServiceStart)
+      {
+        var contractServices = await _db.RoomServices
+            .Where(x => x.ContractId == tracked.Id && x.StartDate == oldServiceStart)
+            .ToListAsync(ct);
+        foreach (var svc in contractServices)
+          svc.StartDate = newServiceStart;
+      }
+    }
 
     tracked.StartDate = input.StartDate;
     tracked.EndDate = input.EndDate;
@@ -1996,6 +2379,42 @@ public sealed class ContractStore : IContractStore
     tracked.Note = string.IsNullOrWhiteSpace(input.Note) ? null : input.Note.Trim();
     tracked.TenancyMode = input.TenancyMode;
     tracked.UpdatedAt = now;
+
+    // Preserve latest versioned contract documents into editable draft when editing after an offer was sent
+    if (tracked.Workflow == ContractWorkflow.Invitation && tracked.OfferVersion > 0)
+    {
+      var hasDraftDocs = await _db.ContractDocuments.AnyAsync(x =>
+          x.ContractId == tracked.Id &&
+          x.DocumentType == ContractDocumentType.ContractPage &&
+          x.OfferVersion == null, ct);
+      if (!hasDraftDocs)
+      {
+        var latestDocs = await _db.ContractDocuments.AsNoTracking()
+            .Where(x => x.ContractId == tracked.Id &&
+                x.DocumentType == ContractDocumentType.ContractPage &&
+                x.OfferVersion == tracked.OfferVersion)
+            .OrderBy(x => x.PageOrder).ThenBy(x => x.Id)
+            .ToListAsync(ct);
+        foreach (var doc in latestDocs)
+        {
+          _db.ContractDocuments.Add(new ContractDocument
+          {
+            Id = Guid.NewGuid(),
+            ContractId = tracked.Id,
+            DocumentType = doc.DocumentType,
+            OfferVersion = null,
+            FileName = doc.FileName,
+            StorageKey = doc.StorageKey,
+            FileType = doc.FileType,
+            SizeBytes = doc.SizeBytes,
+            Sha256 = doc.Sha256,
+            PageOrder = doc.PageOrder,
+            UploadedByUserId = actorUserId,
+            UploadedAt = now
+          });
+        }
+      }
+    }
 
     if (wasSent)
     {
@@ -2009,6 +2428,13 @@ public sealed class ContractStore : IContractStore
       tracked.TenantConfirmedOfferVersion = null;
       tracked.TenantConfirmedTermsHash = null;
       tracked.TenantConfirmedRulesVersionId = null;
+
+      foreach (var member in activeLinks)
+      {
+        member.InvitationAcceptedOfferVersion = null;
+        member.InvitationAcceptedAt = null;
+        member.InvitationAcceptedByUserId = null;
+      }
 
       _db.ContractOfferEvents.Add(new ContractOfferEvent
       {
@@ -2024,7 +2450,7 @@ public sealed class ContractStore : IContractStore
         CreatedAt = now
       });
       await NotifyOfferOutcomeAsync(tracked, "ContractOfferWithdrawn", "Đề nghị được thu hồi để chỉnh sửa",
-          $"Phiên bản {tracked.OfferVersion} của hợp đồng {tracked.ContractCode} đã được thu hồi. Chủ trọ có thể gửi phiên bản mới.", actorUserId, ct);
+          $"Phiên bản {tracked.OfferVersion} của hợp đồng {tracked.ContractCode} đã được thu hồi để chỉnh sửa. Chủ trọ sẽ gửi lại phiên bản mới để người thuê xác nhận.", actorUserId, ct);
     }
     else
     {
@@ -2129,70 +2555,8 @@ public sealed class ContractStore : IContractStore
   private async Task<Contract> ConfirmInvitationRepresentativeAsync(Guid contractId, string userId,
       ConfirmContractOfferInput input, CancellationToken ct)
   {
-    await using var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-    var roomId = await _db.Contracts.AsNoTracking().Where(c => c.Id == contractId)
-        .Select(c => (Guid?)c.RoomId).SingleOrDefaultAsync(ct)
-        ?? throw new BusinessException(BusinessErrorType.NotFound, "CONTRACT_NOT_FOUND", "Không tìm thấy hợp đồng.");
-    var room = await _db.Rooms.FromSqlInterpolated($"SELECT * FROM dbo.Rooms WITH (UPDLOCK, HOLDLOCK) WHERE Id = {roomId}")
-        .SingleAsync(ct);
-    var tracked = await _db.Contracts.FromSqlInterpolated($"SELECT * FROM dbo.Contracts WITH (UPDLOCK, HOLDLOCK) WHERE Id = {contractId}")
-        .SingleOrDefaultAsync(ct) ?? throw new BusinessException(BusinessErrorType.NotFound,
-            "CONTRACT_NOT_FOUND", "Không tìm thấy hợp đồng.");
-    if (tracked.Workflow != ContractWorkflow.Invitation || tracked.Status != ContractStatus.PendingTenantConfirmation)
-      throw new BusinessException(BusinessErrorType.Conflict, "CONTRACT_NOT_PENDING_CONFIRMATION",
-          "Hợp đồng không ở trạng thái chờ người đại diện xác nhận.");
-    if (tracked.OfferVersion != input.OfferVersion ||
-        !string.Equals(tracked.OfferTermsHash, input.TermsHash, StringComparison.OrdinalIgnoreCase))
-      throw new BusinessException(BusinessErrorType.Conflict, "OFFER_VERSION_MISMATCH",
-          "Lời mời đã thay đổi. Vui lòng tải lại phiên bản mới nhất.");
-    var representative = await (from link in _db.ContractTenants
-                                join profile in _db.TenantProfiles on link.TenantId equals profile.Id
-                                where link.ContractId == tracked.Id && link.LeaveDate == null &&
-                                      link.IsContactPerson && link.Role == ContractTenantRole.ContractParty &&
-                                      profile.UserId == userId
-                                select link).SingleOrDefaultAsync(ct);
-    if (representative is null)
-      throw new BusinessException(BusinessErrorType.Forbidden, "ONLY_REPRESENTATIVE_CAN_CONFIRM",
-          "Chỉ người đại diện có thể xác nhận lời mời để hợp đồng có hiệu lực.");
-    var today = VietnamDate.Today;
-    if (tracked.EndDate is { } end && end < today)
-      throw new BusinessException(BusinessErrorType.InvalidOperation, "CONTRACT_ALREADY_EXPIRED",
-          "Hợp đồng đã quá ngày kết thúc.");
-    if (room.Status != RoomStatus.Available || await HasOverlappingContractAsync(tracked, ct))
-      throw new BusinessException(BusinessErrorType.Conflict, "CONTRACT_ROOM_CONFLICT",
-          "Phòng đã có hợp đồng trùng thời gian hoặc không khả dụng.");
-    await ValidateInvitationMembersAsync(tracked, room.MaxOccupants, ct);
-    var now = DateTime.UtcNow;
-    representative.InvitationAcceptedOfferVersion = tracked.OfferVersion;
-    representative.InvitationAcceptedAt = now;
-    representative.InvitationAcceptedByUserId = userId;
-    tracked.TenantConfirmedAt = now;
-    tracked.TenantConfirmedByUserId = userId;
-    tracked.TenantConfirmedOfferVersion = tracked.OfferVersion;
-    tracked.TenantConfirmedTermsHash = tracked.OfferTermsHash;
-    tracked.Status = tracked.OfferVersion > 1
-        ? ContractStatus.PendingOperatorConfirmation
-        : tracked.StartDate > today ? ContractStatus.PendingStart : ContractStatus.Active;
-    tracked.UpdatedAt = now;
-    _db.ContractOfferEvents.Add(new ContractOfferEvent
-    {
-      Id = Guid.NewGuid(),
-      ContractId = tracked.Id,
-      OfferVersion = tracked.OfferVersion,
-      Action = "InvitationConfirmed",
-      TermsHash = tracked.OfferTermsHash ?? string.Empty,
-      RulesVersionId = Guid.Empty,
-      SnapshotJson = tracked.OfferSnapshotJson ?? "{}",
-      ActorUserId = userId,
-      CreatedAt = now
-    });
-    if (tracked.OfferVersion > 1)
-      await NotifyOfferOutcomeAsync(tracked, "ContractOfferConfirmed", "Người thuê đã xác nhận đề nghị",
-          $"Người thuê đại diện đã xác nhận phiên bản {tracked.OfferVersion} của hợp đồng {tracked.ContractCode}. Hợp đồng chờ chủ trọ duyệt.",
-          userId, ct);
-    await SaveAsync(ct);
-    await transaction.CommitAsync(ct);
-    return tracked;
+    var (updated, _) = await AcceptInvitationCoreAsync(contractId, userId, input.OfferVersion, input.TermsHash, ct);
+    return updated;
   }
 
   private async Task ValidateInvitationMembersAsync(Contract contract, int maxOccupants, CancellationToken ct)
@@ -2211,10 +2575,23 @@ public sealed class ContractStore : IContractStore
   public async Task<ContractTenant> AcceptInvitationAsync(Guid contractId, string userId,
       int offerVersion, string termsHash, CancellationToken ct)
   {
+    var (_, link) = await AcceptInvitationCoreAsync(contractId, userId, offerVersion, termsHash, ct);
+    return link;
+  }
+
+  private async Task<(Contract Contract, ContractTenant Link)> AcceptInvitationCoreAsync(Guid contractId, string userId,
+      int offerVersion, string termsHash, CancellationToken ct)
+  {
     await using var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+    var roomId = await _db.Contracts.AsNoTracking().Where(c => c.Id == contractId)
+        .Select(c => (Guid?)c.RoomId).SingleOrDefaultAsync(ct)
+        ?? throw new BusinessException(BusinessErrorType.NotFound, "CONTRACT_NOT_FOUND", "Không tìm thấy hợp đồng.");
+    var room = await _db.Rooms.FromSqlInterpolated($"SELECT * FROM dbo.Rooms WITH (UPDLOCK, HOLDLOCK) WHERE Id = {roomId}")
+        .SingleAsync(ct);
     var tracked = await _db.Contracts.FromSqlInterpolated($"SELECT * FROM dbo.Contracts WITH (UPDLOCK, HOLDLOCK) WHERE Id = {contractId}")
         .SingleOrDefaultAsync(ct) ?? throw new BusinessException(BusinessErrorType.NotFound,
             "CONTRACT_NOT_FOUND", "Không tìm thấy hợp đồng.");
+    await _db.Entry(tracked).ReloadAsync(ct);
     if (tracked.Workflow != ContractWorkflow.Invitation || tracked.Status is not
         (ContractStatus.PendingTenantConfirmation or ContractStatus.PendingOperatorConfirmation or ContractStatus.PendingStart or ContractStatus.Active))
       throw new BusinessException(BusinessErrorType.Conflict, "INVITATION_NOT_OPEN",
@@ -2225,34 +2602,71 @@ public sealed class ContractStore : IContractStore
           "Lời mời đã thay đổi. Vui lòng tải lại phiên bản mới nhất.");
     var link = await (from member in _db.ContractTenants
                       join profile in _db.TenantProfiles on member.TenantId equals profile.Id
-                      where member.ContractId == contractId && member.LeaveDate == null && profile.UserId == userId
+                      where member.ContractId == tracked.Id && member.LeaveDate == null && profile.UserId == userId
                       select member).SingleOrDefaultAsync(ct) ?? throw new BusinessException(BusinessErrorType.NotFound,
                           "CONTRACT_NOT_FOUND", "Không tìm thấy hợp đồng.");
-    if (link.IsContactPerson && (tracked.OfferResponseTimedOutAt is null ||
-        tracked.Status is not (ContractStatus.PendingStart or ContractStatus.Active)))
-      throw new BusinessException(BusinessErrorType.Validation, "REPRESENTATIVE_USES_CONFIRM",
-          "Người đại diện cần xác nhận lời mời hợp đồng.");
-    if (link.InvitationAcceptedOfferVersion == offerVersion)
-    { await transaction.CommitAsync(ct); return link; }
+
+    var alreadyAccepted = link.InvitationAcceptedOfferVersion == offerVersion;
+    var activating = tracked.Status == ContractStatus.PendingTenantConfirmation;
+    if (alreadyAccepted && !activating)
+    {
+      await transaction.CommitAsync(ct);
+      return (tracked, link);
+    }
+
     var now = DateTime.UtcNow;
-    link.InvitationAcceptedOfferVersion = offerVersion;
-    link.InvitationAcceptedAt = now;
-    link.InvitationAcceptedByUserId = userId;
+    if (activating)
+    {
+      var today = VietnamDate.Today;
+      if (tracked.EndDate is { } end && end < today)
+        throw new BusinessException(BusinessErrorType.InvalidOperation, "CONTRACT_ALREADY_EXPIRED",
+            "Hợp đồng đã quá ngày kết thúc.");
+      if (room.Status != RoomStatus.Available || await HasOverlappingContractAsync(tracked, ct))
+        throw new BusinessException(BusinessErrorType.Conflict, "CONTRACT_ROOM_CONFLICT",
+            "Phòng đã có hợp đồng trùng thời gian hoặc không khả dụng.");
+      await ValidateInvitationMembersAsync(tracked, room.MaxOccupants, ct);
+
+      tracked.TenantConfirmedAt = now;
+      tracked.TenantConfirmedByUserId = userId;
+      tracked.TenantConfirmedOfferVersion = tracked.OfferVersion;
+      tracked.TenantConfirmedTermsHash = tracked.OfferTermsHash;
+      tracked.Status = tracked.StartDate > today ? ContractStatus.PendingStart : ContractStatus.Active;
+      tracked.UpdatedAt = now;
+    }
+
+    if (!alreadyAccepted)
+    {
+      link.InvitationAcceptedOfferVersion = offerVersion;
+      link.InvitationAcceptedAt = now;
+      link.InvitationAcceptedByUserId = userId;
+    }
+
     _db.ContractOfferEvents.Add(new ContractOfferEvent
     {
       Id = Guid.NewGuid(),
       ContractId = tracked.Id,
       OfferVersion = tracked.OfferVersion,
-      Action = "MemberJoined",
+      Action = activating ? "InvitationConfirmed" : "MemberJoined",
       TermsHash = tracked.OfferTermsHash ?? string.Empty,
       RulesVersionId = Guid.Empty,
       SnapshotJson = tracked.OfferSnapshotJson ?? "{}",
       ActorUserId = userId,
       CreatedAt = now
     });
+
+    if (activating && tracked.OfferVersion > 1)
+    {
+      var effectiveText = tracked.Status == ContractStatus.PendingStart
+          ? $"Hợp đồng sẽ có hiệu lực từ {tracked.StartDate:dd/MM/yyyy}."
+          : "Hợp đồng đã có hiệu lực.";
+      await NotifyOfferOutcomeAsync(tracked, "ContractOfferConfirmed", "Người thuê đã xác nhận đề nghị",
+          $"Người thuê đã xác nhận phiên bản {tracked.OfferVersion} của hợp đồng {tracked.ContractCode}. {effectiveText}",
+          userId, ct);
+    }
+
     await SaveAsync(ct);
     await transaction.CommitAsync(ct);
-    return link;
+    return (tracked, link);
   }
 
   public async Task<Contract> RejectOfferByTenantAsync(Guid contractId, string tenantUserId, int? offerVersion,
@@ -2345,7 +2759,9 @@ public sealed class ContractStore : IContractStore
 
   private Task NotifyResentOfferAsync(Contract contract, string actorUserId, CancellationToken ct) =>
       NotifyOfferOutcomeAsync(contract, "ContractOfferResent", $"Đề nghị mới cho hợp đồng {contract.ContractCode}",
-          $"Phiên bản {contract.OfferVersion} đã được gửi. Tiền thuê {contract.MonthlyRent:N0} đ/tháng, tiền cọc {contract.DepositAmount:N0} đ, thời hạn {contract.StartDate:dd/MM/yyyy} – {contract.EndDate:dd/MM/yyyy}. Chủ trọ có thể duyệt sau khi người thuê đại diện xác nhận phiên bản này.",
+          contract.Workflow == ContractWorkflow.Invitation
+              ? $"Phiên bản {contract.OfferVersion} đã được gửi. Tiền thuê {contract.MonthlyRent:N0} đ/tháng, tiền cọc {contract.DepositAmount:N0} đ, thời hạn {contract.StartDate:dd/MM/yyyy} – {contract.EndDate:dd/MM/yyyy}. Hợp đồng sẽ tự kích hoạt ngay khi có người thuê xác nhận phiên bản này."
+              : $"Phiên bản {contract.OfferVersion} đã được gửi. Tiền thuê {contract.MonthlyRent:N0} đ/tháng, tiền cọc {contract.DepositAmount:N0} đ, thời hạn {contract.StartDate:dd/MM/yyyy} – {contract.EndDate:dd/MM/yyyy}. Chủ trọ có thể duyệt sau khi người thuê đại diện xác nhận phiên bản này.",
           actorUserId, ct);
 
   public async Task NotifyContractTenantsAsync(Guid contractId, string type, string title, string message,

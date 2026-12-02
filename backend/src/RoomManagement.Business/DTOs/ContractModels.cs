@@ -77,6 +77,8 @@ public sealed record ContractDetail(Contract Contract, string RoomNumber, IReadO
     IReadOnlyList<TenantRequest>? MoveOutNotices = null)
 {
     public IReadOnlyList<ContractMemberInfo> Members { get; init; } = [];
+    public bool CanEditTerms { get; init; }
+    public bool CanEditDepositAmount { get; init; } = true;
 }
 
 public sealed record ContractFilter(

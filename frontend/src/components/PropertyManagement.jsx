@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
+import { useReportNotFound } from "../contexts/NotFoundContext";
 import { useApiQuery } from "../hooks/useApiQuery";
 import {
   ConfirmationToast,
@@ -1085,6 +1086,12 @@ function PropertyDetail({ propertyId, navigate, notify }) {
     { enabled: Boolean(user) },
   );
   const property = propertyQuery.data?.data;
+  const propertyNotFound = useReportNotFound(propertyQuery.error, {
+    title: "Không tìm thấy khu trọ",
+    backLabel: "Về danh sách khu trọ",
+    backPath: "landlord/properties",
+  });
+  if (propertyNotFound) return null;
 
   function askDeleteProperty(event) {
     setActionError("");

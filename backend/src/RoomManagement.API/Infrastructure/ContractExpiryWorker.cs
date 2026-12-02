@@ -1,7 +1,6 @@
-using Microsoft.EntityFrameworkCore;
+using RoomManagement.Business.Interfaces;
 using RoomManagement.Business.Services;
 using RoomManagement.Data;
-using RoomManagement.Domain.Enums;
 
 namespace RoomManagement.API.Infrastructure;
 
@@ -27,25 +26,13 @@ public sealed class ContractExpiryWorker : BackgroundService
                 var now = DateTime.UtcNow;
                 if (now >= nextLifecycleCheck)
                 {
-                    var db = scope.ServiceProvider.GetRequiredService<RoomManagementDbContext>();
                     var draftExpiry = scope.ServiceProvider.GetRequiredService<ContractDraftExpiryService>();
                     var (cancelled, needsReview) = await draftExpiry.CancelInactiveAsync(now, stoppingToken);
                     if (cancelled > 0 || needsReview > 0)
                         _logger.LogInformation("Đã tự hủy {Cancelled} bản nháp; {NeedsReview} bản nháp cần đối soát cọc.",
                             cancelled, needsReview);
-                    var today = VietnamDate.Today;
-                    await db.Contracts.Where(c => c.Status == ContractStatus.PendingStart && c.StartDate <= today &&
-                        (c.EndDate == null || c.EndDate >= today) &&
-                        db.Rooms.Any(r => r.Id == c.RoomId && r.Status == RoomStatus.Available))
-                        .ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, ContractStatus.Active)
-                            .SetProperty(c => c.UpdatedAt, now), stoppingToken);
-                    await db.Contracts.Where(c => c.Status == ContractStatus.PendingStart && c.EndDate != null && c.EndDate < today)
-                        .ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, ContractStatus.Expired)
-                            .SetProperty(c => c.UpdatedAt, now), stoppingToken);
-                    await db.Contracts.Where(c => c.Status == ContractStatus.Active &&
-                        c.EndDate != null && c.EndDate < today)
-                        .ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, ContractStatus.Expired)
-                            .SetProperty(c => c.UpdatedAt, now), stoppingToken);
+                    var contractStore = scope.ServiceProvider.GetRequiredService<IContractStore>();
+                    await contractStore.ExpireDueAsync(VietnamDate.Today, stoppingToken);
                     nextLifecycleCheck = now.AddHours(1);
                 }
             }

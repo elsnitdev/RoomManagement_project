@@ -43,7 +43,7 @@
   border-radius: 99px;
   background: #fff3df;
   color: #835814;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
 }
 
@@ -151,7 +151,7 @@
   display: flex;
   gap: 6px;
   align-items: center;
-  font-size: 13px;
+  font-size: 16px;
 }
 
 .rules-evidence {
@@ -321,7 +321,7 @@
 .property-rules__footer p,
 .property-rules__editor p {
   margin: 0;
-  font-size: 13px;
+  font-size: 16px;
 }
 
 .property-rules__editor {
@@ -497,7 +497,7 @@
   place-items: center;
   padding: 10px;
   color: #64748b;
-  font-size: 12px;
+  font-size: 14px;
   text-align: center;
 }
 
@@ -521,7 +521,7 @@
   min-width: 0;
   flex: 1;
   color: #243b53;
-  font-size: 12.5px;
+  font-size: 14px;
   font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
@@ -602,7 +602,7 @@
   border-radius: 7px;
   background: #ffffff;
   color: #2167aa;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 650;
   text-decoration: none;
 }

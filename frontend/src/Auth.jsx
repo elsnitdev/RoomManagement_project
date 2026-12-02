@@ -5,7 +5,9 @@ import {
   changePassword,
   registerLandlord,
   registerTenant,
+  requestForgotPasswordOtp,
   requestRegistrationEmailCode,
+  resetPasswordWithOtp,
 } from "./services/api/authApi";
 
 function routeForRole(role) {
@@ -48,6 +50,15 @@ export default function Auth({ route, navigate }) {
     newPassword: "",
     confirmPassword: "",
   });
+  const [forgotForm, setForgotForm] = useState({
+    email: "",
+    otpCode: "",
+    newPassword: "",
+    confirmPassword: "",
+  });
+  const [forgotChallenge, setForgotChallenge] = useState(null);
+  const [forgotClock, setForgotClock] = useState(0);
+  const [forgotNotice, setForgotNotice] = useState("");
 
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
@@ -65,7 +76,17 @@ export default function Auth({ route, navigate }) {
   const isPending = route === "pending";
   const isVerifyEmail = route === "verify-email";
   const isChangePassword = route === "change-password";
+  const isForgotPassword = route === "forgot-password";
   const verificationDeadline = verification?.expiresAt;
+  const forgotDeadline = forgotChallenge?.expiresAt;
+  const forgotSecondsUntilResend = forgotChallenge
+    ? Math.max(
+        0,
+        Math.ceil((forgotChallenge.resendAvailableAt - forgotClock) / 1000),
+      )
+    : 0;
+  const forgotCodeExpired =
+    forgotChallenge != null && forgotClock >= forgotDeadline;
   const secondsUntilResend = verification
     ? Math.max(
         0,
@@ -84,6 +105,16 @@ export default function Auth({ route, navigate }) {
     }, 250);
     return () => window.clearInterval(timer);
   }, [isVerifyEmail, verificationDeadline]);
+
+  useEffect(() => {
+    if (!isForgotPassword || forgotDeadline == null) return;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setForgotClock(now);
+      if (now >= forgotDeadline) window.clearInterval(timer);
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [isForgotPassword, forgotDeadline]);
 
   const updateLandlord = (key, value) =>
     setRegistration((current) => ({ ...current, [key]: value }));
@@ -253,6 +284,123 @@ export default function Auth({ route, navigate }) {
     }
   }
 
+  async function submitForgotPasswordRequest(event) {
+    event.preventDefault();
+    const email = forgotForm.email.trim();
+    if (!email) {
+      setError("Vui lòng nhập địa chỉ email đăng ký.");
+      return;
+    }
+    setError("");
+    setForgotNotice("");
+    setIsSubmitting(true);
+    try {
+      const result = await requestForgotPasswordOtp(email);
+      const receipt = result?.data;
+      const now = Date.now();
+      const serverTime = Date.parse(receipt.serverTime);
+      setForgotChallenge({
+        email,
+        maskedEmail: receipt.maskedEmail || email,
+        challengeId: receipt.challengeId,
+        resendAvailableAt:
+          now + (Date.parse(receipt.resendAvailableAt) - serverTime),
+        expiresAt: now + (Date.parse(receipt.expiresAt) - serverTime),
+      });
+      setForgotClock(now);
+      setForgotForm((current) => ({ ...current, otpCode: "" }));
+      setForgotNotice(
+        result?.message ||
+          "Nếu email tồn tại trong hệ thống, mã xác minh đã được gửi đến hộp thư của bạn.",
+      );
+    } catch (err) {
+      setError(err.message || "Không thể gửi mã xác minh. Vui lòng thử lại.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  async function resendForgotPasswordCode() {
+    if (!forgotChallenge?.email) return;
+    setError("");
+    setForgotNotice("");
+    setIsSubmitting(true);
+    try {
+      const result = await requestForgotPasswordOtp(forgotChallenge.email);
+      const receipt = result?.data;
+      const now = Date.now();
+      const serverTime = Date.parse(receipt.serverTime);
+      setForgotChallenge({
+        email: forgotChallenge.email,
+        maskedEmail: receipt.maskedEmail || forgotChallenge.email,
+        challengeId: receipt.challengeId,
+        resendAvailableAt:
+          now + (Date.parse(receipt.resendAvailableAt) - serverTime),
+        expiresAt: now + (Date.parse(receipt.expiresAt) - serverTime),
+      });
+      setForgotClock(now);
+      setForgotForm((current) => ({ ...current, otpCode: "" }));
+      setForgotNotice("Đã gửi mã mới. Vui lòng kiểm tra hộp thư của bạn.");
+    } catch (err) {
+      setError(err.message || "Không thể gửi lại mã. Vui lòng thử lại.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  async function submitForgotPasswordReset(event) {
+    event.preventDefault();
+    if (!forgotChallenge) return;
+    if (Date.now() >= forgotChallenge.expiresAt) {
+      setForgotClock(Date.now());
+      return;
+    }
+    if (forgotForm.newPassword.length < 6) {
+      setError("Mật khẩu mới phải có ít nhất 6 ký tự.");
+      return;
+    }
+    if (forgotForm.newPassword !== forgotForm.confirmPassword) {
+      setError("Mật khẩu mới và mật khẩu xác nhận chưa khớp.");
+      return;
+    }
+    if (forgotForm.otpCode.length !== 6) {
+      setError("Vui lòng nhập đủ 6 chữ số mã OTP.");
+      return;
+    }
+    setError("");
+    setForgotNotice("");
+    setIsSubmitting(true);
+    try {
+      await resetPasswordWithOtp({
+        email: forgotChallenge.email,
+        challengeId: forgotChallenge.challengeId,
+        otpCode: forgotForm.otpCode,
+        newPassword: forgotForm.newPassword,
+        confirmPassword: forgotForm.confirmPassword,
+      });
+      const resetEmail = forgotChallenge.email;
+      setForgotChallenge(null);
+      setForgotForm({
+        email: "",
+        otpCode: "",
+        newPassword: "",
+        confirmPassword: "",
+      });
+      setLogin({ identity: resetEmail, password: "" });
+      setLoginNotice(
+        "Đặt lại mật khẩu thành công. Bạn có thể đăng nhập bằng mật khẩu mới.",
+      );
+      navigate("login");
+    } catch (err) {
+      setError(
+        err.message ||
+          "Không thể đặt lại mật khẩu. Vui lòng kiểm tra lại mã xác minh.",
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
   async function submitChangePassword(event) {
     event.preventDefault();
     if (passwordForm.newPassword !== passwordForm.confirmPassword) {
@@ -313,7 +461,167 @@ export default function Auth({ route, navigate }) {
           <Brand />
         </div>
 
-        {isChangePassword ? (
+        {isForgotPassword ? (
+          <div className="auth-card">
+            <button
+              className="text-back"
+              type="button"
+              onClick={() => {
+                setError("");
+                setForgotNotice("");
+                setForgotChallenge(null);
+                navigate("login");
+              }}
+            >
+              ← Quay lại đăng nhập
+            </button>
+            <span className="eyebrow">KHÔI PHỤC TÀI KHOẢN</span>
+            <h2>Quên mật khẩu</h2>
+            {!forgotChallenge ? (
+              <>
+                <p className="auth-subtitle">
+                  Nhập email đã đăng ký để nhận mã OTP 6 chữ số xác thực đặt lại
+                  mật khẩu mới.
+                </p>
+                <form onSubmit={submitForgotPasswordRequest}>
+                  <Field label="Email đăng ký" required>
+                    <input
+                      required
+                      type="email"
+                      autoComplete="email"
+                      maxLength={256}
+                      value={forgotForm.email}
+                      onChange={(e) =>
+                        setForgotForm((c) => ({ ...c, email: e.target.value }))
+                      }
+                      placeholder="ban@email.com"
+                    />
+                  </Field>
+                  {error && (
+                    <p className="form-error" role="alert">
+                      {error}
+                    </p>
+                  )}
+                  <button
+                    className="button button--primary full-width auth-submit"
+                    type="submit"
+                    disabled={isSubmitting}
+                  >
+                    {isSubmitting ? "Đang gửi mã..." : "Gửi mã xác minh OTP"}
+                  </button>
+                </form>
+              </>
+            ) : (
+              <>
+                <p className="auth-subtitle auth-verification-instructions">
+                  Nhập mã 6 chữ số đã gửi đến{" "}
+                  <strong>{forgotChallenge.maskedEmail}</strong> và đặt mật khẩu
+                  mới.
+                </p>
+                <form onSubmit={submitForgotPasswordReset}>
+                  <Field label="Mã xác minh OTP" required>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      pattern="[0-9]{3}-[0-9]{3}"
+                      title="Mã xác minh gồm 6 chữ số, ví dụ 333-333"
+                      placeholder="000-000"
+                      className="auth-verification-code"
+                      value={
+                        forgotForm.otpCode.length > 3
+                          ? `${forgotForm.otpCode.slice(0, 3)}-${forgotForm.otpCode.slice(3)}`
+                          : forgotForm.otpCode
+                      }
+                      onChange={(event) =>
+                        setForgotForm((c) => ({
+                          ...c,
+                          otpCode: event.target.value
+                            .replace(/[^0-9]/g, "")
+                            .slice(0, 6),
+                        }))
+                      }
+                      disabled={isSubmitting || forgotCodeExpired}
+                      required
+                    />
+                  </Field>
+                  <Field label="Mật khẩu mới" required>
+                    <input
+                      required
+                      type="password"
+                      minLength={6}
+                      autoComplete="new-password"
+                      value={forgotForm.newPassword}
+                      onChange={(e) =>
+                        setForgotForm((c) => ({
+                          ...c,
+                          newPassword: e.target.value,
+                        }))
+                      }
+                      disabled={isSubmitting || forgotCodeExpired}
+                      placeholder="Ít nhất 6 ký tự"
+                    />
+                  </Field>
+                  <Field label="Xác nhận mật khẩu mới" required>
+                    <input
+                      required
+                      type="password"
+                      minLength={6}
+                      autoComplete="new-password"
+                      value={forgotForm.confirmPassword}
+                      onChange={(e) =>
+                        setForgotForm((c) => ({
+                          ...c,
+                          confirmPassword: e.target.value,
+                        }))
+                      }
+                      disabled={isSubmitting || forgotCodeExpired}
+                      placeholder="Nhập lại mật khẩu mới"
+                    />
+                  </Field>
+                  {forgotNotice && <p role="status">{forgotNotice}</p>}
+                  {forgotCodeExpired && (
+                    <p role="status">Mã đã hết hạn. Vui lòng gửi lại mã.</p>
+                  )}
+                  {error && (
+                    <p className="form-error" role="alert">
+                      {error}
+                    </p>
+                  )}
+                  <button
+                    className="button button--primary full-width auth-submit"
+                    type="submit"
+                    disabled={isSubmitting || forgotCodeExpired}
+                  >
+                    {isSubmitting ? "Đang cập nhật..." : "Đặt lại mật khẩu"}
+                  </button>
+                </form>
+                <div className="auth-register auth-verification-actions">
+                  <button
+                    type="button"
+                    onClick={resendForgotPasswordCode}
+                    disabled={isSubmitting || forgotSecondsUntilResend > 0}
+                  >
+                    {forgotSecondsUntilResend > 0
+                      ? `Gửi lại mã (${forgotSecondsUntilResend}s)`
+                      : "Gửi lại mã"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => {
+                      setForgotChallenge(null);
+                      setForgotNotice("");
+                      setError("");
+                    }}
+                  >
+                    Đổi email
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        ) : isChangePassword ? (
           <div className="auth-card">
             <span className="eyebrow">BẢO MẬT LẦN ĐĂNG NHẬP ĐẦU</span>
             <h2>Đổi mật khẩu tạm</h2>
@@ -867,6 +1175,20 @@ export default function Auth({ route, navigate }) {
                 {isSubmitting ? "Đang đăng nhập..." : "Đăng nhập"}
               </button>
             </form>
+            <p className="auth-register">
+              <button
+                type="button"
+                onClick={() => {
+                  setError("");
+                  setLoginNotice("");
+                  setForgotNotice("");
+                  setForgotChallenge(null);
+                  navigate("forgot-password");
+                }}
+              >
+                Quên mật khẩu?
+              </button>
+            </p>
             <p className="auth-register">
               Là người thuê?{" "}
               <button

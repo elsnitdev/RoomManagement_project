@@ -1,5 +1,6 @@
 import { ArrowLeft, AlertTriangle } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
+import { useReportNotFound } from "../contexts/NotFoundContext";
 import { useApiQuery } from "../hooks/useApiQuery";
 import { getProperty } from "../services/api";
 import RoomBatchWizard from "../components/rooms/RoomBatchWizard";
@@ -14,6 +15,12 @@ export default function CreateRoomPage({ propertyId, navigate, notify }) {
     { enabled: Boolean(user && propertyId) },
   );
   const property = propertyQuery.data?.data;
+  const propertyNotFound = useReportNotFound(propertyQuery.error, {
+    title: "Không tìm thấy khu trọ",
+    backLabel: "Về danh sách khu trọ",
+    backPath: "landlord/properties",
+  });
+  if (propertyNotFound) return null;
   const back = () => navigate(`landlord/properties/${propertyId}/rooms`);
 
   return (

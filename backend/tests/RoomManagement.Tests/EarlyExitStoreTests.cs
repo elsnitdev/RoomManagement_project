@@ -272,4 +272,140 @@ public sealed class EarlyExitStoreTests
         var remaining = (await db.InvoiceBalances.SingleAsync(x => x.InvoiceId == monthlyId)).RemainingAmount;
         Assert.Equal(0m, remaining);
     }
+
+    [SqlServerFact]
+    public async Task Natural_expiry_with_missing_invoice_enters_pending_settlement_and_completes_as_expired()
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        var today = VietnamDate.Today;
+        var endDate = today.AddDays(-1);
+        var startDate = new DateOnly(endDate.Year, endDate.Month, 1);
+        var ownerId = "natural-expiry-owner";
+        var propertyId = Guid.NewGuid();
+        var roomId = Guid.NewGuid();
+        var contractId = Guid.NewGuid();
+        var tenantId = Guid.NewGuid();
+        await using (var db = database.CreateContext())
+        {
+            db.Users.Add(new AppUser { Id = ownerId, UserName = ownerId,
+                NormalizedUserName = ownerId.ToUpperInvariant(), PasswordHash = "test-hash",
+                Role = UserRoles.Landlord, IsActive = true, CreatedAt = DateTime.UtcNow });
+            db.Properties.Add(new Property { Id = propertyId, OwnerUserId = ownerId,
+                Name = "Khu hết hạn", Address = "Địa chỉ", IsActive = true, CreatedAt = DateTime.UtcNow });
+            db.Rooms.Add(new Room { Id = roomId, PropertyId = propertyId,
+                RoomNumber = "B201", BasePrice = 3_000_000, MaxOccupants = 2,
+                CreatedAt = DateTime.UtcNow });
+            db.TenantProfiles.Add(new TenantProfile { Id = tenantId, FullName = "Người thuê hết hạn",
+                CreatedByUserId = ownerId, CreatedAt = DateTime.UtcNow });
+            db.Contracts.Add(new Contract { Id = contractId, RoomId = roomId,
+                ContractCode = $"CT-{contractId:N}", StartDate = startDate, EndDate = endDate,
+                MonthlyRent = 3_000_000, DepositAmount = 0, PaymentDueDay = 5,
+                Status = ContractStatus.Active, CreatedAt = DateTime.UtcNow });
+            db.ContractTenants.Add(new ContractTenant { Id = Guid.NewGuid(),
+                ContractId = contractId, TenantId = tenantId, JoinDate = startDate,
+                IsContactPerson = true, CreatedAt = DateTime.UtcNow });
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = database.CreateContext())
+        {
+            var store = new ContractStore(db);
+            await store.ExpireDueAsync(today, CancellationToken.None);
+
+            var contract = await db.Contracts.SingleAsync(x => x.Id == contractId);
+            Assert.Equal(ContractStatus.PendingSettlement, contract.Status);
+            Assert.Equal(endDate, contract.HandoverOn);
+
+            var link = await db.ContractTenants.SingleAsync(x => x.ContractId == contractId);
+            Assert.Equal(endDate, link.LeaveDate);
+
+            var room = await new RoomStore(db).GetResultAsync(propertyId, roomId, ownerId, CancellationToken.None);
+            Assert.Equal(RoomStatus.Available, room!.Status);
+            Assert.Empty(room.Occupants!);
+
+            // Vẫn ghi được chỉ số điện nước kỳ cuối khi đang PendingSettlement
+            await store.RecordContractReadingAsync(contract, UtilityType.Electricity,
+                (short)endDate.Year, (byte)endDate.Month, 100, 125, CancellationToken.None);
+            await store.RecordContractReadingAsync(contract, UtilityType.Water,
+                (short)endDate.Year, (byte)endDate.Month, 10, 15, CancellationToken.None);
+
+            // Tạo và phát hành hóa đơn tháng cuối
+            var invoices = new InvoiceStore(db);
+            var invoiceId = Guid.NewGuid();
+            var invoice = new Invoice { Id = invoiceId, ContractId = contractId,
+                RoomId = roomId, InvoiceCode = $"INV-{invoiceId:N}",
+                InvoiceType = InvoiceType.Monthly, BillingYear = (short)endDate.Year,
+                BillingMonth = (byte)endDate.Month, IssueDate = today,
+                DueDate = today.AddDays(5), TotalAmount = 3_000_000,
+                Status = InvoiceStatus.Draft, CreatedAt = DateTime.UtcNow };
+            var item = new InvoiceItem { Id = Guid.NewGuid(), InvoiceId = invoiceId,
+                ItemType = InvoiceItemType.Rent, Description = "Tiền phòng", Quantity = 1,
+                UnitPrice = 3_000_000, Amount = 3_000_000, CreatedAt = DateTime.UtcNow };
+            await invoices.CreateDraftAsync(invoice, [item], ownerId, CancellationToken.None);
+            await invoices.IssueAsync(invoiceId, ownerId, CancellationToken.None);
+
+            // Thanh toán đủ rồi hoàn tất tất toán -> chuyển về Expired (không phải Terminated)
+            db.Payments.Add(new Payment { Id = Guid.NewGuid(), InvoiceId = invoiceId,
+                ClaimedAmount = 3_000_000, VerifiedAmount = 3_000_000, PaymentMethod = PaymentMethod.Cash,
+                Status = PaymentStatus.Success, PaidAt = DateTime.UtcNow,
+                VerifiedAt = DateTime.UtcNow, VerifiedByUserId = ownerId,
+                IdempotencyKey = Guid.NewGuid().ToString("N"), CreatedAt = DateTime.UtcNow });
+            await db.SaveChangesAsync();
+
+            await store.CompleteSettlementAsync(contract, "NoDeposit", 0, null, CancellationToken.None, ownerId);
+            Assert.Equal(ContractStatus.Expired, contract.Status);
+            Assert.Equal(today, contract.ClosedOn);
+        }
+    }
+
+    [SqlServerFact]
+    public async Task Natural_expiry_with_clean_financials_transitions_directly_to_expired()
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        var today = VietnamDate.Today;
+        var endDate = today.AddDays(-1);
+        var startDate = new DateOnly(endDate.Year, endDate.Month, 1);
+        var ownerId = "clean-expiry-owner";
+        var propertyId = Guid.NewGuid();
+        var roomId = Guid.NewGuid();
+        var contractId = Guid.NewGuid();
+        var invoiceId = Guid.NewGuid();
+        await using (var db = database.CreateContext())
+        {
+            db.Users.Add(new AppUser { Id = ownerId, UserName = ownerId,
+                NormalizedUserName = ownerId.ToUpperInvariant(), PasswordHash = "test-hash",
+                Role = UserRoles.Landlord, IsActive = true, CreatedAt = DateTime.UtcNow });
+            db.Properties.Add(new Property { Id = propertyId, OwnerUserId = ownerId,
+                Name = "Khu sạch nợ", Address = "Địa chỉ", IsActive = true, CreatedAt = DateTime.UtcNow });
+            db.Rooms.Add(new Room { Id = roomId, PropertyId = propertyId,
+                RoomNumber = "B202", BasePrice = 2_000_000, MaxOccupants = 2,
+                CreatedAt = DateTime.UtcNow });
+            db.Contracts.Add(new Contract { Id = contractId, RoomId = roomId,
+                ContractCode = $"CT-{contractId:N}", StartDate = startDate, EndDate = endDate,
+                MonthlyRent = 2_000_000, DepositAmount = 0, PaymentDueDay = 5,
+                Status = ContractStatus.Active, CreatedAt = DateTime.UtcNow });
+            db.Invoices.Add(new Invoice { Id = invoiceId, ContractId = contractId,
+                RoomId = roomId, InvoiceCode = $"INV-{invoiceId:N}",
+                InvoiceType = InvoiceType.Monthly, BillingYear = (short)endDate.Year,
+                BillingMonth = (byte)endDate.Month, IssueDate = endDate,
+                DueDate = endDate.AddDays(5), TotalAmount = 2_000_000,
+                Status = InvoiceStatus.Issued, CreatedAt = DateTime.UtcNow });
+            db.Payments.Add(new Payment { Id = Guid.NewGuid(), InvoiceId = invoiceId,
+                ClaimedAmount = 2_000_000, VerifiedAmount = 2_000_000, PaymentMethod = PaymentMethod.Cash,
+                Status = PaymentStatus.Success, PaidAt = DateTime.UtcNow,
+                VerifiedAt = DateTime.UtcNow, VerifiedByUserId = ownerId,
+                IdempotencyKey = Guid.NewGuid().ToString("N"), CreatedAt = DateTime.UtcNow });
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = database.CreateContext())
+        {
+            var store = new ContractStore(db);
+            await store.ExpireDueAsync(today, CancellationToken.None);
+
+            var contract = await db.Contracts.AsNoTracking().SingleAsync(x => x.Id == contractId);
+            Assert.Equal(ContractStatus.Expired, contract.Status);
+            Assert.Null(contract.HandoverOn);
+        }
+    }
 }

@@ -39,6 +39,8 @@ export const contractApi = {
     apiRequest(one(propertyId, contractId), { signal }).then(data),
   create: (propertyId, body) =>
     apiRequest(path(propertyId), { method: "POST", body }).then(data),
+  update: (propertyId, contractId, body) =>
+    apiRequest(one(propertyId, contractId), { method: "PUT", body }).then(data),
   addUser: (propertyId, contractId, body) =>
     apiRequest(`${one(propertyId, contractId)}/users`, {
       method: "POST",
@@ -95,6 +97,16 @@ export const contractApi = {
   cancel: (propertyId, contractId) =>
     apiRequest(`${one(propertyId, contractId)}/cancel`, {
       method: "POST",
+    }).then(data),
+  requestCancel: (propertyId, contractId, reason) =>
+    apiRequest(`${one(propertyId, contractId)}/cancel-request`, {
+      method: "POST",
+      body: { reason },
+    }).then(data),
+  completeCancel: (propertyId, contractId, body) =>
+    apiRequest(`${one(propertyId, contractId)}/complete-cancel`, {
+      method: "POST",
+      body,
     }).then(data),
   terminate: (propertyId, contractId, reason) =>
     apiRequest(`${one(propertyId, contractId)}/terminate`, {

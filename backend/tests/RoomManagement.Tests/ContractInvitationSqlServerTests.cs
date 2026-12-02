@@ -259,6 +259,416 @@ public sealed class ContractInvitationSqlServerTests(ITestOutputHelper output)
         output.WriteLine("Active contract add -> pending not counted -> manager cancel -> re-add -> tenant accept -> officially counted & cancel blocked: PASSED");
     }
 
+    [SqlServerFact]
+    public async Task Any_member_acceptance_activates_immediately_and_pre_active_tenants_can_be_removed()
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        var otp = new TestRegistrationOtpSender();
+        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Testing");
+            builder.UseSetting("ConnectionStrings:RoomManagement", database.ConnectionString);
+            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["ConnectionStrings:RoomManagement"] = database.ConnectionString,
+                    ["InitialAdmin:Password"] = "",
+                    ["Jwt:Issuer"] = "RoomManagement.Tests",
+                    ["Jwt:Audience"] = "RoomManagement.Tests.Client",
+                    ["Jwt:SigningKey"] = ApiFactory.SigningKey,
+                    ["Jwt:AccessTokenMinutes"] = "15"
+                }));
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IObjectStorage>();
+                services.AddSingleton<IObjectStorage, TestStorage>();
+                services.AddSingleton<IEmailOtpSender>(otp);
+            });
+        });
+        using var client = factory.CreateClient();
+
+        var tenantAccounts = new[]
+        {
+            (Name: "Người Đại Diện", Phone: "0987654501", Citizen: "079200077701"),
+            (Name: "Người Thứ Hai", Phone: "0987654502", Citizen: "079200077702")
+        };
+        foreach (var tenant in tenantAccounts)
+        {
+            var email = $"{tenant.Phone}@example.test";
+            var response = await otp.RegisterTenantAsync(client, email, new
+            {
+                fullName = tenant.Name, phoneNumber = tenant.Phone, citizenId = tenant.Citizen,
+                email, dateOfBirth = "1998-05-15", address = "TP.HCM",
+                password = "Password123!", confirmPassword = "Password123!"
+            });
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        }
+
+        var propertyId = Guid.NewGuid();
+        var roomImmediateId = Guid.NewGuid();
+        var roomFutureId = Guid.NewGuid();
+        string[] tenantIds;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<RoomManagementDbContext>();
+            var hasher = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.IPasswordHasher<AppUser>>();
+            var owner = new AppUser
+            {
+                Id = Guid.NewGuid().ToString(), UserName = "preActiveOwner", NormalizedUserName = "PREACTIVEOWNER",
+                Role = UserRoles.Landlord, IsActive = true, LandlordCode = "LI00000003", CreatedAt = DateTime.UtcNow
+            };
+            owner.PasswordHash = hasher.HashPassword(owner, "Pass123!");
+            db.Users.Add(owner);
+            db.Properties.Add(new Property
+            {
+                Id = propertyId, OwnerUserId = owner.Id,
+                Name = "Khu trọ kiểm thử kích hoạt và xóa trước active", Address = "TP.HCM", CreatedAt = DateTime.UtcNow
+            });
+            db.Rooms.AddRange(
+                new Room
+                {
+                    Id = roomImmediateId, PropertyId = propertyId, RoomNumber = "C101",
+                    MaxOccupants = 2, BasePrice = 3000000, Status = RoomStatus.Available, CreatedAt = DateTime.UtcNow
+                },
+                new Room
+                {
+                    Id = roomFutureId, PropertyId = propertyId, RoomNumber = "C102",
+                    MaxOccupants = 2, BasePrice = 3000000, Status = RoomStatus.Available, CreatedAt = DateTime.UtcNow
+                });
+            await db.SaveChangesAsync();
+            tenantIds = await db.Users.Where(x => tenantAccounts.Select(t => t.Phone).Contains(x.PhoneNumber!))
+                .OrderBy(x => x.PhoneNumber).Select(x => x.Id).ToArrayAsync();
+        }
+
+        await SignInAsync(client, "preActiveOwner", "Pass123!");
+        var today = RoomManagement.Business.Services.VietnamDate.Today;
+        var end = new DateOnly(today.Year, today.Month, 1).AddMonths(2).AddDays(-1);
+
+        // Scenario 1: Non-representative accepts first -> Active immediately -> unaccepted rep can be removed & accepted member promoted
+        var create1 = await client.PostAsJsonAsync($"/api/properties/{propertyId}/contracts", new
+        {
+            roomId = roomImmediateId, contractCode = "ACT-ANY-C101", startDate = today, endDate = end,
+            monthlyRent = 3000000, depositAmount = 0, tenancyMode = "CoTenancy"
+        });
+        Assert.Equal(HttpStatusCode.Created, create1.StatusCode);
+        var contract1Id = (await create1.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("id").GetGuid();
+
+        var addRep1 = await client.PostAsJsonAsync($"/api/properties/{propertyId}/contracts/{contract1Id}/tenants/by-user", new
+        { userId = tenantIds[0], joinDate = today, isContactPerson = true, role = "ContractParty" });
+        var rep1LinkId = (await addRep1.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("id").GetGuid();
+        var addOther1 = await client.PostAsJsonAsync($"/api/properties/{propertyId}/contracts/{contract1Id}/tenants/by-user", new
+        { userId = tenantIds[1], joinDate = today, isContactPerson = false, role = "ContractParty" });
+        var other1LinkId = (await addOther1.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("id").GetGuid();
+
+        var send1 = await client.PostAsync($"/api/properties/{propertyId}/contracts/{contract1Id}/send-offer", null);
+        Assert.Equal(HttpStatusCode.OK, send1.StatusCode);
+        var offer1 = (await send1.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
+        var v1 = offer1.GetProperty("offerVersion").GetInt32();
+        var h1 = offer1.GetProperty("offerTermsHash").GetString()!;
+
+        // Non-representative accepts first via /confirm -> immediately Active!
+        await SignInAsync(client, tenantAccounts[1].Phone, "Password123!");
+        var confirmByOther = await client.PostAsJsonAsync($"/api/me/contracts/{contract1Id}/confirm", new { offerVersion = v1, termsHash = h1 });
+        Assert.Equal(HttpStatusCode.OK, confirmByOther.StatusCode);
+        Assert.Equal("Active", (await confirmByOther.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("status").GetString());
+
+        // Landlord removes unaccepted representative on Active contract -> accepted member promoted to contact person
+        await SignInAsync(client, "preActiveOwner", "Pass123!");
+        var removeUnacceptedRep = await client.DeleteAsync($"/api/properties/{propertyId}/contracts/{contract1Id}/tenants/{rep1LinkId}");
+        Assert.Equal(HttpStatusCode.NoContent, removeUnacceptedRep.StatusCode);
+        var detail1 = (await client.GetFromJsonAsync<JsonElement>($"/api/properties/{propertyId}/contracts/{contract1Id}")).GetProperty("data");
+        var soleMember = Assert.Single(detail1.GetProperty("tenants").EnumerateArray());
+        Assert.Equal(other1LinkId, soleMember.GetProperty("id").GetGuid());
+        Assert.True(soleMember.GetProperty("isContactPerson").GetBoolean());
+
+        // Scenario 2: Removing tenants in PendingTenantConfirmation and PendingStart
+        var futureStart = today.AddDays(3);
+        var futureEnd = new DateOnly(futureStart.Year, futureStart.Month, 1).AddMonths(2).AddDays(-1);
+        var create2 = await client.PostAsJsonAsync($"/api/properties/{propertyId}/contracts", new
+        {
+            roomId = roomFutureId, contractCode = "PRE-DEL-C102", startDate = futureStart, endDate = futureEnd,
+            monthlyRent = 3000000, depositAmount = 0, tenancyMode = "CoTenancy"
+        });
+        Assert.Equal(HttpStatusCode.Created, create2.StatusCode);
+        var contract2Id = (await create2.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("id").GetGuid();
+
+        var addRep2 = await client.PostAsJsonAsync($"/api/properties/{propertyId}/contracts/{contract2Id}/tenants/by-user", new
+        { userId = tenantIds[0], joinDate = futureStart, isContactPerson = true, role = "ContractParty" });
+        var rep2LinkId = (await addRep2.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("id").GetGuid();
+        var addOther2 = await client.PostAsJsonAsync($"/api/properties/{propertyId}/contracts/{contract2Id}/tenants/by-user", new
+        { userId = tenantIds[1], joinDate = futureStart, isContactPerson = false, role = "ContractParty" });
+        var other2LinkId = (await addOther2.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("id").GetGuid();
+
+        var send2 = await client.PostAsync($"/api/properties/{propertyId}/contracts/{contract2Id}/send-offer", null);
+        Assert.Equal(HttpStatusCode.OK, send2.StatusCode);
+        var offer2 = (await send2.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
+        var v2 = offer2.GetProperty("offerVersion").GetInt32();
+        var h2 = offer2.GetProperty("offerTermsHash").GetString()!;
+
+        // Remove representative while PendingTenantConfirmation -> other member promoted, stays PendingTenantConfirmation
+        var removeInPendingConfirm = await client.DeleteAsync($"/api/properties/{propertyId}/contracts/{contract2Id}/tenants/{rep2LinkId}");
+        Assert.Equal(HttpStatusCode.NoContent, removeInPendingConfirm.StatusCode);
+        var detail2AfterFirstDel = (await client.GetFromJsonAsync<JsonElement>($"/api/properties/{propertyId}/contracts/{contract2Id}")).GetProperty("data");
+        Assert.Equal("PendingTenantConfirmation", detail2AfterFirstDel.GetProperty("status").GetString());
+        var promoted = Assert.Single(detail2AfterFirstDel.GetProperty("tenants").EnumerateArray());
+        Assert.Equal(other2LinkId, promoted.GetProperty("id").GetGuid());
+        Assert.True(promoted.GetProperty("isContactPerson").GetBoolean());
+
+        // Remaining member accepts -> PendingStart (future startDate)
+        await SignInAsync(client, tenantAccounts[1].Phone, "Password123!");
+        var joinFuture = await client.PostAsJsonAsync($"/api/me/contracts/{contract2Id}/join", new { offerVersion = v2, termsHash = h2 });
+        Assert.Equal(HttpStatusCode.OK, joinFuture.StatusCode);
+
+        // Landlord removes that accepted tenant while still PendingStart (not Active yet) -> reverts to Draft with 0 tenants
+        await SignInAsync(client, "preActiveOwner", "Pass123!");
+        var detail2PendingStart = (await client.GetFromJsonAsync<JsonElement>($"/api/properties/{propertyId}/contracts/{contract2Id}")).GetProperty("data");
+        Assert.Equal("PendingStart", detail2PendingStart.GetProperty("status").GetString());
+
+        var removeInPendingStart = await client.DeleteAsync($"/api/properties/{propertyId}/contracts/{contract2Id}/tenants/{other2LinkId}");
+        Assert.Equal(HttpStatusCode.NoContent, removeInPendingStart.StatusCode);
+
+        var detail2Draft = (await client.GetFromJsonAsync<JsonElement>($"/api/properties/{propertyId}/contracts/{contract2Id}")).GetProperty("data");
+        Assert.Equal("Draft", detail2Draft.GetProperty("status").GetString());
+        Assert.Empty(detail2Draft.GetProperty("tenants").EnumerateArray());
+
+        output.WriteLine("Any-member activation & pre-active tenant removal (PendingTenantConfirmation, PendingStart, Active unaccepted rep): PASSED");
+    }
+
+    [SqlServerFact]
+    public async Task Pre_active_contract_can_be_edited_with_deposit_member_document_sync_and_auto_activates_on_resend()
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        var otp = new TestRegistrationOtpSender();
+        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Testing");
+            builder.UseSetting("ConnectionStrings:RoomManagement", database.ConnectionString);
+            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["ConnectionStrings:RoomManagement"] = database.ConnectionString,
+                    ["InitialAdmin:Password"] = "",
+                    ["Jwt:Issuer"] = "RoomManagement.Tests",
+                    ["Jwt:Audience"] = "RoomManagement.Tests.Client",
+                    ["Jwt:SigningKey"] = ApiFactory.SigningKey,
+                    ["Jwt:AccessTokenMinutes"] = "15"
+                }));
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IObjectStorage>();
+                services.AddSingleton<IObjectStorage, TestStorage>();
+                services.AddSingleton<IEmailOtpSender>(otp);
+            });
+        });
+        using var client = factory.CreateClient();
+
+        var tenantAccounts = new[]
+        {
+            (Name: "Khách Sửa 1", Phone: "0987654601", Citizen: "079200088801"),
+            (Name: "Khách Sửa 2", Phone: "0987654602", Citizen: "079200088802")
+        };
+        foreach (var tenant in tenantAccounts)
+        {
+            var email = $"{tenant.Phone}@example.test";
+            var response = await otp.RegisterTenantAsync(client, email, new
+            {
+                fullName = tenant.Name, phoneNumber = tenant.Phone, citizenId = tenant.Citizen,
+                email, dateOfBirth = "1998-05-15", address = "TP.HCM",
+                password = "Password123!", confirmPassword = "Password123!"
+            });
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        }
+
+        var propertyId = Guid.NewGuid();
+        var roomId = Guid.NewGuid();
+        string ownerId;
+        string[] tenantIds;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<RoomManagementDbContext>();
+            var hasher = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.IPasswordHasher<AppUser>>();
+            var owner = new AppUser
+            {
+                Id = Guid.NewGuid().ToString(), UserName = "editOwner", NormalizedUserName = "EDITOWNER",
+                Role = UserRoles.Landlord, IsActive = true, LandlordCode = "LI00000004", CreatedAt = DateTime.UtcNow
+            };
+            owner.PasswordHash = hasher.HashPassword(owner, "Pass123!");
+            ownerId = owner.Id;
+            db.Users.Add(owner);
+            db.Properties.Add(new Property
+            {
+                Id = propertyId, OwnerUserId = owner.Id,
+                Name = "Khu trọ chỉnh sửa hợp đồng", Address = "TP.HCM", CreatedAt = DateTime.UtcNow
+            });
+            db.Rooms.Add(new Room
+            {
+                Id = roomId, PropertyId = propertyId, RoomNumber = "D101",
+                MaxOccupants = 2, BasePrice = 3000000, Status = RoomStatus.Available, CreatedAt = DateTime.UtcNow
+            });
+            await db.SaveChangesAsync();
+            tenantIds = await db.Users.Where(x => tenantAccounts.Select(t => t.Phone).Contains(x.PhoneNumber!))
+                .OrderBy(x => x.PhoneNumber).Select(x => x.Id).ToArrayAsync();
+        }
+
+        await SignInAsync(client, "editOwner", "Pass123!");
+        var today = RoomManagement.Business.Services.VietnamDate.Today;
+        var initialStart = today.AddDays(2);
+        var initialEnd = new DateOnly(initialStart.Year, initialStart.Month, 1).AddMonths(2).AddDays(-1);
+        var create = await client.PostAsJsonAsync($"/api/properties/{propertyId}/contracts", new
+        {
+            roomId, contractCode = "EDIT-D101", startDate = initialStart, endDate = initialEnd,
+            monthlyRent = 3000000, depositAmount = 0, tenancyMode = "CoTenancy"
+        });
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        var contractId = (await create.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("id").GetGuid();
+        var path = $"/api/properties/{propertyId}/contracts/{contractId}";
+
+        for (var i = 0; i < tenantIds.Length; i++)
+        {
+            var add = await client.PostAsJsonAsync($"{path}/tenants/by-user", new
+            { userId = tenantIds[i], joinDate = initialStart, isContactPerson = i == 0, role = "ContractParty" });
+            Assert.Equal(HttpStatusCode.Created, add.StatusCode);
+        }
+
+        // Upload a PDF in Draft
+        var pdfBytes = "%PDF-edit-test"u8.ToArray();
+        using (var uploadBody = new MultipartFormDataContent())
+        {
+            uploadBody.Add(new ByteArrayContent(pdfBytes), "file", "hop-dong.pdf");
+            var upload = await client.PostAsync($"{path}/documents", uploadBody);
+            Assert.Equal(HttpStatusCode.Created, upload.StatusCode);
+        }
+
+        // 1. Edit Draft (no invoices yet): shift StartDate +2 days, edit rent -> members' JoinDate synced
+        var shiftedStart = initialStart.AddDays(2);
+        var shiftedEnd = new DateOnly(shiftedStart.Year, shiftedStart.Month, 1).AddMonths(3).AddDays(-1);
+        var editDraft1 = await client.PutAsJsonAsync(path, new
+        {
+            startDate = shiftedStart, endDate = shiftedEnd, monthlyRent = 3200000,
+            depositAmount = 0, paymentDueDay = 7, note = "Sửa lần 1", tenancyMode = "CoTenancy"
+        });
+        Assert.Equal(HttpStatusCode.OK, editDraft1.StatusCode);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<RoomManagementDbContext>();
+            var members = await db.ContractTenants.Where(x => x.ContractId == contractId).ToListAsync();
+            Assert.All(members, m => Assert.Equal(shiftedStart, m.JoinDate));
+        }
+
+        // 2. Send v1 -> Edit while PendingTenantConfirmation (nobody approved, no invoice) -> Resend v2 (document preserved!) -> Non-rep accepts v2 -> auto PendingStart!
+        var send1 = await client.PostAsync($"{path}/send-offer", null);
+        Assert.Equal(HttpStatusCode.OK, send1.StatusCode);
+
+        var detailPendingConfirm = (await client.GetFromJsonAsync<JsonElement>(path)).GetProperty("data");
+        Assert.True(detailPendingConfirm.GetProperty("canEditTerms").GetBoolean());
+
+        var editPendingConfirm = await client.PutAsJsonAsync(path, new
+        {
+            startDate = shiftedStart, endDate = shiftedEnd, monthlyRent = 3400000,
+            depositAmount = 0, paymentDueDay = 8, note = "Sửa khi chờ xác nhận", tenancyMode = "CoTenancy"
+        });
+        Assert.Equal(HttpStatusCode.OK, editPendingConfirm.StatusCode);
+        Assert.Equal("Draft", (await editPendingConfirm.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("status").GetString());
+
+        var send2 = await client.PostAsync($"{path}/send-offer", null);
+        Assert.Equal(HttpStatusCode.OK, send2.StatusCode);
+        var offer2 = (await send2.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data");
+        var v2 = offer2.GetProperty("offerVersion").GetInt32();
+        var h2 = offer2.GetProperty("offerTermsHash").GetString()!;
+        Assert.Equal(2, v2);
+
+        // Tenant 2 (non-representative) sees preserved PDF on v2 and accepts -> auto PendingStart (no operator confirm needed!)
+        await SignInAsync(client, tenantAccounts[1].Phone, "Password123!");
+        var tenantDocsV2 = await client.GetFromJsonAsync<JsonElement>($"/api/me/contracts/{contractId}/documents");
+        Assert.Single(tenantDocsV2.GetProperty("data").EnumerateArray());
+        var confirmV2 = await client.PostAsJsonAsync($"/api/me/contracts/{contractId}/confirm", new { offerVersion = v2, termsHash = h2 });
+        Assert.Equal(HttpStatusCode.OK, confirmV2.StatusCode);
+        Assert.Equal("PendingStart", (await confirmV2.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("status").GetString());
+
+        // 3. Once a tenant has confirmed (PendingStart), editing MUST be blocked with CONTRACT_ALREADY_CONFIRMED
+        await SignInAsync(client, "editOwner", "Pass123!");
+        var detailPendingStart = (await client.GetFromJsonAsync<JsonElement>(path)).GetProperty("data");
+        Assert.False(detailPendingStart.GetProperty("canEditTerms").GetBoolean());
+
+        var editConfirmedBlocked = await client.PutAsJsonAsync(path, new
+        {
+            startDate = today, endDate = shiftedEnd, monthlyRent = 3500000,
+            depositAmount = 0, paymentDueDay = 5, note = "Thử sửa sau khi người thuê duyệt", tenancyMode = "CoTenancy"
+        });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, editConfirmedBlocked.StatusCode);
+        Assert.Equal("CONTRACT_ALREADY_CONFIRMED", (await editConfirmedBlocked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+
+        // 4. Contract with an UNPAID deposit invoice CAN still be edited (and syncs deposit invoice),
+        //    but once deposit invoice is Partially Paid or Paid, editing MUST be blocked with CONTRACT_INVOICE_PAID!
+        var room2Id = Guid.NewGuid();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<RoomManagementDbContext>();
+            db.Rooms.Add(new Room
+            {
+                Id = room2Id, PropertyId = propertyId, RoomNumber = "D102",
+                MaxOccupants = 2, BasePrice = 3000000, Status = RoomStatus.Available, CreatedAt = DateTime.UtcNow
+            });
+            await db.SaveChangesAsync();
+        }
+        var createWithDeposit = await client.PostAsJsonAsync($"/api/properties/{propertyId}/contracts", new
+        {
+            roomId = room2Id, contractCode = "EDIT-DEP-D102", startDate = initialStart, endDate = initialEnd,
+            monthlyRent = 3000000, depositAmount = 1500000, tenancyMode = "CoTenancy"
+        });
+        Assert.Equal(HttpStatusCode.Created, createWithDeposit.StatusCode);
+        var invoicedContractId = (await createWithDeposit.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("id").GetGuid();
+        var invoicedPath = $"/api/properties/{propertyId}/contracts/{invoicedContractId}";
+
+        var detailUnpaidDeposit = (await client.GetFromJsonAsync<JsonElement>(invoicedPath)).GetProperty("data");
+        Assert.True(detailUnpaidDeposit.GetProperty("canEditTerms").GetBoolean());
+
+        var editUnpaidDepositAllowed = await client.PutAsJsonAsync(invoicedPath, new
+        {
+            startDate = initialStart, endDate = initialEnd, monthlyRent = 3600000,
+            depositAmount = 1800000, paymentDueDay = 5, note = "Sửa khi hóa đơn cọc chưa thanh toán", tenancyMode = "CoTenancy"
+        });
+        Assert.Equal(HttpStatusCode.OK, editUnpaidDepositAllowed.StatusCode);
+
+        // 5. Record partial/full deposit payment -> canEditTerms becomes false & PUT returns 409 CONTRACT_INVOICE_PAID
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<RoomManagementDbContext>();
+            var depInv = await db.Invoices.SingleAsync(x => x.ContractId == invoicedContractId && x.InvoiceType == InvoiceType.Deposit);
+            Assert.Equal(1800000m, depInv.TotalAmount);
+            db.Payments.Add(new Payment
+            {
+                Id = Guid.NewGuid(), InvoiceId = depInv.Id, ClaimedAmount = 1800000, VerifiedAmount = 1800000,
+                PaymentMethod = PaymentMethod.Cash, Status = PaymentStatus.Success, PaidAt = DateTime.UtcNow,
+                VerifiedAt = DateTime.UtcNow, VerifiedByUserId = ownerId, SubmittedByUserId = ownerId,
+                IdempotencyKey = "cancel-dep-pay-1", CreatedAt = DateTime.UtcNow
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var detailPaidDeposit = (await client.GetFromJsonAsync<JsonElement>(invoicedPath)).GetProperty("data");
+        Assert.False(detailPaidDeposit.GetProperty("canEditTerms").GetBoolean());
+
+        var editPaidBlocked = await client.PutAsJsonAsync(invoicedPath, new
+        {
+            startDate = initialStart, endDate = initialEnd, monthlyRent = 3700000,
+            depositAmount = 1800000, paymentDueDay = 5, note = "Thử sửa sau khi đã thu cọc", tenancyMode = "CoTenancy"
+        });
+        Assert.Equal(HttpStatusCode.Conflict, editPaidBlocked.StatusCode);
+        Assert.Equal("CONTRACT_INVOICE_PAID", (await editPaidBlocked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+
+        // 6. Cancel-with-deposit flow succeeds on paid deposit contract
+        var reqCancel = await client.PostAsJsonAsync($"{invoicedPath}/cancel-request", new { reason = "Khách đổi ý trước khi vào ở" });
+        Assert.True(reqCancel.StatusCode == HttpStatusCode.OK, $"cancel-request: {reqCancel.StatusCode} {await reqCancel.Content.ReadAsStringAsync()}");
+        var compCancel = await client.PostAsJsonAsync($"{invoicedPath}/complete-cancel", new
+        {
+            depositDisposition = "CancelRefunded", refundAmount = 1800000m, forfeitedAmount = 0m, note = "Hoàn đủ cọc"
+        });
+        Assert.True(compCancel.StatusCode == HttpStatusCode.OK, $"complete-cancel: {compCancel.StatusCode} {await compCancel.Content.ReadAsStringAsync()}");
+        Assert.Equal("Cancelled", (await compCancel.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("status").GetString());
+    }
+
     private async Task RunInvitationScenarioAsync(int startOffsetDays, bool testResend = false)
     {
         await using var database = await SqlServerDatabase.CreateAsync();
@@ -473,7 +883,7 @@ public sealed class ContractInvitationSqlServerTests(ITestOutputHelper output)
             var beforeConfirm = await client.PostAsync(path + "/activate", null);
             Assert.Equal("PendingTenantConfirmation", agedOffer.GetProperty("status").GetString());
             Assert.Equal(HttpStatusCode.UnprocessableEntity, beforeConfirm.StatusCode);
-            Assert.Equal("CONTRACT_CANNOT_ACTIVATE", (await beforeConfirm.Content.ReadFromJsonAsync<JsonElement>())
+            Assert.Equal("CONTRACT_AUTO_ACTIVATION", (await beforeConfirm.Content.ReadFromJsonAsync<JsonElement>())
                 .GetProperty("code").GetString());
             output.WriteLine($"Resend v{nextVersion}, sent 4 days ago | status={agedOffer.GetProperty("status").GetString()} | approve={beforeConfirm.StatusCode}");
 
@@ -510,15 +920,9 @@ public sealed class ContractInvitationSqlServerTests(ITestOutputHelper output)
             Assert.Equal(HttpStatusCode.Conflict, staleConfirm.StatusCode);
             var confirmedCurrent = await client.PostAsJsonAsync(confirmPath, new { offerVersion = nextVersion, termsHash = nextHash });
             Assert.Equal(HttpStatusCode.OK, confirmedCurrent.StatusCode);
-            var waiting = (await confirmedCurrent.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("status").GetString();
-            Assert.Equal("PendingOperatorConfirmation", waiting);
-            output.WriteLine($"Confirm v{version} | {staleConfirm.StatusCode}; confirm v{nextVersion} | {confirmedCurrent.StatusCode}, {waiting}");
-            await SignInAsync(client, "invitationOwner", "Pass123!");
-            var approval = await client.PostAsync(path + "/activate", null);
-            Assert.Equal(HttpStatusCode.OK, approval.StatusCode);
-            var approved = (await approval.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("status").GetString();
-            Assert.Equal("PendingStart", approved);
-            output.WriteLine($"Approve confirmed v{nextVersion}, future start | {approval.StatusCode}, {approved}");
+            var activatedStatus = (await confirmedCurrent.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("data").GetProperty("status").GetString();
+            Assert.Equal("PendingStart", activatedStatus);
+            output.WriteLine($"Confirm v{version} | {staleConfirm.StatusCode}; confirm v{nextVersion} | {confirmedCurrent.StatusCode}, {activatedStatus}");
             return;
         }
 
@@ -533,7 +937,10 @@ public sealed class ContractInvitationSqlServerTests(ITestOutputHelper output)
         { offerVersion = version, termsHash = hash });
         Assert.Equal(HttpStatusCode.OK, memberJoin.StatusCode);
         var memberList = await client.GetFromJsonAsync<JsonElement>("/api/me/contracts");
-        Assert.Contains(memberList.GetProperty("data").EnumerateArray(), item => item.GetProperty("id").GetGuid() == contractId);
+        var afterMemberJoin = Assert.Single(memberList.GetProperty("data").EnumerateArray(),
+            item => item.GetProperty("id").GetGuid() == contractId);
+        Assert.Equal(startOffsetDays == 0 ? "Active" : "PendingStart",
+            afterMemberJoin.GetProperty("status").GetString());
 
         await SignInAsync(client, tenantAccounts[0].Phone, "Password123!");
         var confirmed = await client.PostAsJsonAsync($"/api/me/contracts/{contractId}/confirm", new

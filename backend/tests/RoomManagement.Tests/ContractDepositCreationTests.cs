@@ -431,6 +431,81 @@ public sealed class ContractDepositCreationTests(ITestOutputHelper output)
         }
     }
 
+    [SqlServerFact]
+    public async Task Pending_settlement_and_pending_cancel_settlement_allow_new_contract_appropriately()
+    {
+        await using var database = await SqlServerDatabase.CreateAsync();
+        var (ownerId, propertyId, roomId) = await SeedAsync(database);
+        var today = VietnamDate.Today;
+        var currentMonthStart = new DateOnly(today.Year, today.Month, 1);
+        var existingStart = currentMonthStart.AddMonths(-1);
+        var existingEnd = currentMonthStart.AddMonths(2).AddDays(-1);
+        var newEnd = currentMonthStart.AddMonths(3).AddDays(-1);
+        var handoverDate = today.AddDays(1);
+
+        // 1. PendingCancelSettlement must not block creating a new contract in the same period.
+        await using (var db = database.CreateContext())
+        {
+            db.Contracts.Add(new Contract
+            {
+                Id = Guid.NewGuid(),
+                RoomId = roomId,
+                ContractCode = "CT-PENDING-CANCEL",
+                StartDate = today,
+                EndDate = existingEnd,
+                MonthlyRent = 3_000_000m,
+                Status = ContractStatus.PendingCancelSettlement,
+                CreatedAt = DateTime.UtcNow
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = database.CreateContext())
+        {
+            var created = await Service(db, ownerId).CreateAsync(propertyId,
+                Input(roomId, "CT-AFTER-CANCEL-SETTLEMENT") with { StartDate = today, EndDate = newEnd },
+                CancellationToken.None);
+            Assert.Equal("CT-AFTER-CANCEL-SETTLEMENT", created.Contract.ContractCode);
+
+            // Cancel it so the room is free for the PendingSettlement check below.
+            await db.Contracts.Where(c => c.Id == created.Contract.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, ContractStatus.Cancelled));
+        }
+
+        // 2. PendingSettlement with HandoverOn: blocks StartDate < HandoverOn, allows StartDate == HandoverOn.
+        await using (var db = database.CreateContext())
+        {
+            db.Contracts.Add(new Contract
+            {
+                Id = Guid.NewGuid(),
+                RoomId = roomId,
+                ContractCode = "CT-PENDING-SETTLEMENT",
+                StartDate = existingStart,
+                EndDate = existingEnd,
+                HandoverOn = handoverDate,
+                MonthlyRent = 3_000_000m,
+                Status = ContractStatus.PendingSettlement,
+                CreatedAt = DateTime.UtcNow
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = database.CreateContext())
+        {
+            var overlapError = await Assert.ThrowsAsync<BusinessException>(() =>
+                Service(db, ownerId).CreateAsync(propertyId,
+                    Input(roomId, "CT-BEFORE-HANDOVER") with { StartDate = today, EndDate = newEnd },
+                    CancellationToken.None));
+            Assert.Equal("CONTRACT_PERIOD_OVERLAP", overlapError.Code);
+            Assert.Equal("CT-PENDING-SETTLEMENT", overlapError.ConflictingContract?.Code);
+
+            var sameDay = await Service(db, ownerId).CreateAsync(propertyId,
+                Input(roomId, "CT-ON-HANDOVER") with { StartDate = handoverDate, EndDate = newEnd },
+                CancellationToken.None);
+            Assert.Equal("CT-ON-HANDOVER", sameDay.Contract.ContractCode);
+        }
+    }
+
     private static ContractService Service(RoomManagementDbContext context, string ownerId) =>
         new(new CurrentLandlord(ownerId), new LandlordStore(context), new ContractStore(context));
 

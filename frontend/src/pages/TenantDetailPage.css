@@ -16,7 +16,7 @@
   background: none;
   color: #24679e;
   font: inherit;
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 750;
   cursor: pointer;
   padding: 4px 0
@@ -55,7 +55,7 @@
 .tenant-profile-header p {
   margin: 0;
   color: #668093;
-  font-size: 13px
+  font-size: 16px
 }
 
 .tenant-profile-eyebrow {
@@ -152,7 +152,7 @@
 }
 
 .tenant-profile-room-heading span {
-  font-size: 12px;
+  font-size: 14px;
   color: #607c91
 }
 
@@ -193,7 +193,7 @@
 
 .tenant-profile-fact dd {
   margin: 0;
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 700;
   overflow-wrap: anywhere
 }
@@ -224,17 +224,17 @@
 
 .tenant-profile-empty strong {
   color: #314e67;
-  font-size: 13px
+  font-size: 16px
 }
 
 .tenant-profile-empty p {
   color: #74899a;
-  font-size: 12px;
+  font-size: 14px;
   margin: 0
 }
 
 .tenant-profile-muted {
-  font-size: 12px;
+  font-size: 14px;
   color: #7990a2;
   line-height: 1.5
 }
@@ -245,7 +245,7 @@
   border: 1px solid #f0dec0;
   border-radius: 9px;
   color: #775420;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.5
 }
 
@@ -286,11 +286,11 @@
 }
 
 .tenant-profile-history strong {
-  font-size: 13px
+  font-size: 16px
 }
 
 .tenant-profile-history p {
-  font-size: 12px;
+  font-size: 14px;
   color: #617b90;
   margin: 4px 0
 }
@@ -300,7 +300,7 @@
   gap: 5px;
   align-items: center;
   color: #788fa1;
-  font-size: 11px
+  font-size: 14px
 }
 
 .tenant-profile-history-side {
@@ -321,7 +321,7 @@
   display: flex;
   align-items: start;
   gap: 9px;
-  font-size: 12px;
+  font-size: 14px;
   color: #506b80;
   overflow-wrap: anywhere
 }
@@ -350,12 +350,12 @@
 }
 
 .tenant-profile-placeholder strong {
-  font-size: 12px;
+  font-size: 14px;
   color: #70899c
 }
 
 .tenant-profile-placeholder small {
-  font-size: 11px
+  font-size: 14px
 }
 
 .tenant-profile-message {
@@ -370,7 +370,7 @@
 }
 
 .tenant-profile-message p {
-  font-size: 13px;
+  font-size: 16px;
   margin: 0
 }
 

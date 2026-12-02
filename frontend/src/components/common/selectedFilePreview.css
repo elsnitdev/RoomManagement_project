@@ -52,12 +52,12 @@ button.selected-file-preview:focus-visible {
   gap: 3px;
   min-width: 0;
   overflow-wrap: anywhere;
-  font-size: 13px;
+  font-size: 16px;
 }
 
 .selected-file-preview__meta small {
   color: #52677d;
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .selected-file-preview__action {
@@ -65,6 +65,6 @@ button.selected-file-preview:focus-visible {
   align-items: center;
   gap: 5px;
   color: var(--color-primary, #0058e1);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 650;
 }

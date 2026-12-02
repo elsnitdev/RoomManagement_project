@@ -18,10 +18,13 @@ import {
 } from "lucide-react";
 import { billingApi } from "../../services/api/billingApi";
 import { contractApi } from "../../services/api/contractApi";
+import { useNotFound } from "../../contexts/NotFoundContext";
+import { isNotFoundError } from "../../utils/isNotFoundError";
 import ContractDocuments from "./ContractDocuments";
 import ContractFilePicker from "./ContractFilePicker";
 import { validateContractFiles } from "./contractDocumentFiles";
 import { LandlordRules } from "./ContractRules";
+import CancelWithDepositFlow from "./CancelWithDepositFlow";
 import EarlyExitFlow, { SettlementRefundEvidencePanel } from "./EarlyExitFlow";
 import ContractServicesModal from "./ContractServicesModal";
 import StartEarlyExitModal from "./earlyExit/StartEarlyExitModal";
@@ -34,11 +37,14 @@ import { listRoomRows } from "../../services/api/RoomRowApi";
 import {
   buildAddContractMemberCall,
   canCancelPendingMember,
+  canEditContractTerms,
   endOfMonth,
   isPendingInvitationMember,
+  isSoleActiveMember,
   occupiedRoomsByMember,
   summarizeContractMembers,
   toCreateContractMembers,
+  toUpdateContractOfferRequest,
 } from "./contractForm";
 import "./contracts.css";
 import "./contractPages.css";
@@ -69,6 +75,7 @@ const statusText = {
   PendingTenantConfirmation: "Chờ người thuê xác nhận",
   PendingOperatorConfirmation: "Chờ chủ trọ đối ký",
   PendingStart: "Chờ ngày bắt đầu",
+  PendingCancelSettlement: "Chờ xử lý hủy & cọc",
   Active: "Đang hiệu lực",
   PendingMoveOut: "Chờ bàn giao",
   PendingSettlement: "Chờ tất toán",
@@ -81,6 +88,7 @@ const PENDING_STATUSES = [
   "PendingTenantConfirmation",
   "PendingOperatorConfirmation",
   "PendingStart",
+  "PendingCancelSettlement",
 ];
 const daysUntil = (dateStr) => {
   if (!dateStr) return null;
@@ -346,6 +354,7 @@ function MonthPicker({ value, min, onChange }) {
 
 function Status({ contract }) {
   const upcoming = isUpcoming(contract);
+  // console.log(contract);
   return (
     <span
       className={`ct-status ct-status--${upcoming ? "upcoming" : contract?.status?.toLowerCase()}`}
@@ -399,11 +408,8 @@ export default function LandlordContracts(props) {
   return <LandlordContractsView {...props} />;
 }
 
-function LandlordContractsView({
-  notify,
-  navigate,
-  routeParts = [],
-}) {
+function LandlordContractsView({ notify, navigate, routeParts = [] }) {
+  const { reportNotFound } = useNotFound();
   const [first, second, third] = routeParts;
   const mode =
     first === "new"
@@ -433,6 +439,7 @@ function LandlordContractsView({
   const [depositInvoiceError, setDepositInvoiceError] = useState(false);
   const [depositRevision, setDepositRevision] = useState(0);
   const [startExitOpen, setStartExitOpen] = useState(false);
+  const [cancelDepositOpen, setCancelDepositOpen] = useState(false);
   const [servicesModalOpen, setServicesModalOpen] = useState(false);
   const [form, setForm] = useState(newForm);
   const [contractFiles, setContractFiles] = useState([]);
@@ -456,6 +463,7 @@ function LandlordContractsView({
   const [detailLookupBusy, setDetailLookupBusy] = useState(false);
   const [detailLookupError, setDetailLookupError] = useState("");
   const [confirmCancelMemberId, setConfirmCancelMemberId] = useState("");
+  const [confirmToast, setConfirmToast] = useState(null);
   const [editForm, setEditForm] = useState(null);
   const [contractSearch, setContractSearch] = useState("");
   const [filter, setFilter] = useState("all");
@@ -466,6 +474,20 @@ function LandlordContractsView({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [conflictingContract, setConflictingContract] = useState(null);
+
+  useEffect(() => {
+    setConfirmToast(null);
+    setConfirmCancelMemberId("");
+    setCancelDepositOpen(false);
+  }, [contractId, mode]);
+  useEffect(() => {
+    if (!confirmToast) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === "Escape" && !busy) setConfirmToast(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [confirmToast, busy]);
 
   useEffect(() => {
     setPropertyId(routePropertyId || "");
@@ -577,13 +599,26 @@ function LandlordContractsView({
             monthlyRent: String(item.monthlyRent),
             depositAmount: String(item.depositAmount),
             paymentDueDay: String(item.paymentDueDay || ""),
+            tenancyMode: item.tenancyMode || "CoTenancy",
             note: item.note || "",
           });
           setExtraJoinDate(item.startDate > today() ? item.startDate : today());
         }
       })
       .catch((cause) => {
-        if (!controller.signal.aborted) setError(errorText(cause));
+        if (controller.signal.aborted) return;
+        if (isNotFoundError(cause)) {
+          reportNotFound({
+            title: "Không tìm thấy hợp đồng",
+            description:
+              cause?.message ||
+              "Hợp đồng không tồn tại, đã bị xóa hoặc bạn không có quyền truy cập.",
+            backLabel: "Về danh sách hợp đồng",
+            backPath: "landlord/contracts",
+          });
+          return;
+        }
+        setError(errorText(cause));
       });
     return () => controller.abort();
   }, [propertyId, contractId]);
@@ -672,10 +707,14 @@ function LandlordContractsView({
   const extraTenant = allAvailableTenants.find(
     (item) => item.id === extraTenantId,
   );
-  const alreadyInContract = (item) => item && detail?.tenants?.some(
-    (tenant) => !tenant.leaveDate &&
-      (tenant.tenantId === item.id || (item.userId && tenant.userId === item.userId)),
-  );
+  const alreadyInContract = (item) =>
+    item &&
+    detail?.tenants?.some(
+      (tenant) =>
+        !tenant.leaveDate &&
+        (tenant.tenantId === item.id ||
+          (item.userId && tenant.userId === item.userId)),
+    );
   const familyMode = form.tenancyMode === "PrimaryTenantWithFamily";
   const selectedAdditional = allAvailableTenants.filter((item) =>
     form.additionalTenantIds.includes(item.id),
@@ -710,7 +749,13 @@ function LandlordContractsView({
       }
       return (a.fullName || "").localeCompare(b.fullName || "", "vi");
     });
-  }, [mode, lookedUpTenants, matchingTenants, form.tenantId, form.additionalTenantIds]);
+  }, [
+    mode,
+    lookedUpTenants,
+    matchingTenants,
+    form.tenantId,
+    form.additionalTenantIds,
+  ]);
 
   const detailFamilyMode = detail?.tenancyMode === "PrimaryTenantWithFamily";
   const detailHasParty = detail?.tenants?.some(
@@ -719,7 +764,7 @@ function LandlordContractsView({
   const detailMemberSummary = summarizeContractMembers(detail);
   const detailAtCapacity = Boolean(
     detailRoom?.maxOccupants &&
-      detailMemberSummary.activeSlotCount >= detailRoom.maxOccupants,
+    detailMemberSummary.activeSlotCount >= detailRoom.maxOccupants,
   );
   const roomNumberOf = (item) =>
     item.roomNumber ||
@@ -961,7 +1006,9 @@ function LandlordContractsView({
           isLookupAccount: true,
         };
         if (alreadyInContract(entry)) {
-          setDetailLookupError("Người thuê này đã có trong hợp đồng hoặc đang chờ xác nhận.");
+          setDetailLookupError(
+            "Người thuê này đã có trong hợp đồng hoặc đang chờ xác nhận.",
+          );
           return;
         }
         setLookedUpTenants((cur) => [
@@ -1073,23 +1120,50 @@ function LandlordContractsView({
     setBusy(true);
     setError("");
     setConflictingContract(null);
+    let rentalNotice = "";
     try {
-      let rentalNotice;
-      try {
-        const { data } = await contractApi.list(propertyId);
-        const occupied = occupiedRoomsByMember(data || [], selectedMembers, today());
-        if (occupied.length) {
-          rentalNotice = occupied.map(({ name, rooms }) =>
-            `${name} đang thuê ${rooms.length} phòng trong khu này (${rooms.join(", ")}).`,
-          ).join("\n");
-        }
-      } catch {
-        rentalNotice = "Chưa kiểm tra được phòng đang thuê của các thành viên trong khu này.";
+      const { data } = await contractApi.list(propertyId);
+      const occupied = occupiedRoomsByMember(
+        data || [],
+        selectedMembers,
+        today(),
+      );
+      if (occupied.length) {
+        rentalNotice = occupied
+          .map(
+            ({ name, rooms }) =>
+              `Lưu ý: ${name} đang thuê ${rooms.length} phòng trong khu này (${rooms.join(", ")}).`,
+          )
+          .join("\n");
       }
-      if (rentalNotice && !window.confirm(
-        `${rentalNotice}\n\nBạn có chắc muốn tạo thêm hợp đồng cho phòng ${chosenRoom.roomNumber}?`,
-      )) return;
+    } catch {
+      rentalNotice =
+        "Lưu ý: Chưa kiểm tra được phòng đang thuê của các thành viên trong khu này.";
+    } finally {
+      setBusy(false);
+    }
 
+    const summary = `Phòng ${chosenRoom.roomNumber} · ${displayDate(form.startDate)} – ${displayDate(endOfMonth(form.endMonth))} · Thuê ${money(form.monthlyRent)}/tháng · Cọc ${money(form.depositAmount)} · ${selectedMembers.length} người tham gia.`;
+    const depositNote =
+      Number(form.depositAmount) > 0
+        ? "\nHệ thống sẽ tự động phát hành hóa đơn tiền cọc khi lưu."
+        : "";
+    setConfirmToast({
+      tone: "primary",
+      title: "Xác nhận tạo hợp đồng",
+      message: `${summary}${depositNote}${rentalNotice ? `\n\n${rentalNotice}` : ""}`,
+      confirmLabel: "Xác nhận tạo hợp đồng",
+      cancelLabel: "Kiểm tra lại",
+      onConfirm: executeCreate,
+    });
+  }
+
+  async function executeCreate() {
+    if (busy || !chosenRoom) return;
+    setBusy(true);
+    setError("");
+    setConflictingContract(null);
+    try {
       // The API still requires ContractCode. Generate it without asking the landlord to enter it.
       const code =
         `HD-${chosenRoom.roomNumber.replace(/[^a-zA-Z0-9]/g, "").toUpperCase()}-${form.startDate.slice(0, 4)}-${Date.now().toString(36).toUpperCase()}`.slice(
@@ -1169,6 +1243,112 @@ function LandlordContractsView({
     }
   }
 
+  async function saveEdit(sendOfferAfterSave = false) {
+    if (busy || !detail || !editForm) return;
+    if (!canEditContractTerms(detail)) {
+      reportError("Chỉ có thể chỉnh sửa hợp đồng trước khi kích hoạt.");
+      return;
+    }
+    if (!editForm.startDate) {
+      reportError("Vui lòng chọn Ngày bắt đầu hợp đồng.");
+      return;
+    }
+    if (editForm.startDate < today()) {
+      reportError("Ngày bắt đầu hợp đồng không được trước hôm nay.");
+      return;
+    }
+    if (!editForm.endMonth) {
+      reportError("Vui lòng chọn Tháng kết thúc hợp đồng.");
+      return;
+    }
+    if (editForm.endMonth < editForm.startDate.slice(0, 7)) {
+      reportError("Tháng kết thúc phải từ tháng bắt đầu trở đi.");
+      return;
+    }
+    if (
+      editForm.monthlyRent === "" ||
+      !Number.isFinite(Number(editForm.monthlyRent)) ||
+      Number(editForm.monthlyRent) < 0
+    ) {
+      reportError("Tiền thuê/tháng không hợp lệ.");
+      return;
+    }
+    if (
+      editForm.depositAmount === "" ||
+      !Number.isFinite(Number(editForm.depositAmount)) ||
+      Number(editForm.depositAmount) < 0
+    ) {
+      reportError("Tiền cọc không hợp lệ.");
+      return;
+    }
+    const wasSent = detail.status !== "Draft";
+    if (wasSent) {
+      const hasConfirmed =
+        detail.status === "PendingStart" ||
+        detail.status === "PendingOperatorConfirmation";
+      const prompt = sendOfferAfterSave
+        ? hasConfirmed
+          ? "Hợp đồng đã có người thuê xác nhận. Lưu và gửi lại lời mời sẽ hủy xác nhận cũ và yêu cầu người thuê xác nhận phiên bản mới. Tiếp tục?"
+          : "Lưu thay đổi và gửi lại lời mời phiên bản mới cho người thuê?"
+        : hasConfirmed
+          ? "Hợp đồng đã có người thuê xác nhận. Lưu thay đổi sẽ hủy xác nhận cũ và đưa hợp đồng về bản nháp. Tiếp tục?"
+          : "Lưu thay đổi sẽ thu hồi lời mời hiện tại về bản nháp. Tiếp tục?";
+      if (!window.confirm(prompt)) return;
+    }
+
+    setBusy(true);
+    setError("");
+    setConflictingContract(null);
+    try {
+      const payload = toUpdateContractOfferRequest(editForm);
+      await contractApi.update(propertyId, contractId, payload);
+
+      if (sendOfferAfterSave) {
+        try {
+          await contractApi.sendOffer(propertyId, contractId);
+          setDetail(await contractApi.detail(propertyId, contractId));
+          setDepositRevision((value) => value + 1);
+          notify?.(
+            wasSent
+              ? "Đã lưu thay đổi và gửi lại lời mời phiên bản mới cho người thuê."
+              : "Đã lưu thay đổi và gửi lời mời cho người thuê.",
+          );
+          routeTo(navigate, `/${propertyId}/${contractId}`);
+        } catch (sendCause) {
+          setDetail(await contractApi.detail(propertyId, contractId));
+          setDepositRevision((value) => value + 1);
+          notify?.(
+            `Đã lưu thay đổi về bản nháp, nhưng chưa gửi được lời mời: ${errorText(sendCause)}`,
+          );
+          routeTo(navigate, `/${propertyId}/${contractId}`);
+        }
+        return;
+      }
+
+      setDetail(await contractApi.detail(propertyId, contractId));
+      setDepositRevision((value) => value + 1);
+      notify?.(
+        wasSent
+          ? "Đã lưu thay đổi và đưa hợp đồng về bản nháp. Bạn có thể rà lại thành viên, dịch vụ, tệp đính kèm rồi gửi lại lời mời."
+          : "Đã lưu thay đổi bản nháp hợp đồng.",
+      );
+      routeTo(navigate, `/${propertyId}/${contractId}`);
+    } catch (cause) {
+      const conflict =
+        cause?.details?.code === "CONTRACT_PERIOD_OVERLAP"
+          ? cause.details.conflictingContract
+          : null;
+      reportError(
+        conflict
+          ? `Thời gian thuê trùng với hợp đồng ${conflict.code} (${displayDate(conflict.startDate)}–${displayDate(conflict.endDate)}).`
+          : errorText(cause),
+        conflict,
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function createLegacyDeposit() {
     setBusy(true);
     setError("");
@@ -1190,7 +1370,7 @@ function LandlordContractsView({
       {error && (
         <div className="contract-message contract-message--error" role="alert">
           {error}
-          {mode === "new" && conflictingContract && (
+          {(mode === "new" || mode === "edit") && conflictingContract && (
             <a
               href={`#/landlord/contracts/${propertyId}/${conflictingContract.id}`}
             >
@@ -1521,8 +1701,11 @@ function LandlordContractsView({
             >
               <div className="ct-pagination__info">
                 <span>
-                  Hiển thị <strong>{pageStart}–{pageEnd}</strong> /{" "}
-                  <strong>{shownContracts.length}</strong> hợp đồng
+                  Hiển thị{" "}
+                  <strong>
+                    {pageStart}–{pageEnd}
+                  </strong>{" "}
+                  / <strong>{shownContracts.length}</strong> hợp đồng
                 </span>
                 <select
                   className="ct-pagination__size"
@@ -1543,9 +1726,7 @@ function LandlordContractsView({
                   type="button"
                   className="ct-pagination__btn ct-pagination__btn--step"
                   disabled={safeListPage <= 1}
-                  onClick={() =>
-                    setListPage((value) => Math.max(1, value - 1))
-                  }
+                  onClick={() => setListPage((value) => Math.max(1, value - 1))}
                 >
                   <ChevronLeft size={15} aria-hidden="true" />
                   <span>Trước</span>
@@ -1733,8 +1914,8 @@ function LandlordContractsView({
                   fontSize: "13.5px",
                 }}
               >
-                💡 Vui lòng nhấp chọn một phòng còn trống ở trên để tiếp tục
-                điền thời hạn, người thuê và dịch vụ hợp đồng.
+                Vui lòng nhấp chọn một phòng còn trống ở trên để tiếp tục điền
+                thời hạn, người thuê và dịch vụ hợp đồng.
               </div>
             )}
             {chosenRoom && (
@@ -1911,7 +2092,8 @@ function LandlordContractsView({
                             color: "#64748b",
                           }}
                         >
-                          Tra cứu tài khoản người thuê qua SĐT và CCCD để thêm vào hợp đồng.{" "}
+                          Tra cứu tài khoản người thuê qua SĐT và CCCD để thêm
+                          vào hợp đồng.{" "}
                           <strong>
                             Người được thêm đầu tiên sẽ mặc định là Người đứng
                             tên (đại diện)
@@ -1945,17 +2127,14 @@ function LandlordContractsView({
                     </div>
 
                     {/* Direct Lookup Box by Phone + CitizenId */}
-                    <div
-                      className="ct-lookup-box"
-                      style={{ marginTop: "4px" }}
-                    >
+                    <div className="ct-lookup-box" style={{ marginTop: "4px" }}>
                       <p
                         className="ct-member-note"
                         style={{ margin: "0 0 10px" }}
                       >
                         Nhập <strong>Số điện thoại</strong> và{" "}
-                        <strong>Số CCCD</strong> để tra cứu tài khoản người
-                        thuê trong hệ thống và đưa vào hợp đồng ngay.
+                        <strong>Số CCCD</strong> để tra cứu tài khoản người thuê
+                        trong hệ thống và đưa vào hợp đồng ngay.
                       </p>
                       <div className="ct-lookup-fields">
                         <label>
@@ -2082,7 +2261,7 @@ function LandlordContractsView({
                                     {isRepresentative && (
                                       <span
                                         className="ct-rep-badge"
-                                        title="Người đại diện xác nhận lời mời để hợp đồng có hiệu lực"
+                                        title="Người liên hệ chính của hợp đồng"
                                       >
                                         <CheckCircle2 size={12} /> Người đứng
                                         tên đại diện
@@ -2190,7 +2369,8 @@ function LandlordContractsView({
                     ) : (
                       <div className="ct-card ct-member-empty">
                         <p style={{ margin: 0, color: "#64748b" }}>
-                          Chưa có người thuê nào được thêm. Vui lòng nhập SĐT và CCCD ở trên để tra cứu tài khoản người thuê.
+                          Chưa có người thuê nào được thêm. Vui lòng nhập SĐT và
+                          CCCD ở trên để tra cứu tài khoản người thuê.
                         </p>
                       </div>
                     )}
@@ -2437,133 +2617,236 @@ function LandlordContractsView({
             </header>
             {mode === "edit" ? (
               <section className="ct-card">
-                <h2>Chỉnh sửa bản nháp</h2>
-                <p className="ct-api-note">
-                  Bạn có thể chuẩn bị thay đổi tại đây. API hiện chưa hỗ trợ lưu
-                  nội dung hợp đồng; nút Lưu sẽ khả dụng sau khi API được bổ
-                  sung.
+                <h2>
+                  {detail.status === "Draft"
+                    ? "Chỉnh sửa bản nháp"
+                    : "Chỉnh sửa hợp đồng trước khi kích hoạt"}
+                </h2>
+                <p className="ct-member-note">
+                  Phòng áp dụng:{" "}
+                  <strong>
+                    Phòng{" "}
+                    <RoomLabel
+                      room={detailRoom || { roomNumber: detail.roomNumber }}
+                      rows={rows}
+                      property={property}
+                    />
+                  </strong>
+                  . Không thể đổi phòng trên hợp đồng đã tạo — nếu chọn nhầm
+                  phòng, hãy hủy hợp đồng này và tạo hợp đồng mới.
                 </p>
-                {detail.status !== "Draft" ? (
-                  <p>Chỉ có thể chỉnh sửa hợp đồng nháp.</p>
+                {!canEditContractTerms(detail) ? (
+                  <p className="contract-message contract-message--warning">
+                    Không thể chỉnh sửa hợp đồng khi đã có hóa đơn ở trạng thái
+                    đã thanh toán hoặc thanh toán một phần, người thuê đã xác
+                    nhận, hoặc hợp đồng đã kích hoạt/đóng.
+                  </p>
                 ) : (
                   editForm && (
-                    <div className="ct-fields">
-                      <label>
-                        Ngày bắt đầu
-                        <DatePicker
-                          value={editForm.startDate}
-                          min={today()}
-                          onChange={(value) =>
-                            setEditForm((current) => ({
-                              ...current,
-                              startDate: value,
-                              endMonth:
-                                current.endMonth < value.slice(0, 7)
-                                  ? ""
-                                  : current.endMonth,
-                            }))
-                          }
-                        />
-                      </label>
-                      <label>
-                        Tháng kết thúc
-                        <MonthPicker
-                          value={editForm.endMonth}
-                          min={editForm.startDate.slice(0, 7)}
-                          onChange={(value) =>
-                            setEditForm((current) => ({
-                              ...current,
-                              endMonth: value,
-                            }))
-                          }
-                        />
-                      </label>
-                      <label>
-                        Tiền thuê/tháng
-                        <input
-                          type="number"
-                          min="0"
-                          step="1000"
-                          value={editForm.monthlyRent}
-                          onChange={(event) =>
-                            setEditForm((current) => ({
-                              ...current,
-                              monthlyRent: event.target.value,
-                            }))
-                          }
-                        />
-                      </label>
-                      <label>
-                        Tiền cọc
-                        <input
-                          type="number"
-                          min="0"
-                          step="1000"
-                          value={editForm.depositAmount}
-                          onChange={(event) =>
-                            setEditForm((current) => ({
-                              ...current,
-                              depositAmount: event.target.value,
-                            }))
-                          }
-                        />
-                      </label>
-                      <label>
-                        Hạn thanh toán
-                        <select
-                          value={editForm.paymentDueDay}
-                          onChange={(event) =>
-                            setEditForm((current) => ({
-                              ...current,
-                              paymentDueDay: event.target.value,
-                            }))
-                          }
+                    <>
+                      {detail.status !== "Draft" && (
+                        <div
+                          className="contract-message contract-message--warning"
+                          role="status"
                         >
-                          <option value="">Chưa thiết lập</option>
-                          {Array.from(
-                            { length: 15 },
-                            (_, index) => index + 1,
-                          ).map((day) => (
-                            <option key={day} value={day}>
-                              Ngày {day}
+                          {detail.status === "PendingStart" ||
+                          detail.status === "PendingOperatorConfirmation"
+                            ? "Hợp đồng này đã có người thuê xác nhận nhưng chưa kích hoạt. Khi lưu thay đổi, xác nhận cũ sẽ bị hủy và hợp đồng sẽ quay về bản nháp (hoặc gửi lại phiên bản lời mời mới) để người thuê xác nhận lại."
+                            : "Hợp đồng đang chờ người thuê xác nhận. Khi lưu thay đổi, lời mời hiện tại sẽ được thu hồi về bản nháp (hoặc gửi lại phiên bản mới)."}
+                        </div>
+                      )}
+                      <div className="ct-fields">
+                        <label>
+                          Ngày bắt đầu *
+                          <DatePicker
+                            value={editForm.startDate}
+                            min={today()}
+                            onChange={(value) =>
+                              setEditForm((current) => ({
+                                ...current,
+                                startDate: value,
+                                endMonth:
+                                  current.endMonth < value.slice(0, 7)
+                                    ? ""
+                                    : current.endMonth,
+                              }))
+                            }
+                          />
+                        </label>
+                        <label>
+                          Tháng kết thúc *
+                          <MonthPicker
+                            value={editForm.endMonth}
+                            min={editForm.startDate.slice(0, 7)}
+                            onChange={(value) =>
+                              setEditForm((current) => ({
+                                ...current,
+                                endMonth: value,
+                              }))
+                            }
+                          />
+                          {editForm.endMonth && (
+                            <small>
+                              Hợp đồng kết thúc ngày{" "}
+                              {displayDate(endOfMonth(editForm.endMonth))}
+                            </small>
+                          )}
+                        </label>
+                        <label>
+                          Tiền thuê/tháng *
+                          <input
+                            type="number"
+                            min="0"
+                            step="1000"
+                            disabled={busy}
+                            value={editForm.monthlyRent}
+                            onChange={(event) =>
+                              setEditForm((current) => ({
+                                ...current,
+                                monthlyRent: event.target.value,
+                              }))
+                            }
+                          />
+                        </label>
+                        <label>
+                          Tiền cọc *
+                          <input
+                            type="number"
+                            min="0"
+                            step="1000"
+                            disabled={
+                              busy || detail.canEditDepositAmount === false
+                            }
+                            value={editForm.depositAmount}
+                            onChange={(event) =>
+                              setEditForm((current) => ({
+                                ...current,
+                                depositAmount: event.target.value,
+                              }))
+                            }
+                          />
+                          {detail.canEditDepositAmount === false ? (
+                            <small>
+                              Hóa đơn cọc đã có giao dịch tài chính nên không
+                              thể thay đổi số tiền cọc.
+                            </small>
+                          ) : (
+                            <small>
+                              Hóa đơn cọc chưa có giao dịch sẽ tự động đồng bộ
+                              theo số tiền cọc mới.
+                            </small>
+                          )}
+                        </label>
+                        <label>
+                          Hạn thanh toán
+                          <select
+                            disabled={busy}
+                            value={editForm.paymentDueDay}
+                            onChange={(event) =>
+                              setEditForm((current) => ({
+                                ...current,
+                                paymentDueDay: event.target.value,
+                              }))
+                            }
+                          >
+                            <option value="">Chưa thiết lập</option>
+                            {Array.from(
+                              { length: 15 },
+                              (_, index) => index + 1,
+                            ).map((day) => (
+                              <option key={day} value={day}>
+                                Ngày {String(day).padStart(2, "0")} hằng tháng
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label>
+                          Hình thức thuê
+                          <select
+                            disabled={busy}
+                            value={editForm.tenancyMode}
+                            onChange={(event) =>
+                              setEditForm((current) => ({
+                                ...current,
+                                tenancyMode: event.target.value,
+                              }))
+                            }
+                          >
+                            <option value="CoTenancy">
+                              Đồng thuê (các thành viên cùng đứng tên)
                             </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label>
-                        Ghi chú
-                        <textarea
-                          rows={3}
-                          value={editForm.note}
-                          onChange={(event) =>
-                            setEditForm((current) => ({
-                              ...current,
-                              note: event.target.value,
-                            }))
-                          }
-                        />
-                      </label>
-                    </div>
+                            <option value="PrimaryTenantWithFamily">
+                              Một người đứng tên &amp; người thân cùng ở
+                            </option>
+                          </select>
+                        </label>
+                        <label>
+                          Ghi chú
+                          <textarea
+                            rows={3}
+                            maxLength={1000}
+                            disabled={busy}
+                            value={editForm.note}
+                            onChange={(event) =>
+                              setEditForm((current) => ({
+                                ...current,
+                                note: event.target.value,
+                              }))
+                            }
+                          />
+                        </label>
+                      </div>
+                    </>
                   )
                 )}
-                <div className="ct-form-footer">
+                <div className="ct-form-footer" ref={footerErrorRef}>
                   <button
                     type="button"
                     className="contract-button contract-button--ghost"
-                    onClick={() =>
-                      routeTo(navigate, "/" + propertyId + "/" + contractId)
-                    }
+                    disabled={busy}
+                    onClick={() => {
+                      setError("");
+                      setConflictingContract(null);
+                      routeTo(navigate, "/" + propertyId + "/" + contractId);
+                    }}
                   >
                     Hủy thay đổi
                   </button>
-                  <button
-                    type="button"
-                    className="contract-button contract-button--primary"
-                    disabled
-                    title="API cập nhật hợp đồng chưa có"
-                  >
-                    Lưu thay đổi
-                  </button>
+                  {canEditContractTerms(detail) && (
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: "10px",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className="contract-button contract-button--secondary"
+                        disabled={busy}
+                        onClick={() => saveEdit(false)}
+                      >
+                        {busy ? "Đang lưu…" : "Lưu bản nháp"}
+                      </button>
+                      <button
+                        type="button"
+                        className="contract-button contract-button--primary"
+                        disabled={busy || !detail.tenants?.length}
+                        title={
+                          !detail.tenants?.length
+                            ? "Cần ít nhất 1 người thuê trước khi gửi lời mời"
+                            : undefined
+                        }
+                        onClick={() => saveEdit(true)}
+                      >
+                        {busy
+                          ? "Đang xử lý…"
+                          : detail.status === "Draft"
+                            ? "Lưu & Gửi lời mời"
+                            : "Lưu & Gửi lại lời mời"}
+                      </button>
+                    </div>
+                  )}
                 </div>
               </section>
             ) : (
@@ -2572,16 +2855,18 @@ function LandlordContractsView({
                   <section className="ct-card">
                     <div className="ct-card-title">
                       <h2>Thông tin hợp đồng</h2>
-                      {detail.status === "Draft" && (
+                      {canEditContractTerms(detail) && (
                         <button
                           type="button"
                           className="contract-button contract-button--secondary"
-                          onClick={() =>
+                          onClick={() => {
+                            setError("");
+                            setConflictingContract(null);
                             routeTo(
                               navigate,
                               "/" + propertyId + "/" + contractId + "/edit",
-                            )
-                          }
+                            );
+                          }}
                         >
                           Chỉnh sửa
                         </button>
@@ -2679,10 +2964,9 @@ function LandlordContractsView({
                     <Status contract={detail} />
                     {detail.tenantConfirmedAt && (
                       <p className="ct-member-note">
-                        Người thuê đại diện đã xác nhận{" "}
                         {detail.workflow === "Invitation"
-                          ? "lời mời"
-                          : "hợp đồng và nội quy"}{" "}
+                          ? "Người thuê đã xác nhận lời mời"
+                          : "Người thuê đại diện đã xác nhận hợp đồng và nội quy"}{" "}
                         lúc{" "}
                         {new Date(detail.tenantConfirmedAt).toLocaleString(
                           "vi-VN",
@@ -2730,19 +3014,30 @@ function LandlordContractsView({
                             className="contract-button contract-button--danger"
                             disabled={busy}
                             onClick={() => {
-                              if (
-                                window.confirm(
-                                  "Hủy bản nháp và hóa đơn cọc chưa có giao dịch? Nếu đã có giao dịch, hệ thống sẽ chặn để đối soát.",
-                                )
-                              )
-                                run(
-                                  () =>
-                                    contractApi.cancel(propertyId, contractId),
-                                  "Đã hủy bản nháp và hóa đơn cọc chưa có giao dịch.",
-                                );
+                              if (Number(detail.depositHeld) > 0) {
+                                setCancelDepositOpen(true);
+                                return;
+                              }
+                              setConfirmToast({
+                                title: "Xác nhận hủy bản nháp hợp đồng",
+                                message: `Bạn có chắc muốn hủy bản nháp ${detail.contractCode} và hóa đơn cọc chưa có giao dịch (nếu có)? Nếu đã có giao dịch tài chính, hệ thống sẽ chặn để đối soát.`,
+                                confirmLabel: "Xác nhận hủy bản nháp",
+                                cancelLabel: "Đóng",
+                                onConfirm: () =>
+                                  run(
+                                    () =>
+                                      contractApi.cancel(
+                                        propertyId,
+                                        contractId,
+                                      ),
+                                    "Đã hủy bản nháp và hóa đơn cọc chưa có giao dịch.",
+                                  ),
+                              });
                             }}
                           >
-                            Hủy bản nháp
+                            {Number(detail.depositHeld) > 0
+                              ? "Hủy bản nháp & xử lý cọc"
+                              : "Hủy bản nháp"}
                           </button>
                         </>
                       )}
@@ -2750,7 +3045,7 @@ function LandlordContractsView({
                         <>
                           <p className="ct-member-note">
                             {detail.workflow === "Invitation"
-                              ? "Đang chờ người thuê đại diện xác nhận lời mời. Những người khác có thể xác nhận riêng ngay bây giờ."
+                              ? "Đang chờ người thuê xác nhận lời mời. Hợp đồng sẽ được kích hoạt ngay khi có ít nhất một người đồng ý tham gia."
                               : "Đang chờ người thuê đại diện xem và xác nhận đồng ý nội dung hợp đồng cùng nội quy khu trọ."}
                           </p>
                           <button
@@ -2758,19 +3053,30 @@ function LandlordContractsView({
                             className="contract-button contract-button--danger"
                             disabled={busy}
                             onClick={() => {
-                              if (
-                                window.confirm(
-                                  "Hủy đề nghị hợp đồng đang chờ xác nhận?",
-                                )
-                              )
-                                run(
-                                  () =>
-                                    contractApi.cancel(propertyId, contractId),
-                                  "Đã hủy đề nghị hợp đồng.",
-                                );
+                              if (Number(detail.depositHeld) > 0) {
+                                setCancelDepositOpen(true);
+                                return;
+                              }
+                              setConfirmToast({
+                                title: "Xác nhận hủy đề nghị hợp đồng",
+                                message: `Bạn có chắc muốn hủy đề nghị hợp đồng ${detail.contractCode} đang chờ người thuê xác nhận?`,
+                                confirmLabel: "Xác nhận hủy",
+                                cancelLabel: "Đóng",
+                                onConfirm: () =>
+                                  run(
+                                    () =>
+                                      contractApi.cancel(
+                                        propertyId,
+                                        contractId,
+                                      ),
+                                    "Đã hủy đề nghị hợp đồng.",
+                                  ),
+                              });
                             }}
                           >
-                            Hủy đề nghị
+                            {Number(detail.depositHeld) > 0
+                              ? "Hủy đề nghị & xử lý cọc"
+                              : "Hủy đề nghị"}
                           </button>
                         </>
                       )}
@@ -2817,41 +3123,16 @@ function LandlordContractsView({
                             className="contract-button contract-button--danger"
                             disabled={busy}
                             onClick={() => {
-                              if (
-                                window.confirm(
-                                  "Hủy hợp đồng trước khi kích hoạt?",
-                                )
-                              )
-                                run(
-                                  () =>
-                                    contractApi.cancel(propertyId, contractId),
-                                  "Đã hủy hợp đồng.",
-                                );
-                            }}
-                          >
-                            Hủy hợp đồng
-                          </button>
-                        </>
-                      )}
-                      {detail.status === "PendingStart" &&
-                        detail.workflow === "Invitation" && (
-                          <>
-                            <p className="ct-member-note" role="status">
-                              Người đại diện đã xác nhận. Hợp đồng tự có hiệu
-                              lực từ {displayDate(detail.startDate)}; những
-                              người khác chỉ được tính là thành viên sau khi tự
-                              xác nhận.
-                            </p>
-                            <button
-                              type="button"
-                              className="contract-button contract-button--danger"
-                              disabled={busy}
-                              onClick={() => {
-                                if (
-                                  window.confirm(
-                                    "Hủy hợp đồng đang chờ ngày bắt đầu?",
-                                  )
-                                )
+                              if (Number(detail.depositHeld) > 0) {
+                                setCancelDepositOpen(true);
+                                return;
+                              }
+                              setConfirmToast({
+                                title: "Xác nhận hủy hợp đồng",
+                                message: `Bạn có chắc muốn hủy hợp đồng ${detail.contractCode} trước khi kích hoạt?`,
+                                confirmLabel: "Xác nhận hủy hợp đồng",
+                                cancelLabel: "Đóng",
+                                onConfirm: () =>
                                   run(
                                     () =>
                                       contractApi.cancel(
@@ -2859,13 +3140,73 @@ function LandlordContractsView({
                                         contractId,
                                       ),
                                     "Đã hủy hợp đồng.",
-                                  );
+                                  ),
+                              });
+                            }}
+                          >
+                            {Number(detail.depositHeld) > 0
+                              ? "Hủy hợp đồng & xử lý cọc"
+                              : "Hủy hợp đồng"}
+                          </button>
+                        </>
+                      )}
+                      {detail.status === "PendingStart" &&
+                        detail.workflow === "Invitation" && (
+                          <>
+                            <p className="ct-member-note" role="status">
+                              Đã có người thuê xác nhận tham gia. Hợp đồng tự có
+                              hiệu lực từ {displayDate(detail.startDate)}; những
+                              người còn lại chỉ được tính là thành viên sau khi
+                              tự xác nhận.
+                            </p>
+                            <button
+                              type="button"
+                              className="contract-button contract-button--danger"
+                              disabled={busy}
+                              onClick={() => {
+                                if (Number(detail.depositHeld) > 0) {
+                                  setCancelDepositOpen(true);
+                                  return;
+                                }
+                                setConfirmToast({
+                                  title: "Xác nhận hủy hợp đồng",
+                                  message: `Bạn có chắc muốn hủy hợp đồng ${detail.contractCode} đang chờ ngày bắt đầu (${displayDate(detail.startDate)})?`,
+                                  confirmLabel: "Xác nhận hủy hợp đồng",
+                                  cancelLabel: "Đóng",
+                                  onConfirm: () =>
+                                    run(
+                                      () =>
+                                        contractApi.cancel(
+                                          propertyId,
+                                          contractId,
+                                        ),
+                                      "Đã hủy hợp đồng.",
+                                    ),
+                                });
                               }}
                             >
-                              Hủy hợp đồng
+                              {Number(detail.depositHeld) > 0
+                                ? "Hủy hợp đồng & xử lý cọc"
+                                : "Hủy hợp đồng"}
                             </button>
                           </>
                         )}
+                      {detail.status === "PendingCancelSettlement" && (
+                        <>
+                          <p className="ct-member-note" role="status">
+                            Hợp đồng đang chờ hoàn tất xử lý khoản cọc đang giữ
+                            ({money(detail.depositHeld)}) trước khi đóng hủy.
+                          </p>
+                          <button
+                            type="button"
+                            className="contract-button contract-button--danger"
+                            disabled={busy}
+                            onClick={() => setCancelDepositOpen(true)}
+                          >
+                            Tiếp tục xử lý hủy &amp; cọc
+                          </button>
+                        </>
+                      )}
                       {detail.status === "Active" && (
                         <button
                           type="button"
@@ -2904,6 +3245,17 @@ function LandlordContractsView({
                     navigate={navigate}
                   />
                 )}
+                <CancelWithDepositFlow
+                  propertyId={propertyId}
+                  contract={detail}
+                  depositInvoice={depositInvoice}
+                  open={cancelDepositOpen}
+                  onClose={() => setCancelDepositOpen(false)}
+                  onChanged={async () => {
+                    setDetail(await contractApi.detail(propertyId, contractId));
+                    setDepositRevision((value) => value + 1);
+                  }}
+                />
                 <StartEarlyExitModal
                   open={startExitOpen}
                   busy={busy}
@@ -2925,41 +3277,43 @@ function LandlordContractsView({
                     return ok;
                   }}
                 />
-                {detail.status === "Terminated" && detail.hasSettlement && (
-                  <>
-                    {Number(detail.outstandingAmount) > 0 && (
-                      <section className="ct-card ct-exit-launch">
-                        <div>
-                          <h2>
-                            Công nợ treo sau đóng hợp đồng ·{" "}
-                            {money(detail.outstandingAmount)}
-                          </h2>
-                          <p>
-                            Hợp đồng đã kết thúc nhưng vẫn còn hóa đơn chưa thu
-                            đủ. Mở trang tất toán để theo dõi và ghi nhận thu
-                            hồi nợ.
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          className="contract-button contract-button--secondary"
-                          onClick={() =>
-                            routeTo(
-                              navigate,
-                              `/${propertyId}/${contractId}/settlement`,
-                            )
-                          }
-                        >
-                          Xem biên bản &amp; Thu hồi nợ →
-                        </button>
-                      </section>
-                    )}
-                    <SettlementRefundEvidencePanel
-                      propertyId={propertyId}
-                      contractId={contractId}
-                    />
-                  </>
-                )}
+                {(detail.status === "Terminated" ||
+                  detail.status === "Cancelled") &&
+                  detail.hasSettlement && (
+                    <>
+                      {Number(detail.outstandingAmount) > 0 && (
+                        <section className="ct-card ct-exit-launch">
+                          <div>
+                            <h2>
+                              Công nợ treo sau đóng hợp đồng ·{" "}
+                              {money(detail.outstandingAmount)}
+                            </h2>
+                            <p>
+                              Hợp đồng đã kết thúc nhưng vẫn còn hóa đơn chưa
+                              thu đủ. Mở trang tất toán để theo dõi và ghi nhận
+                              thu hồi nợ.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            className="contract-button contract-button--secondary"
+                            onClick={() =>
+                              routeTo(
+                                navigate,
+                                `/${propertyId}/${contractId}/settlement`,
+                              )
+                            }
+                          >
+                            Xem biên bản &amp; Thu hồi nợ →
+                          </button>
+                        </section>
+                      )}
+                      <SettlementRefundEvidencePanel
+                        propertyId={propertyId}
+                        contractId={contractId}
+                      />
+                    </>
+                  )}
                 {needsSettlement(detail) && (
                   <div
                     className="contract-message contract-message--warning"
@@ -2988,7 +3342,7 @@ function LandlordContractsView({
                   </h2>
                   <p className="ct-member-note">
                     {detail.workflow === "Invitation"
-                      ? "Người đại diện xác nhận để hợp đồng có hiệu lực. Mỗi người còn lại tự xác nhận trước khi được tính là thành viên phòng."
+                      ? "Hợp đồng sẽ được kích hoạt ngay khi có người thuê đồng ý tham gia. Mỗi thành viên còn lại tự xác nhận để được tính là thành viên phòng."
                       : detailFamilyMode
                         ? "Một người đứng tên; người thân chỉ được duyệt cư trú."
                         : "Mỗi người đồng thuê đứng tên và tự chấp thuận nội quy."}
@@ -3187,8 +3541,9 @@ function LandlordContractsView({
                               item,
                             );
                             const canSetContact =
-                              detail.status === "Active" &&
-                              detail.workflow !== "Invitation" &&
+                              (detail.status === "Draft" ||
+                                (detail.status === "Active" &&
+                                  detail.workflow !== "Invitation")) &&
                               !item.leaveDate &&
                               !item.isContactPerson &&
                               item.role !== "AuthorizedOccupant";
@@ -3197,7 +3552,11 @@ function LandlordContractsView({
                               !item.leaveDate &&
                               !isPendingInvite &&
                               detailMemberSummary.officialCount > 1;
-                            if (!canCancelPending && !canSetContact && !canLeave) {
+                            if (
+                              !canCancelPending &&
+                              !canSetContact &&
+                              !canLeave
+                            ) {
                               return null;
                             }
                             return (
@@ -3210,17 +3569,24 @@ function LandlordContractsView({
                                         className="contract-button contract-button--danger ct-btn-compact"
                                         disabled={busy}
                                         onClick={() =>
-                                          run(async () => {
-                                            await contractApi.removePendingTenant(
-                                              propertyId,
-                                              contractId,
-                                              item.id,
-                                            );
-                                            setConfirmCancelMemberId("");
-                                          }, "Đã hủy lời mời và xóa người này khỏi danh sách chờ.")
+                                          run(
+                                            async () => {
+                                              await contractApi.removePendingTenant(
+                                                propertyId,
+                                                contractId,
+                                                item.id,
+                                              );
+                                              setConfirmCancelMemberId("");
+                                            },
+                                            detail.status === "Active"
+                                              ? "Đã hủy lời mời và xóa người này khỏi danh sách chờ."
+                                              : "Đã xóa người thuê khỏi hợp đồng.",
+                                          )
                                         }
                                       >
-                                        Xác nhận hủy
+                                        {detail.status === "Active"
+                                          ? "Xác nhận hủy"
+                                          : "Xác nhận xóa"}
                                       </button>
                                       <button
                                         type="button"
@@ -3238,13 +3604,51 @@ function LandlordContractsView({
                                       type="button"
                                       className="contract-button contract-button--ghost ct-btn-compact"
                                       disabled={busy}
-                                      onClick={() =>
-                                        setConfirmCancelMemberId(item.id)
-                                      }
+                                      onClick={() => {
+                                        if (
+                                          detail.status !== "Active" &&
+                                          isSoleActiveMember(detail, item)
+                                        ) {
+                                          setConfirmCancelMemberId("");
+                                          const hasHeldDeposit =
+                                            Number(detail.depositHeld) > 0;
+                                          setConfirmToast({
+                                            title:
+                                              "Xóa người thuê duy nhất sẽ hủy hợp đồng",
+                                            message: hasHeldDeposit
+                                              ? `Hợp đồng ${detail.contractCode} hiện chỉ có duy nhất 1 người thuê (${item.fullName}) và đang giữ cọc ${money(detail.depositHeld)}. Nếu xóa người này nghĩa là hủy hợp đồng và cần xử lý khoản cọc. Bạn có muốn mở quy trình hủy hợp đồng có cọc không?`
+                                              : `Hợp đồng ${detail.contractCode} hiện chỉ có duy nhất 1 người thuê (${item.fullName}). Nếu xóa người này nghĩa là hủy hợp đồng${Number(detail.depositAmount) > 0 ? " và hủy hóa đơn cọc chưa có giao dịch (nếu có)" : ""}. Bạn có chắc muốn hủy hợp đồng không?`,
+                                            confirmLabel: hasHeldDeposit
+                                              ? "Mở xử lý hủy & cọc"
+                                              : "Xác nhận hủy hợp đồng",
+                                            cancelLabel: "Giữ lại",
+                                            onConfirm: () => {
+                                              if (hasHeldDeposit) {
+                                                setCancelDepositOpen(true);
+                                                return;
+                                              }
+                                              return run(
+                                                () =>
+                                                  contractApi.cancel(
+                                                    propertyId,
+                                                    contractId,
+                                                  ),
+                                                detail.status === "Draft"
+                                                  ? "Đã hủy bản nháp hợp đồng."
+                                                  : "Đã hủy hợp đồng.",
+                                              );
+                                            },
+                                          });
+                                          return;
+                                        }
+                                        setConfirmCancelMemberId(item.id);
+                                      }}
                                     >
                                       {detail.status === "Draft"
                                         ? "Xóa khỏi nháp"
-                                        : "Hủy lời mời"}
+                                        : detail.status === "Active"
+                                          ? "Hủy lời mời"
+                                          : "Xóa khỏi hợp đồng"}
                                     </button>
                                   ))}
                                 {canSetContact && (
@@ -3377,9 +3781,11 @@ function LandlordContractsView({
 
                           {detailAtCapacity && (
                             <p className="ct-member-warning" role="status">
-                              Phòng đã đủ sức chứa ({detailMemberSummary.activeSlotCount}/
-                              {detailRoom.maxOccupants} người, gồm cả lời mời đang
-                              chờ). Hãy hủy lời mời chờ nếu muốn đổi người khác.
+                              Phòng đã đủ sức chứa (
+                              {detailMemberSummary.activeSlotCount}/
+                              {detailRoom.maxOccupants} người, gồm cả lời mời
+                              đang chờ). Hãy hủy lời mời chờ nếu muốn đổi người
+                              khác.
                             </p>
                           )}
 
@@ -3532,8 +3938,12 @@ function LandlordContractsView({
                               </div>
                               {extraTenant && (
                                 <p className="ct-member-note">
-                                  Đã chọn: <strong>{extraTenant.fullName}</strong>{" "}
-                                  ({extraTenant.phoneNumber || extraTenant.email || "Chưa có liên hệ"})
+                                  Đã chọn:{" "}
+                                  <strong>{extraTenant.fullName}</strong> (
+                                  {extraTenant.phoneNumber ||
+                                    extraTenant.email ||
+                                    "Chưa có liên hệ"}
+                                  )
                                 </p>
                               )}
                               <div className="ct-add-tenant-actions">
@@ -3662,6 +4072,73 @@ function LandlordContractsView({
             <strong>Không tìm thấy hợp đồng</strong>
           </div>
         ))}
+      {confirmToast && (
+        <div
+          className="ct-confirm-toast-backdrop"
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !busy) {
+              setConfirmToast(null);
+            }
+          }}
+        >
+          <div
+            className={`ct-confirm-toast${confirmToast.tone === "primary" ? " ct-confirm-toast--primary" : ""}`}
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="ct-confirm-toast-title"
+            aria-describedby="ct-confirm-toast-desc"
+          >
+            <div className="ct-confirm-toast__head">
+              <div
+                className="ct-confirm-toast__title"
+                id="ct-confirm-toast-title"
+              >
+                {confirmToast.tone === "primary" ? (
+                  <Info size={18} aria-hidden="true" />
+                ) : (
+                  <AlertCircle size={18} aria-hidden="true" />
+                )}
+                <span>{confirmToast.title}</span>
+              </div>
+              <button
+                type="button"
+                className="ct-confirm-toast__close"
+                aria-label="Đóng hộp xác nhận"
+                disabled={busy}
+                onClick={() => setConfirmToast(null)}
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
+            </div>
+            <p className="ct-confirm-toast__body" id="ct-confirm-toast-desc">
+              {confirmToast.message}
+            </p>
+            <div className="ct-confirm-toast__actions">
+              <button
+                type="button"
+                className="contract-button contract-button--ghost ct-btn-compact"
+                disabled={busy}
+                onClick={() => setConfirmToast(null)}
+              >
+                {confirmToast.cancelLabel || "Hủy"}
+              </button>
+              <button
+                type="button"
+                className={`contract-button ${confirmToast.tone === "primary" ? "contract-button--primary" : "contract-button--danger"} ct-btn-compact`}
+                disabled={busy}
+                onClick={async () => {
+                  const action = confirmToast.onConfirm;
+                  await action?.();
+                  setConfirmToast(null);
+                }}
+              >
+                {busy ? "Đang xử lý…" : confirmToast.confirmLabel || "Xác nhận"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

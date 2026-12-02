@@ -14,11 +14,16 @@ public sealed class AuthenticationService : IAuthenticationService
     private const int MinimumPasswordLength = 6;
     private readonly IUserStore userStore;
     private readonly IPasswordHasher<AppUser> passwordHasher;
+    private readonly PasswordOtpService? passwordOtpService;
 
-    public AuthenticationService(IUserStore userStore, IPasswordHasher<AppUser> passwordHasher)
+    public AuthenticationService(
+        IUserStore userStore,
+        IPasswordHasher<AppUser> passwordHasher,
+        PasswordOtpService? passwordOtpService = null)
     {
         this.userStore = userStore;
         this.passwordHasher = passwordHasher;
+        this.passwordOtpService = passwordOtpService;
     }
 
     public async Task<UserDto?> AuthenticateAsync(string userNameOrEmail, string password, CancellationToken cancellationToken = default)
@@ -49,7 +54,17 @@ public sealed class AuthenticationService : IAuthenticationService
         return user is not null && await CanSignInAsync(user, cancellationToken) ? user.ToUserDto() : null;
     }
 
-    public async Task<UserDto> ChangePasswordAsync(string userId, string currentPassword, string newPassword, string confirmPassword, CancellationToken cancellationToken = default)
+    public Task<UserDto> ChangePasswordAsync(string userId, string currentPassword, string newPassword, string confirmPassword, CancellationToken cancellationToken = default)
+        => ChangePasswordAsync(userId, currentPassword, newPassword, confirmPassword, null, null, cancellationToken);
+
+    public async Task<UserDto> ChangePasswordAsync(
+        string userId,
+        string currentPassword,
+        string newPassword,
+        string confirmPassword,
+        Guid? challengeId,
+        string? otpCode,
+        CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(userId))
             throw new BusinessException(BusinessErrorType.Validation, "VALIDATION_ERROR", "Người dùng không hợp lệ.");
@@ -73,6 +88,27 @@ public sealed class AuthenticationService : IAuthenticationService
         var verification = passwordHasher.VerifyHashedPassword(user, user.PasswordHash, currentPassword);
         if (verification == PasswordVerificationResult.Failed)
             throw new BusinessException(BusinessErrorType.Validation, "INVALID_CURRENT_PASSWORD", "Mật khẩu hiện tại không đúng.");
+
+        // Miễn xác thực Email OTP cho luồng đổi mật khẩu lần đầu (MustChangePassword == true, vd. Manager).
+        // Chỉ bắt buộc Email OTP khi MustChangePassword == false.
+        if (!user.MustChangePassword)
+        {
+            if (passwordOtpService is null)
+                throw new BusinessException(BusinessErrorType.InvalidOperation, "EMAIL_OTP_UNAVAILABLE", "Dịch vụ xác thực OTP email chưa sẵn sàng.");
+
+            return await passwordOtpService.VerifyAndConsumeForChangePasswordAsync(
+                user.Id,
+                challengeId,
+                otpCode,
+                async () =>
+                {
+                    user.PasswordHash = passwordHasher.HashPassword(user, newPassword);
+                    user.MustChangePassword = false;
+                    await userStore.SaveChangesAsync(cancellationToken);
+                    return user.ToUserDto();
+                },
+                cancellationToken);
+        }
 
         user.PasswordHash = passwordHasher.HashPassword(user, newPassword);
         user.MustChangePassword = false;

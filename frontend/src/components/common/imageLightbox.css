@@ -58,7 +58,7 @@ body:has(.img-lightbox-backdrop[open]) {
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.14);
   color: #e2e8f0;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -82,7 +82,7 @@ body:has(.img-lightbox-backdrop[open]) {
   border-radius: 9px;
   background: rgba(255, 255, 255, 0.1);
   color: #ffffff;
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 650;
   text-decoration: none;
   cursor: pointer;

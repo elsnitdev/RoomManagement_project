@@ -12,6 +12,8 @@ import { billingApi } from "../services/api/billingApi";
 import { contractApi } from "../services/api/contractApi";
 import { listRoomRows } from "../services/api/RoomRowApi";
 import { GENDER_LABELS } from "../constants/tenants";
+import { useNotFound } from "../contexts/NotFoundContext";
+import { isNotFoundError } from "../utils/isNotFoundError";
 import "./TenantDetailPage.css";
 
 const today = () =>
@@ -64,6 +66,7 @@ function Placeholder({ label, note, className = "" }) {
 }
 
 export default function TenantDetailPage({ tenantId, navigate }) {
+  const { reportNotFound } = useNotFound();
   const [profile, setProfile] = useState(null);
   const [memberships, setMemberships] = useState([]);
   const [currentRoom, setCurrentRoom] = useState(null);
@@ -94,6 +97,17 @@ export default function TenantDetailPage({ tenantId, navigate }) {
         setProfile(response.data);
       } catch (error) {
         if (!controller.signal.aborted) {
+          if (isNotFoundError(error)) {
+            reportNotFound({
+              title: "Không tìm thấy người thuê",
+              description:
+                error?.message ||
+                "Hồ sơ người thuê không tồn tại hoặc bạn không có quyền truy cập.",
+              backLabel: "Về danh sách người ở",
+              backPath: "landlord/tenants",
+            });
+            return;
+          }
           setProfileError(errorMessage(error));
           setLoading(false);
         }

@@ -48,14 +48,14 @@ export function needsContractConfirmation(contract) {
   if (contract.workflow === "Invitation") {
     const ownLink = contract.tenants?.find((tenant) => !tenant.leaveDate);
     if (!ownLink) return false;
-    const isRepresentative = Boolean(ownLink.isContactPerson);
     const accepted =
       ownLink.invitationAcceptedOfferVersion === contract.offerVersion;
-    const canConfirm = isRepresentative
-      ? contract.status === "PendingTenantConfirmation"
-      : ["PendingTenantConfirmation", "PendingStart", "Active"].includes(
-          contract.status,
-        );
+    const canConfirm = [
+      "PendingTenantConfirmation",
+      "PendingOperatorConfirmation",
+      "PendingStart",
+      "Active",
+    ].includes(contract.status);
     return !accepted && canConfirm;
   }
   return contract.status === "PendingTenantConfirmation";

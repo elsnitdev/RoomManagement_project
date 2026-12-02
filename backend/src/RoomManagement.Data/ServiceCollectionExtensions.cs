@@ -24,6 +24,7 @@ public static class ServiceCollectionExtensions
     services.AddScoped<ITenantProfileStore, TenantProfileStore>();
     services.AddScoped<ITenantRegistrationStore, TenantRegistrationStore>();
     services.AddScoped<IRegistrationEmailChallengeStore, RegistrationEmailChallengeStore>();
+    services.AddScoped<IPasswordEmailChallengeStore, PasswordEmailChallengeStore>();
 
     // Lấy thông tin admin từ appsettings
     services.Configure<Seeders.InitialAdminOptions>(configuration.GetSection(Seeders.InitialAdminOptions.SectionName));

@@ -483,9 +483,9 @@ public sealed class ContractService
     await _store.ExpireDueAsync(VietnamDate.Today, ct);
     var context = await PropertyOperatorAsync(propertyId, ct);
     var contract = await GetAsync(propertyId, contractId, ct);
-    if (contract.Workflow == ContractWorkflow.Invitation && contract.OfferVersion <= 1)
+    if (contract.Workflow == ContractWorkflow.Invitation)
       throw new BusinessException(BusinessErrorType.InvalidOperation, "CONTRACT_AUTO_ACTIVATION",
-          "Hợp đồng theo luồng lời mời tự có hiệu lực sau khi người đại diện xác nhận.");
+          "Hợp đồng theo luồng lời mời tự có hiệu lực ngay khi có người thuê xác nhận tham gia.");
     var room = await _store.GetRoomAsync(contract.RoomId, ct);
     if (contract.Status != ContractStatus.PendingOperatorConfirmation ||
         contract.EndDate is { } end && end < VietnamDate.Today ||

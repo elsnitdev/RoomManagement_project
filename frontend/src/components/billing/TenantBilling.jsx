@@ -18,7 +18,13 @@ import {
   X,
 } from "lucide-react";
 import { billingApi } from "../../services/api/billingApi";
-import InvoiceCodeBox, { invoiceTitle } from "./InvoiceCodeBox";
+import { useNotFound } from "../../contexts/NotFoundContext";
+import { isNotFoundError } from "../../utils/isNotFoundError";
+import InvoiceCodeBox, {
+  invoiceTablePeriodLabel,
+  invoiceTablePeriodSubtext,
+  invoiceTitle,
+} from "./InvoiceCodeBox";
 import {
   vietnamToday,
   paymentDateToIso,
@@ -224,6 +230,7 @@ function TenantBillingList({ navigate }) {
       if (!keyword) return true;
       const haystack = [
         item.code,
+        invoiceTablePeriodLabel(item),
         item.billingMonth && item.billingYear
           ? `${item.billingMonth}/${item.billingYear}`
           : "",
@@ -504,7 +511,7 @@ function TenantBillingList({ navigate }) {
                 <table className="bill-table tb-invoice-table">
                   <thead>
                     <tr>
-                      <th>Mã / Kỳ</th>
+                      <th>Kỳ hóa đơn</th>
                       <th>Loại hóa đơn</th>
                       <th>Hạn thanh toán</th>
                       <th>Trạng thái</th>
@@ -520,11 +527,12 @@ function TenantBillingList({ navigate }) {
                         0,
                         Number(item.creditToRefund || 0),
                       );
+                      const periodSubtext = invoiceTablePeriodSubtext(item);
                       return (
                         <tr key={item.id}>
                           <td>
-                            <strong>{item.code}</strong>
-                            <small>{periodLabel(item)}</small>
+                            <strong>{invoiceTablePeriodLabel(item)}</strong>
+                            {periodSubtext && <small>{periodSubtext}</small>}
                           </td>
                           <td>{invoiceTypeLabel(item.type)}</td>
                           <td
@@ -633,6 +641,7 @@ function TenantBillingList({ navigate }) {
 }
 
 function TenantInvoiceDetailPage({ invoiceId, navigate }) {
+  const { reportNotFound } = useNotFound();
   const [detail, setDetail] = useState(null);
   const [payments, setPayments] = useState([]);
   const [account, setAccount] = useState(null);
@@ -677,7 +686,19 @@ function TenantInvoiceDetailPage({ invoiceId, navigate }) {
         if (!controller.signal.aborted) setDetail(invoice);
       })
       .catch((cause) => {
-        if (cause.name !== "AbortError") setDetailError(cause.message);
+        if (cause.name === "AbortError") return;
+        if (isNotFoundError(cause)) {
+          reportNotFound({
+            title: "Không tìm thấy hóa đơn",
+            description:
+              cause?.message ||
+              "Hóa đơn không tồn tại hoặc không thuộc tài khoản của bạn.",
+            backLabel: "Về danh sách hóa đơn",
+            backPath: "tenant/billing",
+          });
+          return;
+        }
+        setDetailError(cause.message);
       })
       .finally(() => {
         if (!controller.signal.aborted) setDetailLoading(false);

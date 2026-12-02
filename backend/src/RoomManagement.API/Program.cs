@@ -79,6 +79,9 @@ builder.Services.AddRateLimiter(options =>
   options.AddPolicy("registration-email-verification", context => RateLimitPartition.GetFixedWindowLimiter(
       context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
       _ => new FixedWindowRateLimiterOptions { PermitLimit = 25, Window = TimeSpan.FromMinutes(5) }));
+  options.AddPolicy("password-otp", context => RateLimitPartition.GetFixedWindowLimiter(
+      context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+      _ => new FixedWindowRateLimiterOptions { PermitLimit = 25, Window = TimeSpan.FromMinutes(5) }));
 });
 
 builder.Services.AddControllers(options =>

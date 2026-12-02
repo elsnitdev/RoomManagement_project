@@ -312,9 +312,11 @@ export default function NotificationCenter({ role, initialNotificationId = '', n
       target = `${base}/billing/${item.invoiceId}`
     } else if (item.contractId) {
       target =
-        role !== 'Tenant' && item.propertyId
-          ? `landlord/contracts/${item.propertyId}/${item.contractId}`
-          : `${base}/contracts`
+        role === 'Tenant'
+          ? `tenant/contracts/${item.contractId}`
+          : item.propertyId
+            ? `landlord/contracts/${item.propertyId}/${item.contractId}`
+            : 'landlord/contracts'
     } else if (item.requestId) {
       target = `${base}/requests`
     }

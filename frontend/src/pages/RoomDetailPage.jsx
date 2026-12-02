@@ -9,6 +9,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
+import { useReportNotFound } from "../contexts/NotFoundContext";
 import { useApiQuery } from "../hooks/useApiQuery";
 import { getProperty, getRoom, listRoomRows } from "../services/api";
 import { billingApi } from "../services/api/billingApi";
@@ -78,6 +79,17 @@ export default function RoomDetailPage({
 
   const room = roomQuery.data?.data;
   const property = propertyQuery.data?.data;
+  const propertyNotFound = useReportNotFound(propertyQuery.error, {
+    title: "Không tìm thấy khu trọ",
+    backLabel: "Về danh sách khu trọ",
+    backPath: "landlord/properties",
+  });
+  const roomNotFound = useReportNotFound(roomQuery.error, {
+    title: "Không tìm thấy phòng",
+    backLabel: "Về danh sách phòng",
+    backPath: `landlord/properties/${propertyId}/rooms`,
+  });
+  if (propertyNotFound || roomNotFound) return null;
   const row = (rowsQuery.data || []).find((item) => item.id === room?.rowId);
   const occupants = room?.occupants || [];
   const readings = Array.isArray(readingsQuery.data) ? readingsQuery.data : [];

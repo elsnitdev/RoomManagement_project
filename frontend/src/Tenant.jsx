@@ -35,6 +35,7 @@ import {
 import { getMyProfile, updateMyProfile } from "./services/api/userApi";
 import TenantContracts from "./components/contracts/TenantContracts";
 import TenantOverview from "./components/TenantOverview";
+import ChangePasswordCard from "./components/ChangePasswordCard";
 import "./Tenant.css";
 
 const money = (value) =>
@@ -1703,6 +1704,12 @@ function ProfilePage({ user, profile, onSave, updateUser, notify }) {
           </div>
         </form>
       </section>
+      <ChangePasswordCard
+        email={profile.email || user?.email}
+        mustChangePassword={Boolean(user?.mustChangePassword)}
+        notify={notify}
+        variant="tenant"
+      />
     </>
   );
 }

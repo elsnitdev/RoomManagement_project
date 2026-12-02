@@ -68,8 +68,13 @@ public sealed class ContractDocumentStore(RoomManagementDbContext db) : IContrac
             throw new BusinessException(BusinessErrorType.NotFound, "CONTRACT_DOCUMENT_NOT_FOUND", "Không tìm thấy tệp hợp đồng.");
         db.ContractDocuments.Remove(tracked);
         contract.UpdatedAt = DateTime.UtcNow;
-        db.BlobCleanupJobs.Add(new BlobCleanupJob { Id = Guid.NewGuid(), BlobName = document.StorageKey,
-            CreatedAt = DateTime.UtcNow, NextAttemptAt = DateTime.UtcNow });
+        var stillReferenced = await db.ContractDocuments.AnyAsync(
+            x => x.Id != tracked.Id && x.StorageKey == tracked.StorageKey, ct);
+        if (!stillReferenced)
+        {
+            db.BlobCleanupJobs.Add(new BlobCleanupJob { Id = Guid.NewGuid(), BlobName = document.StorageKey,
+                CreatedAt = DateTime.UtcNow, NextAttemptAt = DateTime.UtcNow });
+        }
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
     }

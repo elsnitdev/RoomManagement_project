@@ -12,6 +12,8 @@ import {
   ZoomIn,
 } from "lucide-react";
 import { contractApi } from "../../services/api/contractApi";
+import { useNotFound } from "../../contexts/NotFoundContext";
+import { isNotFoundError } from "../../utils/isNotFoundError";
 import ImageLightbox from "../common/ImageLightbox";
 import SelectedFilePreview from "../common/SelectedFilePreview";
 import "./contractRules.css";
@@ -422,6 +424,7 @@ export function LandlordRules({ propertyId, contractId, detail, navigate }) {
 }
 
 export function PropertyRules({ propertyId, navigate, embedded = false }) {
+  const { reportNotFound } = useNotFound();
   const [rules, setRules] = useState(null);
   const [content, setContent] = useState("");
   const [loading, setLoading] = useState(true);
@@ -443,7 +446,19 @@ export function PropertyRules({ propertyId, navigate, embedded = false }) {
         setContent(result.content || "");
       })
       .catch((cause) => {
-        if (!controller.signal.aborted) setError(errorText(cause));
+        if (controller.signal.aborted) return;
+        if (!embedded && isNotFoundError(cause)) {
+          reportNotFound({
+            title: "Không tìm thấy khu trọ",
+            description:
+              cause?.message ||
+              "Khu trọ không tồn tại hoặc bạn không có quyền truy cập.",
+            backLabel: "Về danh sách khu trọ",
+            backPath: "landlord/properties",
+          });
+          return;
+        }
+        setError(errorText(cause));
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);

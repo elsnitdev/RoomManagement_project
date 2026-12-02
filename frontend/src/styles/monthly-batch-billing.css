@@ -36,7 +36,7 @@
   padding: 0;
   margin-bottom: 4px;
   color: #1d5f99;
-  font-size: 12.5px;
+  font-size: 14px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -56,7 +56,7 @@
 
 .mbb-header p {
   margin: 2px 0 0;
-  font-size: 13px;
+  font-size: 16px;
   color: #64748b;
 }
 
@@ -81,7 +81,7 @@
 .mbb-context-field {
   display: grid;
   gap: 3px;
-  font-size: 11.5px;
+  font-size: 14px;
   color: #64748b;
   font-weight: 500;
 }
@@ -92,7 +92,7 @@
   border-radius: 6px;
   background: #ffffff;
   color: #1e293b;
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 600;
   padding: 4px 8px;
   min-height: 30px;
@@ -113,7 +113,7 @@
 .mbb-rates {
   display: grid;
   gap: 3px;
-  font-size: 11.5px;
+  font-size: 14px;
   color: #64748b;
 }
 
@@ -122,7 +122,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  font-size: 12.5px;
+  font-size: 14px;
   font-weight: 600;
   color: #1e293b;
 }
@@ -188,7 +188,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   background: #f1f5f9;
   border: 1px solid #cbd5e1;
@@ -208,13 +208,13 @@
 }
 
 .mbb-step__title {
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 600;
   color: #1e293b;
 }
 
 .mbb-step__sub {
-  font-size: 12px;
+  font-size: 14px;
   color: #64748b;
   margin-top: 1px;
 }
@@ -250,7 +250,7 @@ button.mbb-kpi:hover {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 12px;
+  font-size: 14px;
   color: #64748b;
   font-weight: 500;
 }
@@ -275,7 +275,7 @@ button.mbb-kpi:hover {
 }
 
 .mbb-kpi__foot {
-  font-size: 12px;
+  font-size: 14px;
   color: #64748b;
 }
 
@@ -301,7 +301,7 @@ button.mbb-kpi:hover {
   gap: 4px;
   padding: 2px 8px;
   border-radius: 6px;
-  font-size: 11.5px;
+  font-size: 14px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -383,7 +383,7 @@ button.mbb-kpi:hover {
 
 .mbb-banner p {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 14px;
   color: #64748b;
 }
 
@@ -425,7 +425,7 @@ button.mbb-kpi:hover {
   border: 1px solid transparent;
   background: transparent;
   color: #475569;
-  font-size: 12.5px;
+  font-size: 14px;
   font-weight: 500;
   cursor: pointer;
 }
@@ -460,7 +460,7 @@ button.mbb-kpi:hover {
   border: 1px solid #cbd5e1;
   border-radius: 6px;
   background: #ffffff;
-  font-size: 12.5px;
+  font-size: 14px;
   color: #1e293b;
   width: 240px;
 }
@@ -477,13 +477,13 @@ button.mbb-kpi:hover {
 .mbb-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 16px;
 }
 
 .mbb-table th {
   text-align: left;
   padding: 10px 12px;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   color: #475569;
   background: #f5f8fb;
@@ -520,13 +520,13 @@ button.mbb-kpi:hover {
 }
 
 .mbb-sub {
-  font-size: 12px;
+  font-size: 14px;
   color: #64748b;
 }
 
 .mbb-issue-text {
   margin-top: 3px;
-  font-size: 12px;
+  font-size: 14px;
   color: #991b1b;
   line-height: 1.4;
 }
@@ -558,7 +558,7 @@ button.mbb-kpi:hover {
 .mbb-report-issues {
   margin: 6px 0 0;
   padding-left: 18px;
-  font-size: 12.5px;
+  font-size: 14px;
   color: #991b1b;
   display: grid;
   gap: 3px;
@@ -589,7 +589,7 @@ button.mbb-kpi:hover {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: 16px;
   color: #475569;
 }
 
@@ -674,7 +674,7 @@ button.mbb-kpi:hover {
   padding: 12px 14px;
   display: grid;
   gap: 8px;
-  font-size: 13px;
+  font-size: 16px;
 }
 
 .mbb-row-between {
@@ -693,7 +693,7 @@ button.mbb-kpi:hover {
 .mbb-field {
   display: grid;
   gap: 4px;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   color: #334155;
 }
@@ -706,7 +706,7 @@ button.mbb-kpi:hover {
   border-radius: 6px;
   background: #ffffff;
   color: #1e293b;
-  font-size: 13px;
+  font-size: 16px;
 }
 
 .mbb-field input:disabled,
@@ -722,7 +722,7 @@ button.mbb-kpi:hover {
 }
 
 .mbb-field-error {
-  font-size: 11.5px;
+  font-size: 14px;
   font-weight: 500;
   color: #b91c1c;
 }
@@ -749,7 +749,7 @@ button.mbb-kpi:hover {
   padding: 12px 14px;
   display: grid;
   gap: 8px;
-  font-size: 13px;
+  font-size: 16px;
 }
 
 .mbb-modal-actions {

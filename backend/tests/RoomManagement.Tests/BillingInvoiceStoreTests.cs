@@ -358,7 +358,8 @@ public sealed class BillingInvoiceStoreTests(ITestOutputHelper output)
             var store = new ContractStore(context);
             await store.ExpireDueAsync(today, CancellationToken.None);
             var detail = await store.GetDetailOwnedAsync(propertyId, contractId, ownerId, CancellationToken.None);
-            Assert.Equal(ContractStatus.Expired, detail!.Contract.Status);
+            Assert.Equal(ContractStatus.PendingSettlement, detail!.Contract.Status);
+            Assert.Equal(today.AddDays(-1), detail.Contract.HandoverOn);
             Assert.Equal(100000, detail.OutstandingAmount);
             Assert.False(detail.HasSettlement);
             var room = await new RoomStore(context).GetResultAsync(propertyId, roomId, ownerId, CancellationToken.None);

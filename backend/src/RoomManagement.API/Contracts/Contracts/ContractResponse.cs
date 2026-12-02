@@ -59,6 +59,8 @@ public sealed record ContractDetailResponse(Guid Id, string ContractCode, Guid R
     public string? TenantRejectionReason { get; init; }
 
     public IReadOnlyList<ContractMemberInfo> Members { get; init; } = [];
+    public bool CanEditTerms { get; init; }
+    public bool CanEditDepositAmount { get; init; } = true;
 
     public static ContractDetailResponse From(ContractDetail detail)
     {
@@ -89,7 +91,10 @@ public sealed record ContractDetailResponse(Guid Id, string ContractCode, Guid R
             c.OfferVersion, c.OfferTermsHash, c.OfferSnapshotJson, c.OfferRulesVersionId, c.OfferSentAt,
             c.TenantConfirmedAt, c.TenantConfirmedByUserId, c.OperatorConfirmedAt, c.OperatorConfirmedByUserId,
             c.Workflow)
-        { Members = detail.Members, OfferResponseDeadline = c.OfferResponseDeadline is { } deadline ? DateTime.SpecifyKind(deadline, DateTimeKind.Utc) : null,
+        { Members = detail.Members,
+        CanEditTerms = detail.CanEditTerms,
+        CanEditDepositAmount = detail.CanEditDepositAmount,
+        OfferResponseDeadline = c.OfferResponseDeadline is { } deadline ? DateTime.SpecifyKind(deadline, DateTimeKind.Utc) : null,
         OfferResponseTimedOutAt = c.OfferResponseTimedOutAt is { } timedOut ? DateTime.SpecifyKind(timedOut, DateTimeKind.Utc) : null,
         TenantRejectedAt = c.TenantRejectedAt, TenantRejectionReason = c.TenantRejectionReason };
     }

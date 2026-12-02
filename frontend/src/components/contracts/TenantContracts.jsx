@@ -78,37 +78,20 @@ const UPCOMING_STATUSES = [
 function getInvitationState(contract) {
   if (contract?.workflow !== "Invitation") return null;
   const ownLink = contract.tenants?.find((tenant) => !tenant.leaveDate);
+  if (!ownLink) return null;
   const isRepresentative = Boolean(ownLink?.isContactPerson);
   const accepted =
     ownLink?.invitationAcceptedOfferVersion === contract.offerVersion;
-  const awaitingResponse = contract.status === "PendingTenantConfirmation";
-  const canConfirm = isRepresentative
-    ? awaitingResponse ||
-      Boolean(
-        contract.offerResponseTimedOutAt &&
-        ["PendingStart", "Active"].includes(contract.status),
-      )
-    : [
-        "PendingTenantConfirmation",
-        "PendingOperatorConfirmation",
-        "PendingStart",
-        "Active",
-      ].includes(contract.status);
+  const canConfirm = [
+    "PendingTenantConfirmation",
+    "PendingOperatorConfirmation",
+    "PendingStart",
+    "Active",
+  ].includes(contract.status);
   return { ownLink, isRepresentative, accepted, canConfirm };
 }
 
 function getDisplayStatus(contract) {
-  if (
-    contract?.workflow === "Invitation" &&
-    contract?.status === "PendingTenantConfirmation" &&
-    contract?.tenants?.some(
-      (tenant) =>
-        !tenant.leaveDate &&
-        tenant.invitationAcceptedOfferVersion === contract.offerVersion,
-    )
-  ) {
-    return "Chờ người đại diện";
-  }
   return statusText[contract?.status] || contract?.status;
 }
 
@@ -383,7 +366,7 @@ export default function TenantContracts({ contractId = "", navigate, notify }) {
     });
   }
 
-  async function acceptInvitation(contract, isRepresentative) {
+  async function acceptInvitation(contract, activatesContract) {
     setConfirmBusyId(contract.id);
     setOfferError("");
     try {
@@ -391,17 +374,19 @@ export default function TenantContracts({ contractId = "", navigate, notify }) {
         offerVersion: contract.offerVersion,
         termsHash: contract.offerTermsHash,
       };
-      const result = isRepresentative
+      const result = activatesContract
         ? await contractApi.confirmOffer(contract.id, body)
         : await contractApi.joinInvitation(contract.id, body);
       notify?.(
-        isRepresentative
+        activatesContract
           ? result.status === "PendingOperatorConfirmation"
-            ? "Đã xác nhận lời mời. Hợp đồng đang chờ chủ trọ duyệt."
+            ? "Đã xác nhận tham gia. Hợp đồng đang chờ chủ trọ duyệt."
             : result.status === "PendingStart"
-              ? `Đã xác nhận lời mời. Hợp đồng có hiệu lực từ ${formatDate(contract.startDate)}.`
-              : "Đã xác nhận lời mời. Hợp đồng đã có hiệu lực."
-          : "Đã xác nhận tham gia. Bạn sẽ được tính là thành viên phòng khi hợp đồng có hiệu lực.",
+              ? `Đã xác nhận tham gia. Hợp đồng sẽ có hiệu lực từ ${formatDate(contract.startDate)}.`
+              : "Đã xác nhận tham gia. Hợp đồng đã được kích hoạt."
+          : contract.status === "PendingStart"
+            ? `Đã xác nhận tham gia. Hợp đồng có hiệu lực từ ${formatDate(contract.startDate)}.`
+            : "Đã xác nhận tham gia hợp đồng.",
       );
       setRevision((value) => value + 1);
     } catch (cause) {
@@ -702,22 +687,16 @@ export default function TenantContracts({ contractId = "", navigate, notify }) {
                           Bạn đã xác nhận tham gia
                           {selected.status === "PendingStart"
                             ? `. Hợp đồng có hiệu lực từ ${formatDate(selected.startDate)}.`
-                            : selected.status === "PendingTenantConfirmation"
-                              ? ". Đang chờ người đại diện xác nhận."
+                            : selected.status === "PendingOperatorConfirmation"
+                              ? ". Đang chờ chủ trọ duyệt."
                               : "."}
                         </p>
                       ) : (
                         <>
                           <p>
-                            {inv.isRepresentative
-                              ? selected.offerVersion > 1 &&
-                                selected.status === "PendingTenantConfirmation"
-                                ? "Bạn là người đại diện. Sau khi bạn xác nhận, đề nghị sẽ chuyển sang chờ chủ trọ duyệt."
-                                : selected.status ===
-                                    "PendingTenantConfirmation"
-                                  ? `Bạn là người đại diện. Sau khi bạn xác nhận, hợp đồng sẽ có hiệu lực từ ${formatDate(selected.startDate)}.`
-                                  : "Bạn là người đại diện của hợp đồng."
-                              : "Xác nhận lời mời để được tính là thành viên phòng khi hợp đồng có hiệu lực."}
+                            {selected.status === "PendingTenantConfirmation"
+                              ? `Sau khi bạn xác nhận tham gia, hợp đồng sẽ được kích hoạt và có hiệu lực từ ${formatDate(selected.startDate)}.`
+                              : "Xác nhận lời mời để chính thức tham gia hợp đồng phòng."}
                           </p>
                           {offerError && (
                             <p className="form-error" role="alert">
@@ -731,9 +710,8 @@ export default function TenantContracts({ contractId = "", navigate, notify }) {
                             onClick={() =>
                               acceptInvitation(
                                 selected,
-                                inv.isRepresentative &&
-                                  selected.status ===
-                                    "PendingTenantConfirmation",
+                                selected.status ===
+                                  "PendingTenantConfirmation",
                               )
                             }
                           >

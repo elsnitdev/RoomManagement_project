@@ -1,12 +1,21 @@
-# RoomManagement_project
+# RoomManagement
 
-Hướng dẫn chạy môi trường **Development trên Windows/PowerShell**. Dự án gồm backend .NET 10 + SQL Server, frontend Node.js/Vite và Azure Blob Storage (dùng Azurite khi phát triển cục bộ).
+Hệ thống quản lý phòng trọ gồm Backend (.NET 10, SQL Server) và Frontend (React, Vite).
 
-## 1. Cấu hình SQL Server và JWT
+## Yêu cầu môi trường
 
-Cài .NET SDK 10, Node.js/npm và SQL Server. Mọi lệnh dưới đây chạy từ thư mục gốc repository, trừ khi có ghi `cd`. Nếu `dotnet ef --version` chưa chạy được, cài bằng `dotnet tool install --global dotnet-ef`.
+- .NET 10 SDK
+- Node.js & npm
+- SQL Server
+- EF Core CLI (nếu chưa có):
 
-Tạo `backend/src/RoomManagement.API/appsettings.Local.json` với dữ liệu riêng của máy. File này đã được `.gitignore`:
+```powershell
+dotnet tool install --global dotnet-ef
+```
+
+## 1. Cấu hình máy local
+
+Tạo file `backend/src/RoomManagement.API/appsettings.Local.json` (file này đã nằm trong `.gitignore`):
 
 ```json
 {
@@ -14,69 +23,54 @@ Tạo `backend/src/RoomManagement.API/appsettings.Local.json` với dữ liệu 
     "RoomManagement": "Server=YOUR_SQL_SERVER;Database=RoomManagement;Trusted_Connection=True;Encrypt=True;TrustServerCertificate=True"
   },
   "Jwt": {
-    "SigningKey": "REPLACE_WITH_A_RANDOM_SECRET_OF_AT_LEAST_32_BYTES"
+    "SigningKey": "THAY_BANG_CHUOI_BI_MAT_IT_NHAT_32_KY_TU"
+  },
+  "InitialAdmin": {
+    "Password": "MatKhauAdminItNhat12KyTu"
   }
 }
 ```
 
-Thay tên server và khóa JWT bằng giá trị thật; không commit khóa hoặc mật khẩu. Nếu cần tạo Admin đầu tiên, xem [backend/README.md](backend/README.md).
+> `InitialAdmin:Password` chỉ dùng khi database chưa có tài khoản Admin.
 
-Xem danh sách migration rồi cập nhật database:
+## 2. Khởi tạo & cập nhật Database
+
+Chạy từ thư mục gốc của dự án:
 
 ```powershell
-dotnet ef migrations list --project backend/src/RoomManagement.Data --startup-project backend/src/RoomManagement.API
+# Cập nhật database theo các migration mới nhất
 dotnet ef database update --project backend/src/RoomManagement.Data --startup-project backend/src/RoomManagement.API
+
+# Xem danh sách migration hiện có
+dotnet ef migrations list --project backend/src/RoomManagement.Data --startup-project backend/src/RoomManagement.API
+
+# Tạo migration mới (khi sửa entity/DbContext)
+dotnet ef migrations add TenMigration --project backend/src/RoomManagement.Data --startup-project backend/src/RoomManagement.API
 ```
 
-Lệnh thứ hai áp dụng **mọi migration còn thiếu**, gồm `AddRoomImages` tạo `RoomImages` và `BlobCleanupJobs`. Kiểm tra đúng database và sao lưu dữ liệu quan trọng trước khi chạy. EF đọc chuỗi kết nối từ file Local hoặc biến môi trường `ConnectionStrings__RoomManagement`.
-
-## 2. Chạy Azurite cục bộ
-
-### Cách A: npm (không cần Docker)
+Nếu cần nạp dữ liệu mẫu để test (chủ trọ, phòng, người thuê, hợp đồng, hóa đơn):
 
 ```powershell
-npm install -g azurite
-$azuriteData = Join-Path $env:LOCALAPPDATA 'RoomManagement\azurite'
-New-Item -ItemType Directory -Force -Path $azuriteData | Out-Null
-azurite-blob --blobHost 127.0.0.1 --blobPort 10000 --location $azuriteData
+dotnet run --project backend/tools/DemoDataTool -- seed
 ```
 
-Giữ terminal này mở. Dòng `Azurite Blob service successfully listens on http://127.0.0.1:10000` xác nhận dịch vụ đã chạy. Cảnh báo `npm warn deprecated` không ngăn Azurite hoạt động. Dữ liệu được giữ trong thư mục `$azuriteData`.
+Xem thêm các lệnh dữ liệu mẫu tại [backend/tools/DemoDataTool/README.md](backend/tools/DemoDataTool/README.md).
 
-### Cách B: Docker
+## 3. Chạy dự án
 
-Mở Docker Desktop, chờ `docker info` trả về thông tin Server, rồi chạy:
+Mở 2 cửa sổ PowerShell ở thư mục gốc:
 
-```powershell
-docker run --name roommanagement-azurite `
-  -p 10000:10000 `
-  -v roommanagement-azurite-data:/data `
-  -d mcr.microsoft.com/azure-storage/azurite `
-  azurite-blob --blobHost 0.0.0.0 --blobPort 10000
-```
-
-Lần sau dùng `docker start roommanagement-azurite`. Nếu gặp lỗi `dockerDesktopLinuxEngine/_ping`, Docker Engine chưa sẵn sàng; có thể dùng npm. Chỉ chạy **một** Azurite trên cổng `10000`.
-
-### Tạo container `room-images`
-
-Mở PowerShell **khác** trong khi Azurite đang chạy. Nếu có Azure CLI:
+**Backend** (chạy tại `http://localhost:5185`):
 
 ```powershell
-az storage container create --name room-images --connection-string "UseDevelopmentStorage=true"
-az storage container exists --name room-images --connection-string "UseDevelopmentStorage=true"
-```
+# Khuyến nghị: tự bật storage cục bộ cho ảnh/chứng từ rồi chạy API
+powershell -ExecutionPolicy Bypass -File backend/scripts/Start-LocalApi.ps1
 
-Kết quả kiểm tra cần có `"exists": true`. Hoặc dùng Azure Storage Explorer: **Local & Attached → Storage Accounts → Emulator (Default Ports) → Blob Containers → Create Blob Container**; đặt tên `room-images`. API không tự tạo container.
-
-`backend/src/RoomManagement.API/appsettings.Development.json` đã có `AzureBlob:ConnectionString=UseDevelopmentStorage=true`, và `appsettings.json` đã có `AzureBlob:ContainerName=room-images`; chạy bằng profile `http` thì không cần cấu hình Blob thêm.
-
-## 3. Chạy ứng dụng
-
-Mở hai terminal mới từ thư mục gốc:
-
-```powershell
+# Hoặc chạy trực tiếp API (nếu không cần upload ảnh)
 dotnet run --project backend/src/RoomManagement.API --launch-profile http
 ```
+
+**Frontend**:
 
 ```powershell
 cd frontend
@@ -84,21 +78,10 @@ npm install
 npm run dev
 ```
 
-API chạy tại `http://localhost:5185`; Vite proxy `/api` sang API. Mở địa chỉ Vite in ra, đăng nhập chủ trọ, vào **Quản lý phòng → chọn phòng → Thêm ảnh**. Ảnh hỗ trợ JPEG/PNG/WebP, tối đa 10 MiB mỗi ảnh và 20 ảnh mỗi phòng.
+Mở đường dẫn Vite in ra trên terminal (mặc định tự proxy `/api` sang `http://localhost:5185`).
 
-## 4. Dùng Azure Blob thật
+## Tài liệu khác
 
-Tạo Storage Account và container `room-images` ở chế độ private, tắt anonymous blob access. Bật managed identity cho dịch vụ chạy API và gán `Storage Blob Data Contributor` trên container. Cấu hình triển khai bằng `AzureBlob__AccountUri=https://TEN_STORAGE_ACCOUNT.blob.core.windows.net` và `AzureBlob__ContainerName=room-images`; không lưu account key trong Git.
-
-Nếu thử Azure thật ngay trên máy Development, cần ghi đè `AzureBlob:ConnectionString` thành rỗng vì cấu hình Development mặc định dùng Azurite và mã nguồn ưu tiên connection string hơn `AccountUri`. Tài khoản Azure trên máy cũng phải có quyền Blob. Xem [luồng xử lý ảnh](docs/azure-blob-image-flow.md).
-
-## Sự cố thường gặp
-
-| Hiện tượng | Kiểm tra |
-| --- | --- |
-| Docker báo thiếu `dockerDesktopLinuxEngine` | Mở Docker Desktop hoặc dùng Azurite qua npm. |
-| Không kết nối được `127.0.0.1:10000` | Terminal Azurite còn chạy không; cổng `10000` có bị chiếm không. |
-| Tải ảnh lỗi `ContainerNotFound`/`503` | Đã tạo container `room-images` trong đúng Azurite chưa; API có chạy profile Development không. |
-| API báo thiếu SQL/JWT | Kiểm tra `appsettings.Local.json` và các biến môi trường. |
-
-Tài liệu chi tiết: [backend/README.md](backend/README.md), [frontend/README.md](frontend/README.md).
+- [backend/README.md](backend/README.md)
+- [frontend/README.md](frontend/README.md)
+- [backend/postman/README.md](backend/postman/README.md)

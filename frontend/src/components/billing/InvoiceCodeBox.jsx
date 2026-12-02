@@ -21,6 +21,32 @@ export function invoiceTitle(invoice) {
   return "Hóa đơn";
 }
 
+const NON_MONTHLY_INVOICE_TYPES = new Set([
+  "Deposit",
+  "Damage",
+  "OneOff",
+  "Other",
+  "EarlyExit",
+  "Settlement",
+]);
+
+export function invoiceTablePeriodLabel(invoice) {
+  if (!invoice) return "Hóa đơn phát sinh";
+  if (invoice.type === "Deposit") return "Hóa đơn cọc";
+  if (NON_MONTHLY_INVOICE_TYPES.has(invoice.type)) return "Hóa đơn phát sinh";
+  if (invoice.billingMonth) return `Hóa đơn Tháng ${invoice.billingMonth}`;
+  if (invoice.type === "Monthly") return "Hóa đơn hàng tháng";
+  return "Hóa đơn phát sinh";
+}
+
+export function invoiceTablePeriodSubtext(invoice) {
+  if (!invoice || NON_MONTHLY_INVOICE_TYPES.has(invoice.type)) return "";
+  if (invoice.billingMonth && invoice.billingYear) {
+    return `Năm ${invoice.billingYear}`;
+  }
+  return "";
+}
+
 export default function InvoiceCodeBox({ code }) {
   const [copied, setCopied] = useState(false);
 

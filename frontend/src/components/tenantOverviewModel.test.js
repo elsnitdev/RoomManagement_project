@@ -222,4 +222,19 @@ test("needsContractConfirmation xử lý đúng cả luồng Invitation và Lega
     }),
     false,
   );
+  assert.equal(
+    needsContractConfirmation({
+      workflow: "Invitation",
+      status: "Active",
+      offerVersion: 1,
+      tenants: [
+        {
+          leaveDate: null,
+          isContactPerson: true,
+          invitationAcceptedOfferVersion: null,
+        },
+      ],
+    }),
+    true,
+  );
 });

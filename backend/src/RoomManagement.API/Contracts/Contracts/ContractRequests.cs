@@ -119,6 +119,6 @@ public sealed record RequestCancelWithDepositRequest(
 
 public sealed record CompleteCancelWithDepositRequest(
     [Required] string DepositDisposition,
-    [property: JsonRequired, Range(0, 1000000000)] decimal RefundAmount,
-    [property: JsonRequired, Range(0, 1000000000)] decimal ForfeitedAmount,
+    [property: JsonRequired][Range(typeof(decimal), "0", "1000000000")] decimal RefundAmount,
+    [property: JsonRequired][Range(typeof(decimal), "0", "1000000000")] decimal ForfeitedAmount,
     [StringLength(1000)] string? Note);

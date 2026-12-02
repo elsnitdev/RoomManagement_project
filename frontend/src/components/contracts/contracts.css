@@ -61,7 +61,7 @@
 
 .contract-header-actions label {
   grid-column: 1;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 750
 }
 
@@ -84,7 +84,7 @@
   background: #fff;
   color: var(--ct-ink);
   font: inherit;
-  font-size: 13px
+  font-size: 16px
 }
 
 .contract-page textarea {
@@ -103,7 +103,7 @@
 .contract-page label {
   display: grid;
   gap: 7px;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 750
 }
 
@@ -123,7 +123,7 @@
   border-radius: 9px;
   padding: 9px 15px;
   font: inherit;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 500;
   line-height: 1.3;
   cursor: pointer;
@@ -217,7 +217,7 @@
 
 .contract-panel-head p {
   color: var(--ct-muted);
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.5;
   margin: 0
 }
@@ -284,7 +284,7 @@
   gap: 10px;
   padding: 13px 15px;
   border-radius: 10px;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.5
 }
 
@@ -337,7 +337,7 @@
 }
 
 .contract-create legend {
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 500;
   color: #2e506d;
   margin-bottom: 11px
@@ -474,7 +474,7 @@
 }
 
 .contract-list-top strong {
-  font-size: 13px;
+  font-size: 16px;
   overflow-wrap: anywhere
 }
 
@@ -482,7 +482,7 @@
 .contract-list-meta,
 .contract-list-bottom small {
   color: #667d91;
-  font-size: 11px
+  font-size: 14px
 }
 
 .contract-list-room {
@@ -499,7 +499,7 @@
 
 .contract-list-bottom strong {
   color: #26577f;
-  font-size: 12px;
+  font-size: 14px;
   white-space: nowrap
 }
 
@@ -571,7 +571,7 @@
   align-items: center;
   margin: 0;
   color: #60798f;
-  font-size: 12px
+  font-size: 14px
 }
 
 .contract-amounts {
@@ -625,7 +625,7 @@
 }
 
 .contract-facts dd {
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 750;
   margin: 4px 0 0
 }
@@ -635,7 +635,7 @@
   border-radius: 9px;
   padding: 12px 14px;
   margin-bottom: 12px;
-  font-size: 12px
+  font-size: 14px
 }
 
 .contract-note p {
@@ -703,7 +703,7 @@
 }
 
 .contract-people strong {
-  font-size: 12px
+  font-size: 14px
 }
 
 .contract-people small {
@@ -726,7 +726,7 @@
 }
 
 .contract-inline-empty {
-  font-size: 12px;
+  font-size: 14px;
   color: #71869a;
   background: #f7f9fb;
   border-radius: 8px;
@@ -777,13 +777,13 @@
 }
 
 .contract-confirm strong {
-  font-size: 13px
+  font-size: 16px
 }
 
 .contract-confirm p {
   margin: 0;
   color: #725b4b;
-  font-size: 12px
+  font-size: 14px
 }
 
 .contract-confirm-actions {
@@ -795,7 +795,7 @@
 .contract-loading {
   padding: 35px 15px;
   color: #678197;
-  font-size: 13px;
+  font-size: 16px;
   text-align: center
 }
 
@@ -816,7 +816,7 @@
 }
 
 .contract-empty p {
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.5;
   margin: 0;
   max-width: 300px
@@ -968,13 +968,13 @@
 }
 
 .tn-contract-intro p {
-  font-size: 13px;
+  font-size: 16px;
   color: #72849a;
   margin: 0
 }
 
 .tn-contract-intro>strong {
-  font-size: 12px;
+  font-size: 14px;
   color: #24629a;
   background: #edf6fd;
   border-radius: 999px;
@@ -1064,7 +1064,7 @@
 }
 
 .tn-contract-facts dd {
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 750;
   margin: 5px 0 0
 }
@@ -1126,7 +1126,7 @@
 }
 
 .tn-contract-people li strong {
-  font-size: 12px
+  font-size: 14px
 }
 
 .tn-contract-people li small,
@@ -1139,7 +1139,7 @@
 .tn-contract-member-count {
   margin: 10px 0 0;
   color: #40556c;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
 }
 
@@ -1154,7 +1154,7 @@
   padding: 12px 14px;
   background: #f7f9fb;
   border-radius: 9px;
-  font-size: 12px
+  font-size: 14px
 }
 
 .tn-contract-note p {
@@ -1188,7 +1188,7 @@
 }
 
 .tn-contract-state p {
-  font-size: 12px;
+  font-size: 14px;
   max-width: 350px;
   line-height: 1.5;
   margin: 0

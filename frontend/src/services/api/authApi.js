@@ -42,3 +42,25 @@ export function changePassword(data) {
     body: data,
   });
 }
+
+export function requestChangePasswordOtp() {
+  return apiRequest("/api/auth/change-password/otp", {
+    method: "POST",
+  });
+}
+
+export function requestForgotPasswordOtp(email) {
+  return apiRequest("/api/auth/forgot-password/request", {
+    method: "POST",
+    body: { email },
+    auth: false,
+  });
+}
+
+export function resetPasswordWithOtp(data) {
+  return apiRequest("/api/auth/forgot-password/reset", {
+    method: "POST",
+    body: data,
+    auth: false,
+  });
+}

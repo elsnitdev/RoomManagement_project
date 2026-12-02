@@ -122,7 +122,8 @@ export function computeLedgerMetrics({ overview, contract, preview, monthly }) {
 
 export function buildSettlementChecklist({ overview, monthly, closeWithDebtMode }) {
   const status = overview?.contractStatus
-  const handedOver = status === 'PendingSettlement' || status === 'Terminated'
+  const isClosed = status === 'Terminated' || status === 'Expired'
+  const handedOver = status === 'PendingSettlement' || isClosed
   const missingPeriods = overview?.missingMonthlyPeriods || []
   const finalIssued = monthly?.status === 'Issued'
   const hasDraft = Boolean(overview?.hasDraftInvoices)
@@ -156,7 +157,7 @@ export function buildSettlementChecklist({ overview, monthly, closeWithDebtMode 
     },
     {
       label: 'Quyết toán tiền cọc & đóng hợp đồng',
-      done: status === 'Terminated',
+      done: isClosed,
       warn: false,
     },
   ]

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
+  ArrowUpDown,
   Calendar,
   CheckCircle2,
   CreditCard,
@@ -17,8 +18,14 @@ import {
   XCircle,
 } from "lucide-react";
 import { billingApi } from "../../services/api/billingApi";
+import { useNotFound } from "../../contexts/NotFoundContext";
+import { isNotFoundError } from "../../utils/isNotFoundError";
 import BillingPriorityBoard from "./BillingPriorityBoard";
-import InvoiceCodeBox, { invoiceTitle } from "./InvoiceCodeBox";
+import InvoiceCodeBox, {
+  invoiceTablePeriodLabel,
+  invoiceTablePeriodSubtext,
+  invoiceTitle,
+} from "./InvoiceCodeBox";
 import MoneyInput from "./MoneyInput";
 import OneOffInvoiceForm from "./OneOffInvoiceForm";
 import {
@@ -111,24 +118,39 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
   const [activeCreateModal, setActiveCreateModal] = useState(null);
   const [invoices, setInvoices] = useState([]);
   const [meta, setMeta] = useState(null);
+  const [listSort, setListSort] = useState("");
   const displayedInvoices = useMemo(() => {
+    let filtered = invoices;
     if (listStatus === "Unpaid") {
-      return invoices.filter(
+      filtered = invoices.filter(
         (item) =>
           ["Unpaid", "Partial", "Overdue"].includes(item.displayStatus) ||
           Number(item.amountDue) > 0,
       );
-    }
-    if (listStatus === "Overdue") {
-      return invoices.filter((item) => item.displayStatus === "Overdue");
-    }
-    if (listStatus === "Paid") {
-      return invoices.filter(
+    } else if (listStatus === "Overdue") {
+      filtered = invoices.filter((item) => item.displayStatus === "Overdue");
+    } else if (listStatus === "Paid") {
+      filtered = invoices.filter(
         (item) => item.displayStatus === "Paid" || Number(item.amountDue) <= 0,
       );
     }
-    return invoices;
-  }, [invoices, listStatus]);
+    if (!listSort) return filtered;
+    const periodKey = (item) =>
+      item.billingYear && item.billingMonth
+        ? item.billingYear * 100 + item.billingMonth
+        : null;
+    const dir = listSort === "period_asc" ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      const aKey = periodKey(a);
+      const bKey = periodKey(b);
+      if (aKey !== null && bKey !== null && aKey !== bKey) {
+        return (aKey - bKey) * dir;
+      }
+      if (aKey !== null && bKey === null) return -1;
+      if (aKey === null && bKey !== null) return 1;
+      return String(a.issueDate || "").localeCompare(String(b.issueDate || "")) * dir;
+    });
+  }, [invoices, listStatus, listSort]);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -860,7 +882,33 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
                   )}
                 </div>
 
-                {(roomId || listPeriod) && (
+                <div className={`bill-filter-item ${listSort ? "is-active" : ""}`}>
+                  <span className="bill-filter-item__icon" aria-hidden="true">
+                    <ArrowUpDown size={16} />
+                  </span>
+                  <select
+                    className="bill-filter-select"
+                    aria-label="Sắp xếp theo hóa đơn tháng"
+                    value={listSort}
+                    onChange={(event) => setListSort(event.target.value)}
+                  >
+                    <option value="">Sắp xếp: Mặc định</option>
+                    <option value="period_desc">Hóa đơn tháng: Mới nhất</option>
+                    <option value="period_asc">Hóa đơn tháng: Cũ nhất</option>
+                  </select>
+                  {listSort && (
+                    <button
+                      type="button"
+                      className="bill-filter-clear-btn"
+                      title="Bỏ sắp xếp"
+                      onClick={() => setListSort("")}
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
+                </div>
+
+                {(roomId || listPeriod || listSort) && (
                   <button
                     type="button"
                     className="bill-filter-reset-btn"
@@ -868,6 +916,7 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
                     onClick={() => {
                       setRoomId("");
                       setListPeriod("");
+                      setListSort("");
                       setPage(1);
                     }}
                   >
@@ -884,7 +933,7 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
                 <table className="bill-table">
                   <thead>
                     <tr>
-                      <th>Mã / Kỳ</th>
+                      <th>Kỳ hóa đơn</th>
                       <th>Phòng</th>
                       <th>Người thuê theo hợp đồng</th>
                       <th>Hạn thanh toán</th>
@@ -894,11 +943,13 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
                     </tr>
                   </thead>
                   <tbody>
-                    {displayedInvoices.map((item) => (
+                    {displayedInvoices.map((item) => {
+                      const periodSubtext = invoiceTablePeriodSubtext(item);
+                      return (
                       <tr key={item.id}>
                         <td>
-                          <strong>{item.code}</strong>
-                          <small>{monthLabel(item)}</small>
+                          <strong>{invoiceTablePeriodLabel(item)}</strong>
+                          {periodSubtext && <small>{periodSubtext}</small>}
                         </td>
                         <td>{roomName(item.roomId)}</td>
                         <td className="bill-tenant-cell">
@@ -938,7 +989,8 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
                           </button>
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -999,6 +1051,7 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
 }
 
 function InvoiceDetailPage({ invoiceId, navigate }) {
+  const { reportNotFound } = useNotFound();
   const [detail, setDetail] = useState(null);
   const [location, setLocation] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -1008,19 +1061,26 @@ function InvoiceDetailPage({ invoiceId, navigate }) {
   const [revision, setRevision] = useState(0);
   const [selectedAction, setSelectedAction] = useState("");
   const [pendingPayments, setPendingPayments] = useState(0);
+  const [hasPayments, setHasPayments] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
     billingApi
       .landlordPayments(invoiceId, controller.signal)
       .then((rows) => {
-        if (!controller.signal.aborted)
+        if (!controller.signal.aborted) {
+          const list = rows || [];
+          setHasPayments(list.length > 0);
           setPendingPayments(
-            (rows || []).filter((row) => row.status === "Pending").length,
+            list.filter((row) => row.status === "Pending").length,
           );
+        }
       })
       .catch(() => {
-        if (!controller.signal.aborted) setPendingPayments(0);
+        if (!controller.signal.aborted) {
+          setHasPayments(false);
+          setPendingPayments(0);
+        }
       });
     return () => controller.abort();
   }, [invoiceId, revision]);
@@ -1035,7 +1095,19 @@ function InvoiceDetailPage({ invoiceId, navigate }) {
         if (!controller.signal.aborted) setDetail(response);
       })
       .catch((cause) => {
-        if (!controller.signal.aborted) setError(errorOf(cause));
+        if (controller.signal.aborted) return;
+        if (isNotFoundError(cause)) {
+          reportNotFound({
+            title: "Không tìm thấy hóa đơn",
+            description:
+              cause?.message ||
+              "Hóa đơn không tồn tại, đã bị xóa hoặc bạn không có quyền truy cập.",
+            backLabel: "Về danh sách hóa đơn",
+            backPath: "landlord/billing",
+          });
+          return;
+        }
+        setError(errorOf(cause));
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -1103,6 +1175,12 @@ function InvoiceDetailPage({ invoiceId, navigate }) {
     location?.room.roomNumber || summary?.roomId?.slice(0, 8) || "—";
   const isOverdue = summary?.displayStatus === "Overdue";
   const isPaid = Boolean(metrics?.isIssued && metrics.amountDue <= 0);
+  const hasTransactions =
+    hasPayments ||
+    Number(summary?.totalPaid || 0) > 0 ||
+    Number(summary?.totalRefunded || 0) > 0 ||
+    Number(summary?.totalDepositApplied || 0) > 0 ||
+    (detail?.adjustments || []).length > 0;
 
   return (
     <div className="bill-page bill-page--detail">
@@ -1243,7 +1321,7 @@ function InvoiceDetailPage({ invoiceId, navigate }) {
                 </span>
               )}
             </div>
-            {!metrics.isCancelled && (
+            {!metrics.isCancelled && !hasTransactions && (
               <div className="bill-detail-actions__danger">
                 <button
                   type="button"

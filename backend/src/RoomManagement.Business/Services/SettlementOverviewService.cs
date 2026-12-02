@@ -59,6 +59,7 @@ public sealed class SettlementOverviewService(ContractService contracts, IInvoic
         }
         if (phase == "PrepareInvoice")
         {
+            actions.Add("RecordReading");
             if (final is null)
             {
                 actions.Add("CreateMonthlyInvoice");

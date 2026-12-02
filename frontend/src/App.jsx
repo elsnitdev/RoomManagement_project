@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bell,
   Building2,
@@ -20,6 +20,8 @@ import {
   Zap,
 } from "lucide-react";
 import { useAuth } from "./contexts/AuthContext";
+import { NotFoundContext } from "./contexts/NotFoundContext";
+import NotFoundPage from "./components/common/NotFoundPage";
 import Admin from "./Admin";
 import AdminUserReviews from "./components/AdminUserReviews";
 import { useApiQuery } from "./hooks/useApiQuery";
@@ -137,6 +139,58 @@ const titleMap = {
   requests: "Yêu cầu người thuê",
   profile: "Hồ sơ của tôi",
 };
+const PUBLIC_ROUTES = new Set([
+  "login",
+  "register",
+  "tenant-register",
+  "pending",
+  "verify-email",
+  "change-password",
+  "forgot-password",
+]);
+function getAllowedPages(routeRole, actualRole) {
+  if (routeRole === "admin") {
+    return new Set([
+      "overview",
+      "approvals",
+      "users",
+      "notifications",
+      "profile",
+      "services",
+      "identity",
+    ]);
+  }
+  if (routeRole === "tenant") {
+    return new Set([
+      "overview",
+      "room",
+      "billing",
+      "contracts",
+      "requests",
+      "notices",
+      "notifications",
+      "profile",
+    ]);
+  }
+  if (routeRole === "landlord") {
+    const pages = new Set([
+      "overview",
+      "properties",
+      "rooms",
+      "room",
+      "tenants",
+      "requests",
+      "notifications",
+      "contracts",
+      "billing",
+      "utilities",
+      "profile",
+    ]);
+    if (actualRole === "Landlord") pages.add("managers");
+    return pages;
+  }
+  return new Set();
+}
 const fromHash = () => window.location.hash.replace(/^#\/?/, "") || "login";
 
 export default function App() {
@@ -145,6 +199,14 @@ export default function App() {
   const [mobileNav, setMobileNav] = useState(false);
   const [toast, setToast] = useState("");
   const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const [resourceNotFound, setResourceNotFound] = useState(null);
+  const notFoundContextValue = useMemo(
+    () => ({
+      reportNotFound: (info) => setResourceNotFound(info || {}),
+      clearNotFound: () => setResourceNotFound(null),
+    }),
+    [],
+  );
   const reviewSummary = useApiQuery(
     "admin:reviews:summary",
     () => apiRequest("/api/admin/user-reviews/summary"),
@@ -169,6 +231,16 @@ export default function App() {
   const canAccess =
     isAuthenticated && !mustChangePassword && routeRole === userRoute;
   const isPublic = !protectedRoute;
+  const normalizedRoutePage = rawPage === "contract" ? "contracts" : rawPage;
+  const allowedPages = getAllowedPages(routeRole, user?.role);
+  const isUnknownPublicRoute = isPublic && !PUBLIC_ROUTES.has(route);
+  const isUnknownProtectedPage =
+    canAccess && Boolean(normalizedRoutePage) && !allowedPages.has(normalizedRoutePage);
+  const isNotFound =
+    isUnknownPublicRoute || isUnknownProtectedPage || Boolean(resourceNotFound);
+  useEffect(() => {
+    setResourceNotFound(null);
+  }, [route]);
   useEffect(() => {
     const onHash = () => {
       setRoute(fromHash());
@@ -179,6 +251,10 @@ export default function App() {
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
   useEffect(() => {
+    if (isNotFound) {
+      document.title = `${resourceNotFound?.title || "Không tìm thấy trang"} | Nhà Trọ Xanh`;
+      return;
+    }
     const [, rawRoutePage, detailId, section, action] = route.split("/");
     const page = rawRoutePage === "contract" ? "contracts" : rawRoutePage;
     const title =
@@ -203,9 +279,11 @@ export default function App() {
                     ? "Xác minh email"
                     : route === "change-password"
                       ? "Đổi mật khẩu tạm"
-                      : "Đăng nhập");
+                      : route === "forgot-password"
+                        ? "Quên mật khẩu"
+                        : "Đăng nhập");
     document.title = `${route.startsWith("tenant/room") ? "Chỗ ở của tôi" : title} | Nhà Trọ Xanh`;
-  }, [route]);
+  }, [route, isNotFound, resourceNotFound]);
   useEffect(() => {
     if (mustChangePassword && route !== "change-password") {
       window.location.hash = "/change-password";
@@ -262,6 +340,30 @@ export default function App() {
     notify("Đã đăng xuất.");
   }
   if (protectedRoute && !canAccess) return null;
+  if (isNotFound) {
+    const homePath = userRoute ? `${userRoute}/overview` : "login";
+    const homeLabel = userRoute ? "Về trang tổng quan" : "Về trang đăng nhập";
+    return (
+      <NotFoundPage
+        title={
+          resourceNotFound?.title ||
+          "Không tìm thấy trang"
+        }
+        description={
+          resourceNotFound?.description ||
+          "Đường dẫn bạn truy cập không tồn tại hoặc đã thay đổi."
+        }
+        backLabel={resourceNotFound?.backLabel || "Quay lại trang trước"}
+        homeLabel={homeLabel}
+        onBack={
+          resourceNotFound?.backPath
+            ? () => navigate(resourceNotFound.backPath)
+            : undefined
+        }
+        onHome={() => navigate(homePath)}
+      />
+    );
+  }
   if (isPublic)
     return (
       <>
@@ -294,6 +396,7 @@ export default function App() {
           : landlordNavGroups;
   const pendingApprovalCount = reviewSummary.data?.data?.pending || 0;
   return (
+    <NotFoundContext.Provider value={notFoundContextValue}>
     <div className="app-shell">
       {/* <button
         className="skip-link"
@@ -626,5 +729,6 @@ export default function App() {
         </div>
       )}
     </div>
+    </NotFoundContext.Provider>
   );
 }
