@@ -21,33 +21,73 @@ if (builder.Environment.IsDevelopment())
   builder.Logging.AddConsole();
   builder.Logging.AddDebug();
   builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
-  var localEnvPath = Path.Combine(builder.Environment.ContentRootPath, ".env");
-  if (File.Exists(localEnvPath))
-  {
-    var sendGridSettings = new Dictionary<string, string?>();
-    foreach (var line in File.ReadLines(localEnvPath))
-    {
-      var trimmed = line.Trim();
-      if (trimmed.Length == 0 || trimmed.StartsWith('#')) continue;
-      var separator = trimmed.IndexOf('=');
-      if (separator < 0) continue;
-      var key = trimmed[..separator].Trim();
-      if (key is not ("SendGrid__ApiKey" or "SendGrid__FromEmail" or "SendGrid__FromName")) continue;
-      var value = trimmed[(separator + 1)..].Trim();
-      if (value.Length >= 2 && ((value[0] == '"' && value[^1] == '"') ||
-                                (value[0] == '\'' && value[^1] == '\'')))
-        value = value[1..^1];
-      if (!string.IsNullOrWhiteSpace(value))
-        sendGridSettings[key.Replace("__", ":")] = value;
-    }
-    builder.Configuration.AddInMemoryCollection(sendGridSettings);
-  }
-  builder.Configuration.AddEnvironmentVariables();
 }
+
+var envFileCandidates = new[]
+{
+  Path.Combine(builder.Environment.ContentRootPath, ".env"),
+  Path.Combine(AppContext.BaseDirectory, ".env")
+}
+.Select(Path.GetFullPath)
+.Distinct(StringComparer.OrdinalIgnoreCase);
+
+foreach (var envPath in envFileCandidates)
+{
+  if (!File.Exists(envPath)) continue;
+  var envSettings = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+  foreach (var line in File.ReadLines(envPath))
+  {
+    var trimmed = line.Trim();
+    if (trimmed.Length == 0 || trimmed.StartsWith('#')) continue;
+    if (trimmed.StartsWith("export ", StringComparison.Ordinal))
+      trimmed = trimmed[7..].Trim();
+    var separator = trimmed.IndexOf('=');
+    if (separator <= 0) continue;
+    var key = trimmed[..separator].Trim();
+    if (string.IsNullOrWhiteSpace(key)) continue;
+    var value = trimmed[(separator + 1)..].Trim();
+    if (value.Length >= 2 && ((value[0] == '"' && value[^1] == '"') ||
+                              (value[0] == '\'' && value[^1] == '\'')))
+      value = value[1..^1];
+    envSettings[key.Replace("__", ":")] = value;
+  }
+  if (envSettings.Count > 0)
+    builder.Configuration.AddInMemoryCollection(envSettings);
+}
+builder.Configuration.AddEnvironmentVariables();
 
 builder.Services.AddRoomManagementData(builder.Configuration);
 builder.Services.AddRoomManagementBusiness();
 builder.Services.AddRoomManagementAuthentication(builder.Configuration);
+var corsArrayOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+var corsRawOrigins = builder.Configuration["Cors:AllowedOrigins"];
+var corsSplitOrigins = string.IsNullOrWhiteSpace(corsRawOrigins)
+    ? []
+    : corsRawOrigins.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+var allowedCorsOrigins = corsArrayOrigins
+    .Concat(corsSplitOrigins)
+    .Select(origin => origin.Trim().TrimEnd('/'))
+    .Where(origin => !string.IsNullOrWhiteSpace(origin))
+    .Distinct(StringComparer.OrdinalIgnoreCase)
+    .ToArray();
+builder.Services.AddCors(options =>
+{
+  options.AddPolicy("FrontendCors", policy =>
+  {
+    if (allowedCorsOrigins.Contains("*"))
+    {
+      policy.AllowAnyOrigin()
+          .AllowAnyHeader()
+          .AllowAnyMethod();
+    }
+    else if (allowedCorsOrigins.Length > 0)
+    {
+      policy.WithOrigins(allowedCorsOrigins)
+          .AllowAnyHeader()
+          .AllowAnyMethod();
+    }
+  });
+});
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentLandlord, AuthenticatedLandlord>();
 builder.Services.AddScoped<PropertyService>();
@@ -155,9 +195,11 @@ catch (Exception ex)
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+app.UseCors("FrontendCors");
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.MapGet("/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 app.MapControllers();
 app.Run();
 
