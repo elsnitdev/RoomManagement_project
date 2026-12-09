@@ -11,6 +11,7 @@ frontend/src/components/billing/invoiceDisplay.local.test.js
 frontend/src/services/api/uploadWithTimeout.local.test.js
 TestResults/
 # Dữ liệu và báo cáo từ các đợt kiểm thử thủ công cục bộ
+test-data/
 /backend/tests/RoomManagement.Tests/BillingUtilitiesApiReviewTests.cs
 /test-data/manual-november/
 /test-data/ui-review/
