@@ -463,6 +463,75 @@ public sealed class InvoiceStore : IInvoiceStore
         return new InvoiceAttention(rows.Select(x => new InvoiceSummaryResult(x.Invoice, Balance(x.Balance))).ToList(), pending);
     }
 
+    public async Task<MonthlyRevenueResult> GetMonthlyRevenueAsync(
+        Guid propertyId, string ownerId, short year, byte month, CancellationToken ct)
+    {
+        var periodStart = new DateOnly(year, month, 1);
+        var periodEnd = periodStart.AddMonths(1).AddDays(-1);
+        var rows = await (from invoice in OwnedInvoices(ownerId).AsNoTracking()
+                          join room in _db.Rooms.AsNoTracking() on invoice.RoomId equals room.Id
+                          join balance in _db.InvoiceBalances.AsNoTracking() on invoice.Id equals balance.InvoiceId
+                          where room.PropertyId == propertyId &&
+                              invoice.Status == InvoiceStatus.Issued &&
+                              invoice.InvoiceType != InvoiceType.Deposit &&
+                              ((invoice.InvoiceType == InvoiceType.Monthly &&
+                                invoice.BillingYear == year &&
+                                invoice.BillingMonth == month) ||
+                               (invoice.InvoiceType != InvoiceType.Monthly &&
+                                invoice.IssueDate >= periodStart &&
+                                invoice.IssueDate <= periodEnd))
+                          select new
+                          {
+                              invoice.InvoiceType,
+                              balance.EffectiveAmount,
+                              balance.TotalPaid,
+                              balance.TotalDepositApplied,
+                              balance.TotalRefunded,
+                              balance.RemainingAmount
+                          }).ToListAsync(ct);
+
+        decimal expected = 0m;
+        decimal collected = 0m;
+        decimal remaining = 0m;
+        decimal monthlyCollected = 0m;
+        decimal otherCollected = 0m;
+        int paidCount = 0;
+        int unpaidCount = 0;
+
+        foreach (var row in rows)
+        {
+            expected += row.EffectiveAmount;
+            var netCollected = Math.Max(0m, row.TotalPaid + row.TotalDepositApplied - row.TotalRefunded);
+            collected += netCollected;
+            if (row.InvoiceType == InvoiceType.Monthly)
+                monthlyCollected += netCollected;
+            else
+                otherCollected += netCollected;
+
+            if (row.RemainingAmount > 0m)
+            {
+                remaining += row.RemainingAmount;
+                unpaidCount += 1;
+            }
+            else
+            {
+                paidCount += 1;
+            }
+        }
+
+        return new MonthlyRevenueResult(
+            year,
+            month,
+            expected,
+            collected,
+            remaining,
+            monthlyCollected,
+            otherCollected,
+            rows.Count,
+            paidCount,
+            unpaidCount);
+    }
+
     public async Task<Invoice> ReplaceDraftItemsAsync(Guid invoiceId, string ownerId,
         IReadOnlyList<EditableInvoiceItem> replacements, CancellationToken ct)
     {

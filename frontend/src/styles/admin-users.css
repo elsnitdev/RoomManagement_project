@@ -696,7 +696,7 @@
 .admin-field select,
 .admin-field textarea {
   width: 100%;
-  min-height: 40px;
+  min-height: 30px;
   padding: 8px 12px;
   border: 1px solid #cbd5e1;
   border-radius: 8px;
@@ -1488,6 +1488,7 @@
 }
 
 @media (max-width: 640px) {
+
   .admin-ov-kpi-grid,
   .admin-ov-quick-actions {
     grid-template-columns: 1fr;

@@ -1,0 +1,161 @@
+.rm-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1300;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.48);
+  backdrop-filter: blur(3px);
+  animation: rm-confirm-fade 0.16s ease-out;
+}
+
+.rm-confirm-dialog {
+  width: min(440px, 100%);
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  box-shadow:
+    0 20px 45px rgba(15, 23, 42, 0.2),
+    0 4px 12px rgba(15, 23, 42, 0.08);
+  padding: 22px 24px 20px;
+  color: #0f172a;
+  animation: rm-confirm-pop 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.rm-confirm-dialog__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.rm-confirm-dialog__icon {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rm-confirm-dialog__icon--primary {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.rm-confirm-dialog__icon--warning {
+  background: #fffbeb;
+  color: #b45309;
+}
+
+.rm-confirm-dialog__icon--danger {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.rm-confirm-dialog__copy {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.rm-confirm-dialog__title {
+  margin: 0 0 6px;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: #0f172a;
+}
+
+.rm-confirm-dialog__message {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: #475569;
+  white-space: pre-line;
+}
+
+.rm-confirm-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.rm-confirm-dialog__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+.rm-confirm-dialog__btn:active {
+  transform: translateY(1px);
+}
+
+.rm-confirm-dialog__btn--cancel {
+  background: #ffffff;
+  color: #334155;
+  border-color: #cbd5e1;
+}
+
+.rm-confirm-dialog__btn--cancel:hover {
+  background: #f8fafc;
+  border-color: #94a3b8;
+}
+
+.rm-confirm-dialog__btn--primary {
+  background: #1d4ed8;
+  color: #ffffff;
+}
+
+.rm-confirm-dialog__btn--primary:hover {
+  background: #1e40af;
+}
+
+.rm-confirm-dialog__btn--warning {
+  background: #d97706;
+  color: #ffffff;
+}
+
+.rm-confirm-dialog__btn--warning:hover {
+  background: #b45309;
+}
+
+.rm-confirm-dialog__btn--danger {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.rm-confirm-dialog__btn--danger:hover {
+  background: #b91c1c;
+}
+
+@keyframes rm-confirm-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes rm-confirm-pop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}

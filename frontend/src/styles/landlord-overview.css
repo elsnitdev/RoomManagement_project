@@ -1206,3 +1206,244 @@
   }
 }
 
+
+
+/* Tầng 2.5: Doanh thu theo tháng */
+.lo-revenue-card {
+  display: grid;
+  gap: 16px;
+}
+
+.lo-revenue-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+}
+
+.lo-revenue-card__title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.lo-revenue-card__title h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: #243b53;
+}
+
+.lo-revenue-card__title p {
+  margin: 2px 0 0;
+  font-size: 13.5px;
+  color: #64748b;
+}
+
+.lo-revenue-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.lo-month-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  border: 1px solid #dce5ef;
+  background: #ffffff;
+  color: #243b53;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.lo-month-nav-btn:hover:not(:disabled) {
+  background: #f8fafc;
+  border-color: #94a3b8;
+}
+
+.lo-month-nav-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.lo-month-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 9px;
+  border: 1px solid #dce5ef;
+  background: #ffffff;
+  color: #2167aa;
+}
+
+.lo-month-picker input[type="month"] {
+  border: 0;
+  background: transparent;
+  color: #243b53;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  outline: none;
+  cursor: pointer;
+}
+
+.lo-month-reset-btn {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid #d5e5f6;
+  background: #eff6fd;
+  color: #2167aa;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.lo-month-reset-btn:hover:not(:disabled) {
+  background: #dbeafe;
+}
+
+.lo-revenue-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 13.5px;
+}
+
+.lo-revenue-loading {
+  margin: 8px 0;
+  color: #64748b;
+  font-size: 14px;
+}
+
+.lo-revenue-body {
+  display: grid;
+  gap: 14px;
+  transition: opacity 0.15s ease;
+}
+
+.lo-revenue-body.is-loading {
+  opacity: 0.6;
+}
+
+.lo-revenue-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.lo-revenue-stat {
+  display: grid;
+  gap: 6px;
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.lo-revenue-stat--collected {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+}
+
+.lo-revenue-stat__label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #475569;
+}
+
+.lo-revenue-stat__value {
+  font-size: 22px;
+  font-weight: 750;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+}
+
+.lo-revenue-stat--collected .lo-revenue-stat__value {
+  color: #047857;
+}
+
+.lo-revenue-stat__value--amber {
+  color: #b45309;
+}
+
+.lo-revenue-stat__sub {
+  font-size: 13px;
+  color: #64748b;
+}
+
+.lo-revenue-progress {
+  display: grid;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.lo-revenue-progress__bar {
+  height: 6px;
+  border-radius: 999px;
+  background: #dcfce7;
+  overflow: hidden;
+}
+
+.lo-revenue-progress__bar span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: #10b981;
+  transition: width 0.25s ease;
+}
+
+.lo-revenue-progress small {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #047857;
+}
+
+.lo-revenue-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #edf2f7;
+}
+
+.lo-revenue-breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  color: #475569;
+}
+
+.lo-revenue-breakdown strong {
+  color: #243b53;
+  font-variant-numeric: tabular-nums;
+}
+
+.lo-revenue-dot {
+  color: #cbd5e1;
+}
+
+@media (max-width: 900px) {
+  .lo-revenue-stats {
+    grid-template-columns: 1fr;
+  }
+}

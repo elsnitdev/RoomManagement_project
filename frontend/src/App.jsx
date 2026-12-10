@@ -609,6 +609,7 @@ export default function App() {
             <AdminUserReviews
               key={page + (roomId || "")}
               kind="approval"
+              initialId={roomId || null}
               notify={notify}
               onChange={reviewSummary.reload}
             />

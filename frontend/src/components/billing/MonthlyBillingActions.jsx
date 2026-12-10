@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { billingApi } from "../../services/api/billingApi";
+import { useConfirmDialog } from "../common/ConfirmDialog";
 
 const money = (value) => new Intl.NumberFormat("vi-VN", {
   style: "currency", currency: "VND", maximumFractionDigits: 2,
@@ -13,6 +14,7 @@ export default function MonthlyBillingActions({
   onChanged,
   onOpenInvoice,
 }) {
+  const { confirm, confirmDialog } = useConfirmDialog();
   const [busy, setBusy] = useState(false);
   const [reviews, setReviews] = useState({});
   const [selected, setSelected] = useState([]);
@@ -54,14 +56,32 @@ export default function MonthlyBillingActions({
     onChanged();
   }
 
-  function issue() {
-    if (!window.confirm(`Phát hành ${approved.length} hóa đơn đã chọn? Người thuê sẽ nhận được thông báo.`)) return;
+  async function issue() {
+    const ok = await confirm({
+      title: "Phát hành hóa đơn hàng loạt",
+      message: `Phát hành ${approved.length} hóa đơn đã chọn? Người thuê sẽ nhận được thông báo.`,
+      confirmLabel: "Phát hành",
+      tone: "primary",
+    });
+    if (!ok) return;
     const invoices = approved.map(({ invoiceId }) => ({ invoiceId, version: reviews[invoiceId].reviewVersion }));
     run(() => billingApi.issueMonth(propertyId, { ...period, invoices }), (results) => {
       setSelected([]);
       setReviews({});
       showResults(results, "Issued", "Đã phát hành");
     });
+  }
+
+  async function closeMonthAndCreateDrafts() {
+    const ok = await confirm({
+      title: "Chốt kỳ và tạo hóa đơn nháp",
+      message: `Chốt kỳ tháng ${billingMonth}/${year} và tạo hóa đơn nháp cho các phòng chưa có hóa đơn?`,
+      confirmLabel: "Chốt kỳ & tạo nháp",
+      tone: "primary",
+    });
+    if (!ok) return;
+    run(() => billingApi.closeMonth(propertyId, period),
+      (results) => showResults(results, "DraftCreated", "Đã tạo nháp"));
   }
 
   async function loadReviews() {
@@ -95,8 +115,7 @@ export default function MonthlyBillingActions({
       <div className="bill-actions">
         <button type="button" className="bill-button bill-button--primary"
           disabled={busy || loading || !month || !work.some((item) => !item.invoiceId)}
-          onClick={() => run(() => billingApi.closeMonth(propertyId, period),
-            (results) => showResults(results, "DraftCreated", "Đã tạo nháp"))}>
+          onClick={closeMonthAndCreateDrafts}>
           Chốt kỳ và tạo nháp
         </button>
       </div>
@@ -306,6 +325,7 @@ export default function MonthlyBillingActions({
           </div>
         </details>
       )}
+      {confirmDialog}
     </div>
   );
 }

@@ -15,8 +15,11 @@ public sealed class PaymentEvidenceService(ICurrentLandlord current, ILandlordSt
     {
         if (tenantUserId is not null)
         {
-            if (!string.IsNullOrWhiteSpace(tenantUserId) &&
-                await evidence.TenantOwnsPaymentAsync(paymentId, tenantUserId, ct))
+            var allowed = !string.IsNullOrWhiteSpace(tenantUserId) &&
+                (upload
+                    ? await evidence.TenantOwnsPaymentAsync(paymentId, tenantUserId, ct)
+                    : await evidence.TenantCanViewPaymentAsync(paymentId, tenantUserId, ct));
+            if (allowed)
                 return tenantUserId;
             throw PaymentNotFound();
         }
@@ -32,8 +35,7 @@ public sealed class PaymentEvidenceService(ICurrentLandlord current, ILandlordSt
     public async Task<IReadOnlyList<PaymentEvidence>> ListAsync(Guid paymentId, CancellationToken ct, string? tenantUserId = null)
     {
         await AuthorizeAsync(paymentId, tenantUserId, upload: false, ct);
-        var images = await evidence.ListAsync(paymentId, ct);
-        return tenantUserId is null ? images : images.Where(x => x.UploadedByUserId == tenantUserId).ToList();
+        return await evidence.ListAsync(paymentId, ct);
     }
 
     public async Task<PaymentEvidence> UploadAsync(Guid paymentId, Guid imageId, string fileName,
@@ -92,8 +94,7 @@ public sealed class PaymentEvidenceService(ICurrentLandlord current, ILandlordSt
     {
         await AuthorizeAsync(paymentId, tenantUserId, upload: false, ct);
         var image = await evidence.GetAsync(imageId, ct);
-        if (image is null || image.PaymentId != paymentId ||
-            (tenantUserId is not null && image.UploadedByUserId != tenantUserId))
+        if (image is null || image.PaymentId != paymentId)
             throw new BusinessException(BusinessErrorType.NotFound, "EVIDENCE_NOT_FOUND", "Không tìm thấy ảnh bằng chứng.");
         return (image, await storage.OpenReadAsync(image.BlobName, ct));
     }

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   Building2,
+  Calendar,
+  ChevronLeft,
   ChevronRight,
   Clock,
   CreditCard,
@@ -12,6 +14,7 @@ import {
   Plus,
   ReceiptText,
   RefreshCw,
+  TrendingUp,
   Wallet,
 } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
@@ -89,6 +92,23 @@ function getTodayIsoInVietnam() {
   }).format(new Date());
 }
 
+function getCurrentMonthInVietnam() {
+  return getTodayIsoInVietnam().slice(0, 7);
+}
+
+function shiftMonthValue(ym, delta) {
+  const [y, m] = String(ym || "").split("-").map(Number);
+  if (!y || !m) return getCurrentMonthInVietnam();
+  const next = new Date(Date.UTC(y, m - 1 + delta, 1));
+  return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+function formatMonthLabel(ym) {
+  const [y, m] = String(ym || "").split("-").map(Number);
+  if (!y || !m) return "";
+  return `Tháng ${String(m).padStart(2, "0")}/${y}`;
+}
+
 function daysUntil(dateStr, todayIso) {
   if (!dateStr) return null;
   const now = new Date(`${todayIso}T00:00:00`);
@@ -123,6 +143,12 @@ export default function LandlordOverview({
   const [loading, setLoading] = useState(true);
   const [fatalError, setFatalError] = useState("");
   const [reloadTick, setReloadTick] = useState(0);
+
+  const currentMonth = useMemo(() => getCurrentMonthInVietnam(), []);
+  const [revenueMonth, setRevenueMonth] = useState(() => getCurrentMonthInVietnam());
+  const [revenue, setRevenue] = useState(null);
+  const [revenueLoading, setRevenueLoading] = useState(false);
+  const [revenueError, setRevenueError] = useState("");
 
   const reload = useCallback(() => {
     setReloadTick((tick) => tick + 1);
@@ -264,6 +290,89 @@ export default function LandlordOverview({
     loadOverview();
     return () => controller.abort();
   }, [selectedProperty, reloadTick]);
+
+  useEffect(() => {
+    if (!data.properties.length) {
+      setRevenue(null);
+      setRevenueLoading(false);
+      setRevenueError("");
+      return;
+    }
+
+    const [year, month] = String(revenueMonth || "").split("-").map(Number);
+    if (!year || !month) return;
+
+    const hasSelected =
+      selectedProperty &&
+      selectedProperty !== "all" &&
+      data.properties.some((p) => p.id === selectedProperty);
+    const targetProperties = hasSelected
+      ? data.properties.filter((p) => p.id === selectedProperty)
+      : data.properties;
+
+    const controller = new AbortController();
+    const { signal } = controller;
+
+    async function loadMonthlyRevenue() {
+      setRevenueLoading(true);
+      setRevenueError("");
+      try {
+        const results = await Promise.allSettled(
+          targetProperties.map((prop) =>
+            billingApi.monthlyRevenue(prop.id, year, month, signal),
+          ),
+        );
+        if (signal.aborted) return;
+
+        const totals = {
+          year,
+          month,
+          expectedRevenue: 0,
+          collectedRevenue: 0,
+          remainingAmount: 0,
+          monthlyInvoiceCollected: 0,
+          otherInvoiceCollected: 0,
+          invoiceCount: 0,
+          paidCount: 0,
+          unpaidCount: 0,
+        };
+        let failedCount = 0;
+
+        results.forEach((res) => {
+          if (res.status === "fulfilled" && res.value) {
+            const r = res.value;
+            totals.expectedRevenue += Number(r.expectedRevenue) || 0;
+            totals.collectedRevenue += Number(r.collectedRevenue) || 0;
+            totals.remainingAmount += Number(r.remainingAmount) || 0;
+            totals.monthlyInvoiceCollected += Number(r.monthlyInvoiceCollected) || 0;
+            totals.otherInvoiceCollected += Number(r.otherInvoiceCollected) || 0;
+            totals.invoiceCount += Number(r.invoiceCount) || 0;
+            totals.paidCount += Number(r.paidCount) || 0;
+            totals.unpaidCount += Number(r.unpaidCount) || 0;
+          } else if (res.reason?.name !== "AbortError") {
+            failedCount += 1;
+          }
+        });
+
+        if (failedCount === results.length) {
+          setRevenueError("Không thể tải dữ liệu doanh thu của tháng này.");
+        } else {
+          setRevenue(totals);
+          if (failedCount > 0) {
+            setRevenueError("Một số khu trọ chưa tải được doanh thu.");
+          }
+        }
+      } catch (err) {
+        if (err?.name === "AbortError" || signal.aborted) return;
+        setRevenueError(err?.message || "Không thể tải dữ liệu doanh thu.");
+      } finally {
+        if (!signal.aborted) setRevenueLoading(false);
+      }
+    }
+
+    loadMonthlyRevenue();
+    return () => controller.abort();
+  }, [data.properties, selectedProperty, revenueMonth, reloadTick]);
 
   const metrics = useMemo(() => {
     const todayIso = getTodayIsoInVietnam();
@@ -694,6 +803,164 @@ export default function LandlordOverview({
             <ChevronRight size={15} aria-hidden="true" />
           </div>
         </button>
+      </section>
+
+      {/* Tầng 2.5 — Doanh thu theo tháng */}
+      <section className="lo-card lo-revenue-card" aria-label="Doanh thu theo tháng">
+        <div className="lo-revenue-card__head">
+          <div className="lo-revenue-card__title">
+            <span className="lo-kpi-icon lo-kpi-icon--green">
+              <TrendingUp size={19} aria-hidden="true" />
+            </span>
+            <div>
+              <h2>Doanh thu {formatMonthLabel(revenueMonth)}</h2>
+              <p>
+                {selectedProperty &&
+                selectedProperty !== "all" &&
+                data.properties.find((p) => p.id === selectedProperty)
+                  ? `Khu trọ ${data.properties.find((p) => p.id === selectedProperty).name}`
+                  : `Tổng hợp ${data.properties.length} khu trọ`}{" "}
+                · Tính theo hóa đơn đã phát hành (không gồm tiền cọc)
+              </p>
+            </div>
+          </div>
+
+          <div className="lo-revenue-controls">
+            <button
+              type="button"
+              className="lo-month-nav-btn"
+              title="Tháng trước"
+              aria-label="Xem tháng trước"
+              disabled={revenueLoading}
+              onClick={() => setRevenueMonth((cur) => shiftMonthValue(cur, -1))}
+            >
+              <ChevronLeft size={16} aria-hidden="true" />
+            </button>
+            <label className="lo-month-picker">
+              <Calendar size={15} aria-hidden="true" />
+              <span className="sr-only">Chọn tháng xem doanh thu</span>
+              <input
+                type="month"
+                value={revenueMonth}
+                disabled={revenueLoading}
+                onChange={(e) => {
+                  if (e.target.value) setRevenueMonth(e.target.value);
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              className="lo-month-nav-btn"
+              title="Tháng sau"
+              aria-label="Xem tháng sau"
+              disabled={revenueLoading}
+              onClick={() => setRevenueMonth((cur) => shiftMonthValue(cur, 1))}
+            >
+              <ChevronRight size={16} aria-hidden="true" />
+            </button>
+            {revenueMonth !== currentMonth && (
+              <button
+                type="button"
+                className="lo-month-reset-btn"
+                disabled={revenueLoading}
+                onClick={() => setRevenueMonth(currentMonth)}
+              >
+                Tháng hiện tại
+              </button>
+            )}
+          </div>
+        </div>
+
+        {revenueError && (
+          <p className="lo-revenue-error" role="alert">
+            <AlertCircle size={15} aria-hidden="true" />
+            <span>{revenueError}</span>
+          </p>
+        )}
+
+        {revenueLoading && !revenue ? (
+          <p className="lo-revenue-loading" role="status">
+            Đang tải doanh thu {formatMonthLabel(revenueMonth)}…
+          </p>
+        ) : (
+          <div className={`lo-revenue-body${revenueLoading ? " is-loading" : ""}`}>
+            {(() => {
+              const expected = revenue?.expectedRevenue || 0;
+              const collected = revenue?.collectedRevenue || 0;
+              const remaining = revenue?.remainingAmount || 0;
+              const rate =
+                expected > 0
+                  ? Math.min(100, Math.round((collected / expected) * 100))
+                  : 0;
+              return (
+                <>
+                  <div className="lo-revenue-stats">
+                    <div className="lo-revenue-stat lo-revenue-stat--collected">
+                      <span className="lo-revenue-stat__label">Thực thu trong tháng</span>
+                      <strong className="lo-revenue-stat__value">
+                        {formatCurrency(collected)}
+                      </strong>
+                      <div className="lo-revenue-progress">
+                        <div className="lo-revenue-progress__bar">
+                          <span style={{ width: `${rate}%` }} />
+                        </div>
+                        <small>Đạt {rate}% kế hoạch thu</small>
+                      </div>
+                    </div>
+
+                    <div className="lo-revenue-stat">
+                      <span className="lo-revenue-stat__label">Tổng hóa đơn phát hành</span>
+                      <strong className="lo-revenue-stat__value">
+                        {formatCurrency(expected)}
+                      </strong>
+                      <small className="lo-revenue-stat__sub">
+                        {revenue?.invoiceCount
+                          ? `${revenue.paidCount}/${revenue.invoiceCount} hóa đơn đã thu đủ`
+                          : "Chưa có hóa đơn phát hành trong tháng này"}
+                      </small>
+                    </div>
+
+                    <div className="lo-revenue-stat">
+                      <span className="lo-revenue-stat__label">Còn phải thu trong tháng</span>
+                      <strong
+                        className={`lo-revenue-stat__value${remaining > 0 ? " lo-revenue-stat__value--amber" : ""}`}
+                      >
+                        {formatCurrency(remaining)}
+                      </strong>
+                      <small className="lo-revenue-stat__sub">
+                        {revenue?.unpaidCount
+                          ? `${revenue.unpaidCount} hóa đơn chưa thu đủ`
+                          : "Đã hoàn tất thu trong tháng"}
+                      </small>
+                    </div>
+                  </div>
+
+                  <div className="lo-revenue-foot">
+                    <div className="lo-revenue-breakdown">
+                      <span>
+                        Hóa đơn định kỳ:{" "}
+                        <strong>{formatCurrency(revenue?.monthlyInvoiceCollected || 0)}</strong>
+                      </span>
+                      <span className="lo-revenue-dot" aria-hidden="true">·</span>
+                      <span>
+                        Phát sinh / khác:{" "}
+                        <strong>{formatCurrency(revenue?.otherInvoiceCollected || 0)}</strong>
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="lo-text-link"
+                      onClick={() => navigate("landlord/billing")}
+                    >
+                      Xem danh sách hóa đơn
+                      <ChevronRight size={15} aria-hidden="true" />
+                    </button>
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+        )}
       </section>
 
       {/* Tầng 3 — Khu vực Theo dõi & Hành động (Bento 2 cột) */}

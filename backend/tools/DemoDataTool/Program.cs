@@ -158,25 +158,33 @@ if (command == "seed")
     db.Properties.AddRange(
         new Property
         {
-            Id = property1Id, OwnerUserId = landlordId,
+            Id = property1Id,
+            OwnerUserId = landlordId,
             Name = "Nhà trọ An Bình - Bình Thạnh",
             City = "Thành phố Hồ Chí Minh",
             Ward = "Phường 15",
             StreetAddress = "123/45 Điện Biên Phủ",
             Address = "123/45 Điện Biên Phủ, Phường 15, Thành phố Hồ Chí Minh",
-            BankName = "Vietcombank", BankAccountNumber = "1012345678", BankAccountHolder = "TRAN MINH HOANG",
-            IsActive = true, CreatedAt = now
+            BankName = "Vietcombank",
+            BankAccountNumber = "1012345678",
+            BankAccountHolder = "TRAN MINH HOANG",
+            IsActive = true,
+            CreatedAt = now
         },
         new Property
         {
-            Id = property2Id, OwnerUserId = landlordId,
+            Id = property2Id,
+            OwnerUserId = landlordId,
             Name = "Chung cư mini Thảo Điền - Thủ Đức",
             City = "Thành phố Hồ Chí Minh",
             Ward = "Phường Thảo Điền",
             StreetAddress = "88 Quốc Hương",
             Address = "88 Quốc Hương, Phường Thảo Điền, Thành phố Hồ Chí Minh",
-            BankName = "Techcombank", BankAccountNumber = "19033445566", BankAccountHolder = "TRAN MINH HOANG",
-            IsActive = true, CreatedAt = now
+            BankName = "Techcombank",
+            BankAccountNumber = "19033445566",
+            BankAccountHolder = "TRAN MINH HOANG",
+            IsActive = true,
+            CreatedAt = now
         }
     );
 
@@ -234,15 +242,23 @@ if (command == "seed")
     db.ContractRulesVersions.AddRange(
         new ContractRulesVersion
         {
-            Id = rules1Id, PropertyId = property1Id, IsActive = true, VersionNumber = 1,
+            Id = rules1Id,
+            PropertyId = property1Id,
+            IsActive = true,
+            VersionNumber = 1,
             Content = "1. Giữ gìn vệ sinh chung.\n2. Không gây ồn ào sau 22h00.\n3. Thanh toán tiền phòng đúng hạn trước ngày 05 hàng tháng.\n4. Không tự ý khoan đục tường hoặc nuôi thú cưng khi chưa có sự đồng ý.",
-            CreatedByUserId = landlordId, CreatedAt = now
+            CreatedByUserId = landlordId,
+            CreatedAt = now
         },
         new ContractRulesVersion
         {
-            Id = rules2Id, PropertyId = property2Id, IsActive = true, VersionNumber = 1,
+            Id = rules2Id,
+            PropertyId = property2Id,
+            IsActive = true,
+            VersionNumber = 1,
             Content = "1. Tuân thủ quy định PCCC và ra vào bằng thẻ từ.\n2. Thanh toán đúng hạn trước ngày 05 hàng tháng.",
-            CreatedByUserId = landlordId, CreatedAt = now
+            CreatedByUserId = landlordId,
+            CreatedAt = now
         }
     );
 
@@ -268,51 +284,88 @@ if (command == "seed")
         // 0: P101 - Tenant A (Active, single)
         new Contract
         {
-            Id = contracts[0], ContractCode = "HD-AB-P101", RoomId = rooms[0],
-            StartDate = twoMonthsAgo, EndDate = twoMonthsAgo.AddMonths(12),
-            MonthlyRent = 3_200_000, DepositAmount = 3_200_000, PaymentDueDay = 5,
-            Status = ContractStatus.Active, CreatedAt = now,
-            OperatorConfirmedByUserId = managerId, OperatorConfirmedAt = now
+            Id = contracts[0],
+            ContractCode = "HD-AB-P101",
+            RoomId = rooms[0],
+            StartDate = twoMonthsAgo,
+            EndDate = twoMonthsAgo.AddMonths(12),
+            MonthlyRent = 3_200_000,
+            DepositAmount = 3_200_000,
+            PaymentDueDay = 5,
+            Status = ContractStatus.Active,
+            CreatedAt = now,
+            OperatorConfirmedByUserId = managerId,
+            OperatorConfirmedAt = now
         },
         // 1: P102 - Tenant B (Active, single, has paid + pending payment)
         new Contract
         {
-            Id = contracts[1], ContractCode = "HD-AB-P102", RoomId = rooms[1],
-            StartDate = twoMonthsAgo, EndDate = twoMonthsAgo.AddMonths(12),
-            MonthlyRent = 3_000_000, DepositAmount = 3_000_000, PaymentDueDay = 5,
-            Status = ContractStatus.Active, CreatedAt = now,
-            OperatorConfirmedByUserId = landlordId, OperatorConfirmedAt = now
+            Id = contracts[1],
+            ContractCode = "HD-AB-P102",
+            RoomId = rooms[1],
+            StartDate = twoMonthsAgo,
+            EndDate = twoMonthsAgo.AddMonths(12),
+            MonthlyRent = 3_000_000,
+            DepositAmount = 3_000_000,
+            PaymentDueDay = 5,
+            Status = ContractStatus.Active,
+            CreatedAt = now,
+            OperatorConfirmedByUserId = landlordId,
+            OperatorConfirmedAt = now
         },
         // 2: P103 - CoTenancy 3 người (Tenant C đại diện, E, F) - Active, chưa có hóa đơn kỳ này
         new Contract
         {
-            Id = contracts[2], ContractCode = "HD-AB-P103", RoomId = rooms[2],
-            StartDate = previousMonth, EndDate = previousMonth.AddMonths(12),
-            MonthlyRent = 4_500_000, DepositAmount = 4_500_000, PaymentDueDay = 5,
+            Id = contracts[2],
+            ContractCode = "HD-AB-P103",
+            RoomId = rooms[2],
+            StartDate = previousMonth,
+            EndDate = previousMonth.AddMonths(12),
+            MonthlyRent = 4_500_000,
+            DepositAmount = 4_500_000,
+            PaymentDueDay = 5,
             TenancyMode = ContractTenancyMode.CoTenancy,
-            Status = ContractStatus.Active, CreatedAt = now,
-            OperatorConfirmedByUserId = managerId, OperatorConfirmedAt = now
+            Status = ContractStatus.Active,
+            CreatedAt = now,
+            OperatorConfirmedByUserId = managerId,
+            OperatorConfirmedAt = now
         },
         // 3: P104 - PendingTenantConfirmation (Tenant D xem & xác nhận hợp đồng + nội quy)
         new Contract
         {
-            Id = contracts[3], ContractCode = "HD-AB-P104", RoomId = rooms[3],
-            StartDate = first, EndDate = first.AddMonths(12),
-            MonthlyRent = 2_800_000, DepositAmount = 2_800_000, PaymentDueDay = 5,
+            Id = contracts[3],
+            ContractCode = "HD-AB-P104",
+            RoomId = rooms[3],
+            StartDate = first,
+            EndDate = first.AddMonths(12),
+            MonthlyRent = 2_800_000,
+            DepositAmount = 2_800_000,
+            PaymentDueDay = 5,
             Status = ContractStatus.PendingTenantConfirmation,
-            OfferVersion = 1, OfferTermsHash = p104Hash, OfferSnapshotJson = p104Snapshot,
-            OfferRulesVersionId = rules1Id, OfferSentAt = now, OfferSentByUserId = managerId,
+            OfferVersion = 1,
+            OfferTermsHash = p104Hash,
+            OfferSnapshotJson = p104Snapshot,
+            OfferRulesVersionId = rules1Id,
+            OfferSentAt = now,
+            OfferSentByUserId = managerId,
             Note = "Hợp đồng thuê 12 tháng, đã bao gồm nội quy khu trọ.",
             CreatedAt = now
         },
         // 4: TD-201 - Property 2 (Tenant H) - Chỉ Landlord thấy
         new Contract
         {
-            Id = contracts[4], ContractCode = "HD-TD-201", RoomId = rooms[5],
-            StartDate = previousMonth, EndDate = previousMonth.AddMonths(12),
-            MonthlyRent = 5_500_000, DepositAmount = 5_500_000, PaymentDueDay = 5,
-            Status = ContractStatus.Active, CreatedAt = now,
-            OperatorConfirmedByUserId = landlordId, OperatorConfirmedAt = now
+            Id = contracts[4],
+            ContractCode = "HD-TD-201",
+            RoomId = rooms[5],
+            StartDate = previousMonth,
+            EndDate = previousMonth.AddMonths(12),
+            MonthlyRent = 5_500_000,
+            DepositAmount = 5_500_000,
+            PaymentDueDay = 5,
+            Status = ContractStatus.Active,
+            CreatedAt = now,
+            OperatorConfirmedByUserId = landlordId,
+            OperatorConfirmedAt = now
         }
     );
 
@@ -331,17 +384,29 @@ if (command == "seed")
 
     db.ContractOfferEvents.Add(new ContractOfferEvent
     {
-        Id = Guid.NewGuid(), ContractId = contracts[3], OfferVersion = 1, Action = "Sent",
-        TermsHash = p104Hash, RulesVersionId = rules1Id, SnapshotJson = p104Snapshot,
-        ActorUserId = managerId, CreatedAt = now
+        Id = Guid.NewGuid(),
+        ContractId = contracts[3],
+        OfferVersion = 1,
+        Action = "Sent",
+        TermsHash = p104Hash,
+        RulesVersionId = rules1Id,
+        SnapshotJson = p104Snapshot,
+        ActorUserId = managerId,
+        CreatedAt = now
     });
 
     db.UserNotifications.Add(new UserNotification
     {
-        Id = Guid.NewGuid(), UserId = tenantDId, Type = "ContractOfferSent",
+        Id = Guid.NewGuid(),
+        UserId = tenantDId,
+        Type = "ContractOfferSent",
         Title = "Đề nghị hợp đồng mới",
         Message = "Bạn nhận được đề nghị hợp đồng HD-AB-P104 (phiên bản 1) cho phòng P104. Vui lòng xem và xác nhận.",
-        ContractId = contracts[3], PropertyId = property1Id, ActorUserId = managerId, IsRead = false, CreatedAt = now
+        ContractId = contracts[3],
+        PropertyId = property1Id,
+        ActorUserId = managerId,
+        IsRead = false,
+        CreatedAt = now
     });
 
     // Utility rates for both properties
@@ -351,10 +416,13 @@ if (command == "seed")
         {
             db.UtilityRates.Add(new UtilityRate
             {
-                Id = Guid.NewGuid(), PropertyId = pid, UtilityType = type,
+                Id = Guid.NewGuid(),
+                PropertyId = pid,
+                UtilityType = type,
                 UnitPrice = type == UtilityType.Electricity ? 3_500 : 15_000,
                 Unit = type == UtilityType.Electricity ? "kWh" : "m³",
-                EffectiveFrom = twoMonthsAgo, CreatedAt = now
+                EffectiveFrom = twoMonthsAgo,
+                CreatedAt = now
             });
         }
     }
@@ -421,17 +489,30 @@ if (command == "seed")
     db.Payments.AddRange(
         new Payment
         {
-            Id = Guid.NewGuid(), InvoiceId = invoiceP102Old, SubmittedByUserId = tenantBId,
-            ClaimedAmount = 3_375_000, VerifiedAmount = 3_375_000, PaymentMethod = PaymentMethod.BankTransfer,
-            Status = PaymentStatus.Success, PaidAt = now.AddDays(-25), VerifiedAt = now.AddDays(-24), VerifiedByUserId = landlordId,
-            IdempotencyKey = $"rm-demo-p102-paid-{twoMonthsAgo:yyyyMM}", CreatedAt = now.AddDays(-25)
+            Id = Guid.NewGuid(),
+            InvoiceId = invoiceP102Old,
+            SubmittedByUserId = tenantBId,
+            ClaimedAmount = 3_375_000,
+            VerifiedAmount = 3_375_000,
+            PaymentMethod = PaymentMethod.BankTransfer,
+            Status = PaymentStatus.Success,
+            PaidAt = now.AddDays(-25),
+            VerifiedAt = now.AddDays(-24),
+            VerifiedByUserId = landlordId,
+            IdempotencyKey = $"rm-demo-p102-paid-{twoMonthsAgo:yyyyMM}",
+            CreatedAt = now.AddDays(-25)
         },
         new Payment
         {
-            Id = Guid.NewGuid(), InvoiceId = invoiceP102New, SubmittedByUserId = tenantBId,
-            ClaimedAmount = 3_410_000, PaymentMethod = PaymentMethod.BankTransfer,
-            Status = PaymentStatus.Pending, PaidAt = now,
-            IdempotencyKey = $"rm-demo-p102-pending-{previousMonth:yyyyMM}", CreatedAt = now
+            Id = Guid.NewGuid(),
+            InvoiceId = invoiceP102New,
+            SubmittedByUserId = tenantBId,
+            ClaimedAmount = 3_410_000,
+            PaymentMethod = PaymentMethod.BankTransfer,
+            Status = PaymentStatus.Pending,
+            PaidAt = now,
+            IdempotencyKey = $"rm-demo-p102-pending-{previousMonth:yyyyMM}",
+            CreatedAt = now
         }
     );
 

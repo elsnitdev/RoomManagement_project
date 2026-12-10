@@ -28,6 +28,7 @@ import InvoiceCodeBox, {
 } from "./InvoiceCodeBox";
 import MoneyInput from "./MoneyInput";
 import OneOffInvoiceForm from "./OneOffInvoiceForm";
+import { useConfirmDialog } from "../common/ConfirmDialog";
 import {
   DraftItemsEditor,
   InvoiceAdjustmentEditor,
@@ -89,7 +90,12 @@ export default function LandlordBilling({
   );
 }
 
-function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, navigate }) {
+function LandlordBillingList({
+  initialPropertyId,
+  initialRoomId,
+  initialStatus,
+  navigate,
+}) {
   const [properties, setProperties] = useState([]);
   const [propertyId, setPropertyId] = useState(initialPropertyId || "");
   const [rooms, setRooms] = useState([]);
@@ -148,17 +154,22 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
       }
       if (aKey !== null && bKey === null) return -1;
       if (aKey === null && bKey !== null) return 1;
-      return String(a.issueDate || "").localeCompare(String(b.issueDate || "")) * dir;
+      return (
+        String(a.issueDate || "").localeCompare(String(b.issueDate || "")) * dir
+      );
     });
   }, [invoices, listStatus, listSort]);
+  const { confirm, confirmDialog } = useConfirmDialog();
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [revision, setRevision] = useState(0);
-  const needsContracts = displayedInvoices.length > 0 ||
-    activeCreateModal === "monthly" || activeCreateModal === "oneoff";
+  const needsContracts =
+    displayedInvoices.length > 0 ||
+    activeCreateModal === "monthly" ||
+    activeCreateModal === "oneoff";
   const contractsLoaded = contractLookup?.propertyId === propertyId;
   const contracts = contractsLoaded ? contractLookup.rows : [];
   const contractError = contractsLoaded ? contractLookup.error : "";
@@ -166,7 +177,9 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
   useEffect(() => {
     if (!initialRoomId && !initialStatus) return;
     const timer = setTimeout(() => {
-      document.getElementById("bill-invoices-list")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      document
+        .getElementById("bill-invoices-list")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
     }, 80);
     return () => clearTimeout(timer);
   }, [initialRoomId, initialStatus]);
@@ -197,7 +210,8 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
     setLookupError("");
     if (!propertyId) return;
     const controller = new AbortController();
-    billingApi.rooms(propertyId, controller.signal)
+    billingApi
+      .rooms(propertyId, controller.signal)
       .then(({ data }) => {
         if (!controller.signal.aborted) setRooms(data || []);
       })
@@ -209,12 +223,15 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
   useEffect(() => {
     if (!propertyId || !needsContracts || contractsLoaded) return;
     const controller = new AbortController();
-    billingApi.contracts(propertyId, controller.signal)
+    billingApi
+      .contracts(propertyId, controller.signal)
       .then(({ data }) => {
-        if (!controller.signal.aborted) setContractLookup({ propertyId, rows: data || [] });
+        if (!controller.signal.aborted)
+          setContractLookup({ propertyId, rows: data || [] });
       })
       .catch((cause) => {
-        if (!controller.signal.aborted) setContractLookup({ propertyId, rows: [], error: errorOf(cause) });
+        if (!controller.signal.aborted)
+          setContractLookup({ propertyId, rows: [], error: errorOf(cause) });
       });
     return () => controller.abort();
   }, [propertyId, needsContracts, contractsLoaded]);
@@ -227,22 +244,17 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
     const controller = new AbortController();
     setLoading(true);
     setError("");
-    billingApi.invoices(
-        propertyId,
-        page,
-        controller.signal,
-        roomId || undefined,
-        {
-          status:
-            listStatus === "Unpaid" ||
-            listStatus === "Overdue" ||
-            listStatus === "Paid"
-              ? "Issued"
-              : listStatus || undefined,
-          year: listPeriod ? Number(listPeriod.slice(0, 4)) : undefined,
-          month: listPeriod ? Number(listPeriod.slice(5, 7)) : undefined,
-        },
-      )
+    billingApi
+      .invoices(propertyId, page, controller.signal, roomId || undefined, {
+        status:
+          listStatus === "Unpaid" ||
+          listStatus === "Overdue" ||
+          listStatus === "Paid"
+            ? "Issued"
+            : listStatus || undefined,
+        year: listPeriod ? Number(listPeriod.slice(0, 4)) : undefined,
+        month: listPeriod ? Number(listPeriod.slice(5, 7)) : undefined,
+      })
       .then((invoiceResponse) => {
         if (controller.signal.aborted) return;
         setInvoices(invoiceResponse.data || []);
@@ -331,13 +343,7 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
     return () => controller.abort();
   }, [propertyId, revision]);
   useEffect(() => {
-    if (
-      !previewRequested ||
-      !propertyId ||
-      !contractId ||
-      !month
-    )
-      return;
+    if (!previewRequested || !propertyId || !contractId || !month) return;
     const [year, billingMonth] = month.split("-").map(Number);
     billingApi
       .preview(propertyId, {
@@ -413,9 +419,16 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
     contracts.find((contract) => contract.id === contractId)?.tenants;
   const contractLoadError = contractError && (
     <div>
-      <p className="bill-error" role="alert">Không tải được hợp đồng. {contractError}</p>
-      <button className="bill-button bill-button--secondary" type="button"
-        onClick={() => setContractLookup(null)}>Thử tải hợp đồng lại</button>
+      <p className="bill-error" role="alert">
+        Không tải được hợp đồng. {contractError}
+      </p>
+      <button
+        className="bill-button bill-button--secondary"
+        type="button"
+        onClick={() => setContractLookup(null)}
+      >
+        Thử tải hợp đồng lại
+      </button>
     </div>
   );
   function openWorkItem(item) {
@@ -424,9 +437,12 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
       return;
     }
     if (item.status === "MissingInputs" || item.status === "NeedsAttention") {
-      const missingMeter = item.missingInputs?.some((input) =>
-        input === "ElectricityReading" || input === "WaterReading");
-      navigate(`landlord/utilities/${propertyId}/${missingMeter ? `meters/${month}` : `inputs/${item.roomId}`}`);
+      const missingMeter = item.missingInputs?.some(
+        (input) => input === "ElectricityReading" || input === "WaterReading",
+      );
+      navigate(
+        `landlord/utilities/${propertyId}/${missingMeter ? `meters/${month}` : `inputs/${item.roomId}`}`,
+      );
       return;
     }
     setRoomId(item.roomId);
@@ -442,9 +458,7 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
         <div>
           <span>QUẢN LÝ THU TIỀN</span>
           <h1>Hóa đơn</h1>
-          <p>
-            Lập, phát hành và theo dõi thanh toán hóa đơn của người thuê.
-          </p>
+          <p>Lập, phát hành và theo dõi thanh toán hóa đơn của người thuê.</p>
         </div>
         <label>
           Khu trọ
@@ -508,21 +522,24 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
                 <FilePlus size={18} />
               </div>
               <div>
-                <span className="bill-quick-bar__title">Lập hóa đơn thủ công</span>
+                <span className="bill-quick-bar__title">
+                  Lập hóa đơn thủ công
+                </span>
                 <p className="bill-quick-bar__subtitle">
-                  Tạo hóa đơn tháng riêng lẻ, xem hóa đơn tiền cọc hoặc các khoản chi phí phát sinh
+                  Tạo hóa đơn tháng riêng lẻ, xem hóa đơn tiền cọc hoặc các
+                  khoản chi phí phát sinh
                 </p>
               </div>
             </div>
             <div className="bill-quick-bar__buttons">
-              <button
+              {/* <button
                 type="button"
                 className="bill-button bill-button--secondary bill-btn-compact"
                 onClick={() => setActiveCreateModal("monthly")}
               >
                 <Calendar size={14} />
                 <span>Hóa đơn tháng</span>
-              </button>
+              </button> */}
               <button
                 type="button"
                 className="bill-button bill-button--secondary bill-btn-compact"
@@ -553,11 +570,14 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
             >
               <div className="bill-modal-content">
                 <p className="bill-modal-desc">
-                  Hợp đồng đang hoạt động hoặc chờ tất toán có thể lập hóa đơn tháng.
-                  Hợp đồng chờ tất toán chỉ được lập kỳ bàn giao.
+                  Hợp đồng đang hoạt động hoặc chờ tất toán có thể lập hóa đơn
+                  tháng. Hợp đồng chờ tất toán chỉ được lập kỳ bàn giao.
                 </p>
                 {contractLoadError}
-                <div className="bill-form bill-form--inline" style={{ marginTop: "12px" }}>
+                <div
+                  className="bill-form bill-form--inline"
+                  style={{ marginTop: "12px" }}
+                >
                   <label>
                     Hợp đồng
                     <select
@@ -576,7 +596,11 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
                         setPreview(null);
                       }}
                     >
-                      <option value="">{contractsLoaded ? "Chọn hợp đồng" : "Đang tải hợp đồng…"}</option>
+                      <option value="">
+                        {contractsLoaded
+                          ? "Chọn hợp đồng"
+                          : "Đang tải hợp đồng…"}
+                      </option>
                       {activeContracts.map((item) => (
                         <option key={item.id} value={item.id}>
                           {item.contractCode} · Phòng {roomName(item.roomId)}
@@ -672,10 +696,20 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
                       className="bill-button"
                       type="button"
                       disabled={busy}
-                      onClick={() =>
+                      onClick={async () => {
+                        const ok = await confirm({
+                          title: "Tạo bản nháp hóa đơn",
+                          message: `Tạo bản nháp hóa đơn kỳ ${preview.month}/${preview.year} với tổng cộng ${money(preview.totalAmount)}?`,
+                          confirmLabel: "Tạo bản nháp",
+                          tone: "primary",
+                        });
+                        if (!ok) return;
                         action(
                           () =>
-                            billingApi.createMonthly(propertyId, { ...monthlyPayload, previewVersion: preview.version }),
+                            billingApi.createMonthly(propertyId, {
+                              ...monthlyPayload,
+                              previewVersion: preview.version,
+                            }),
                           "Đã tạo hóa đơn nháp.",
                           (result) => {
                             setPreview(null);
@@ -683,8 +717,8 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
                             setRevision((value) => value + 1);
                             navigate(`landlord/billing/${result.id}`);
                           },
-                        )
-                      }
+                        );
+                      }}
                     >
                       Tạo bản nháp
                     </button>
@@ -692,9 +726,17 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
                 )}
                 {!preview && (
                   <p className="bill-hint" style={{ marginTop: "12px" }}>
-                    Cần có giá điện nước và chỉ số của cả điện, nước cho kỳ này.
-                    {" "}<a href={`#/landlord/utilities/${propertyId}/inputs`}>Kiểm tra đơn giá</a>
-                    {" hoặc "}<a href={`#/landlord/utilities/${propertyId}/meters/${month}`}>ghi chỉ số</a>.
+                    Cần có giá điện nước và chỉ số của cả điện, nước cho kỳ này.{" "}
+                    <a href={`#/landlord/utilities/${propertyId}/inputs`}>
+                      Kiểm tra đơn giá
+                    </a>
+                    {" hoặc "}
+                    <a
+                      href={`#/landlord/utilities/${propertyId}/meters/${month}`}
+                    >
+                      ghi chỉ số
+                    </a>
+                    .
                   </p>
                 )}
               </div>
@@ -709,9 +751,9 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
             >
               <div className="bill-modal-content">
                 <p className="bill-modal-desc">
-                  Hợp đồng mới có tiền cọc sẽ tự động phát hành hóa đơn. Với hợp đồng
-                  cũ chưa có hóa đơn cọc, mở chi tiết hợp đồng để tạo bản nháp và
-                  kiểm tra trước khi phát hành.
+                  Hợp đồng mới có tiền cọc sẽ tự động phát hành hóa đơn. Với hợp
+                  đồng cũ chưa có hóa đơn cọc, mở chi tiết hợp đồng để tạo bản
+                  nháp và kiểm tra trước khi phát hành.
                 </p>
                 <div className="bill-actions" style={{ marginTop: "18px" }}>
                   <button
@@ -749,18 +791,24 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
                 <p className="bill-modal-desc" style={{ marginBottom: "14px" }}>
                   Thu phí sửa chữa hoặc khoản phát sinh ngoài hóa đơn tháng.
                 </p>
-                {contractError ? contractLoadError : !contractsLoaded ? <p role="status">Đang tải hợp đồng…</p> : <OneOffInvoiceForm
-                  propertyId={propertyId}
-                  properties={properties}
-                  rooms={rooms}
-                  contracts={contracts}
-                  roomName={roomName}
-                  onCreated={(result) => {
-                    setActiveCreateModal(null);
-                    setRevision((value) => value + 1);
-                    navigate(`landlord/billing/${result.id}`);
-                  }}
-                />}
+                {contractError ? (
+                  contractLoadError
+                ) : !contractsLoaded ? (
+                  <p role="status">Đang tải hợp đồng…</p>
+                ) : (
+                  <OneOffInvoiceForm
+                    propertyId={propertyId}
+                    properties={properties}
+                    rooms={rooms}
+                    contracts={contracts}
+                    roomName={roomName}
+                    onCreated={(result) => {
+                      setActiveCreateModal(null);
+                      setRevision((value) => value + 1);
+                      navigate(`landlord/billing/${result.id}`);
+                    }}
+                  />
+                )}
               </div>
             </InvoiceActionDialog>
           )}
@@ -771,9 +819,14 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
                 <h2>Danh sách hóa đơn</h2>
                 <p>
                   {roomId ? (
-                    <>Đang xem hóa đơn <strong>Phòng {roomName(roomId)}</strong>{listPeriod ? ` · Kỳ ${listPeriod}` : ""}.</>
+                    <>
+                      Đang xem hóa đơn <strong>Phòng {roomName(roomId)}</strong>
+                      {listPeriod ? ` · Kỳ ${listPeriod}` : ""}.
+                    </>
                   ) : listPeriod ? (
-                    <>Đang lọc hóa đơn trong kỳ <strong>{listPeriod}</strong>.</>
+                    <>
+                      Đang lọc hóa đơn trong kỳ <strong>{listPeriod}</strong>.
+                    </>
                   ) : (
                     "Theo dõi tình trạng thanh toán, phát hành và công nợ của các phòng"
                   )}
@@ -817,7 +870,9 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
 
               {/* Bộ chọn phòng và kỳ tháng */}
               <div className="bill-filter-controls">
-                <div className={`bill-filter-item ${roomId ? "is-active" : ""}`}>
+                <div
+                  className={`bill-filter-item ${roomId ? "is-active" : ""}`}
+                >
                   <span className="bill-filter-item__icon" aria-hidden="true">
                     <DoorOpen size={16} />
                   </span>
@@ -853,7 +908,9 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
                   )}
                 </div>
 
-                <div className={`bill-filter-item ${listPeriod ? "is-active" : ""}`}>
+                <div
+                  className={`bill-filter-item ${listPeriod ? "is-active" : ""}`}
+                >
                   <span className="bill-filter-item__icon" aria-hidden="true">
                     <Calendar size={16} />
                   </span>
@@ -882,7 +939,9 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
                   )}
                 </div>
 
-                <div className={`bill-filter-item ${listSort ? "is-active" : ""}`}>
+                <div
+                  className={`bill-filter-item ${listSort ? "is-active" : ""}`}
+                >
                   <span className="bill-filter-item__icon" aria-hidden="true">
                     <ArrowUpDown size={16} />
                   </span>
@@ -946,49 +1005,52 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
                     {displayedInvoices.map((item) => {
                       const periodSubtext = invoiceTablePeriodSubtext(item);
                       return (
-                      <tr key={item.id}>
-                        <td>
-                          <strong>{invoiceTablePeriodLabel(item)}</strong>
-                          {periodSubtext && <small>{periodSubtext}</small>}
-                        </td>
-                        <td>{roomName(item.roomId)}</td>
-                        <td className="bill-tenant-cell">
-                          {tenantsFor(item.contractId)
-                            ?.map((tenant) => tenant.fullName)
-                            .filter(Boolean)
-                            .join(", ") || (contractsLoaded ? "Chưa có thông tin" : "Đang tải…")}
-                        </td>
-                        <td>{item.dueDate}</td>
-                        <td>
-                          <span
-                            className="bill-payment-status"
-                            data-status={item.displayStatus}
-                          >
-                            {statusLabel[item.displayStatus] ||
-                              item.displayStatus}
-                          </span>
-                        </td>
-                        <td>
-                          <strong className="bill-amount-tabular">
-                            {money(
-                              item.status === "Draft"
-                                ? item.baseTotal
-                                : item.amountDue,
-                            )}
-                          </strong>
-                        </td>
-                        <td style={{ textAlign: "right" }}>
-                          <button
-                            className="bill-button bill-button--ghost bill-btn-compact"
-                            type="button"
-                            onClick={() =>
-                              navigate(`landlord/billing/${item.id}`)
-                            }
-                          >
-                            Chi tiết
-                          </button>
-                        </td>
-                      </tr>
+                        <tr key={item.id}>
+                          <td>
+                            <strong>{invoiceTablePeriodLabel(item)}</strong>
+                            {periodSubtext && <small>{periodSubtext}</small>}
+                          </td>
+                          <td>{roomName(item.roomId)}</td>
+                          <td className="bill-tenant-cell">
+                            {tenantsFor(item.contractId)
+                              ?.map((tenant) => tenant.fullName)
+                              .filter(Boolean)
+                              .join(", ") ||
+                              (contractsLoaded
+                                ? "Chưa có thông tin"
+                                : "Đang tải…")}
+                          </td>
+                          <td>{item.dueDate}</td>
+                          <td>
+                            <span
+                              className="bill-payment-status"
+                              data-status={item.displayStatus}
+                            >
+                              {statusLabel[item.displayStatus] ||
+                                item.displayStatus}
+                            </span>
+                          </td>
+                          <td>
+                            <strong className="bill-amount-tabular">
+                              {money(
+                                item.status === "Draft"
+                                  ? item.baseTotal
+                                  : item.amountDue,
+                              )}
+                            </strong>
+                          </td>
+                          <td style={{ textAlign: "right" }}>
+                            <button
+                              className="bill-button bill-button--ghost bill-btn-compact"
+                              type="button"
+                              onClick={() =>
+                                navigate(`landlord/billing/${item.id}`)
+                              }
+                            >
+                              Chi tiết
+                            </button>
+                          </td>
+                        </tr>
                       );
                     })}
                   </tbody>
@@ -999,12 +1061,12 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
                 {listStatus === "Unpaid"
                   ? "Không có hóa đơn nào chưa thanh toán."
                   : listStatus === "Overdue"
-                  ? "Không có hóa đơn quá hạn nào."
-                  : listStatus === "Paid"
-                  ? "Không có hóa đơn đã thanh toán nào."
-                  : roomId
-                  ? "Phòng này chưa có hóa đơn."
-                  : "Chưa có hóa đơn nào khớp với bộ lọc."}
+                    ? "Không có hóa đơn quá hạn nào."
+                    : listStatus === "Paid"
+                      ? "Không có hóa đơn đã thanh toán nào."
+                      : roomId
+                        ? "Phòng này chưa có hóa đơn."
+                        : "Chưa có hóa đơn nào khớp với bộ lọc."}
               </p>
             )}
             <div className="bill-pagination">
@@ -1034,7 +1096,11 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
           {error}
         </p>
       )}
-      {lookupError && <p className="bill-error" role="alert">{lookupError}</p>}
+      {lookupError && (
+        <p className="bill-error" role="alert">
+          {lookupError}
+        </p>
+      )}
       {!activeCreateModal && needsContracts && contractLoadError}
       {success && (
         <p className="bill-success" role="status">
@@ -1046,12 +1112,14 @@ function LandlordBillingList({ initialPropertyId, initialRoomId, initialStatus, 
           Hợp đồng đã chọn: {selectedContract.contractCode}
         </span>
       )}
+      {confirmDialog}
     </div>
   );
 }
 
 function InvoiceDetailPage({ invoiceId, navigate }) {
   const { reportNotFound } = useNotFound();
+  const { confirm, confirmDialog } = useConfirmDialog();
   const [detail, setDetail] = useState(null);
   const [location, setLocation] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -1610,17 +1678,26 @@ function InvoiceDetailPage({ invoiceId, navigate }) {
                     <button
                       type="button"
                       className="bill-button"
-                      disabled={busy || loading || (summary.type === "Monthly" && !detail.reviewVersion)}
-                      onClick={() => {
-                        if (
-                          window.confirm(
-                            "Phát hành hóa đơn này? Người thuê sẽ nhìn thấy hóa đơn.",
-                          )
-                        )
+                      disabled={
+                        busy ||
+                        loading ||
+                        (summary.type === "Monthly" && !detail.reviewVersion)
+                      }
+                      onClick={async () => {
+                        const ok = await confirm({
+                          title: "Phát hành hóa đơn",
+                          message:
+                            "Phát hành hóa đơn này? Người thuê sẽ nhìn thấy hóa đơn và có thể tiến hành thanh toán.",
+                          confirmLabel: "Phát hành",
+                          tone: "primary",
+                        });
+                        if (ok) {
                           action(
-                            () => billingApi.issue(invoiceId, detail.reviewVersion),
+                            () =>
+                              billingApi.issue(invoiceId, detail.reviewVersion),
                             "Đã phát hành hóa đơn.",
                           );
+                        }
                       }}
                     >
                       Phát hành
@@ -1632,16 +1709,20 @@ function InvoiceDetailPage({ invoiceId, navigate }) {
                         type="button"
                         className="bill-button bill-button--danger"
                         disabled={busy}
-                        onClick={() => {
-                          if (
-                            window.confirm(
-                              "Hủy hóa đơn này? Thao tác không thể hoàn tác.",
-                            )
-                          )
+                        onClick={async () => {
+                          const ok = await confirm({
+                            title: "Hủy hóa đơn",
+                            message:
+                              "Bạn có chắc chắn muốn hủy hóa đơn này? Thao tác này không thể hoàn tác.",
+                            confirmLabel: "Hủy hóa đơn",
+                            tone: "danger",
+                          });
+                          if (ok) {
                             action(
                               () => billingApi.cancel(invoiceId),
                               "Đã hủy hóa đơn.",
                             );
+                          }
                         }}
                       >
                         Hủy hóa đơn
@@ -1653,6 +1734,7 @@ function InvoiceDetailPage({ invoiceId, navigate }) {
           )}
         </>
       )}
+      {confirmDialog}
     </div>
   );
 }

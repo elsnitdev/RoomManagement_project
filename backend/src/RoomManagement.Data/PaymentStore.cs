@@ -5,6 +5,7 @@ using RoomManagement.Business.DTOs;
 using RoomManagement.Business.Errors;
 using RoomManagement.Business.Interfaces;
 using RoomManagement.Data.Configurations;
+using RoomManagement.Domain;
 using RoomManagement.Domain.Entities;
 using RoomManagement.Domain.Enums;
 
@@ -96,7 +97,11 @@ public sealed class PaymentStore : IPaymentStore
                 .AnyAsync(x => x.Id == invoiceId, ct))
             throw NotFound();
         var payments = await _db.Payments.AsNoTracking()
-            .Where(x => x.InvoiceId == invoiceId && x.SubmittedByUserId == tenantUserId)
+            .Where(x => x.InvoiceId == invoiceId &&
+                (x.SubmittedByUserId == tenantUserId ||
+                 x.SubmittedByUserId == null ||
+                 _db.Users.Any(u => u.Id == x.SubmittedByUserId &&
+                     (u.Role == UserRoles.Landlord || u.Role == UserRoles.Manager))))
             .OrderByDescending(x => x.CreatedAt)
             .ThenByDescending(x => x.Id)
             .ToListAsync(ct);

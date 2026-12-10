@@ -299,6 +299,83 @@ public sealed class AdminUsersController : ControllerBase
     }
 
     /// <summary>
+    /// API Quản trị viên (Admin) chủ động cấp phép lại quyền chủ trọ cho tài khoản đã từng bị từ chối.
+    /// Sau khi cấp phép lại: tài khoản chuyển sang Approved, được kích hoạt (IsActive = true) và ghi lịch sử kiểm duyệt.
+    /// </summary>
+    [HttpPost("landlords/{id}/reapprove")]
+    [ProducesResponseType(typeof(ApiResponse<LandlordRegistrationResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> ReapproveLandlord(
+        [FromRoute] string id,
+        [FromBody] ReapproveLandlordRequest request,
+        [FromServices] ILandlordApprovalService approvalService,
+        CancellationToken cancellationToken)
+    {
+        _logger.LogInformation("Admin thực hiện cấp phép lại quyền chủ trọ cho tài khoản ID: '{UserId}' với lý do: {Reason}",
+            id, request.Reason);
+
+        try
+        {
+            var result = await approvalService.ReapproveAsync(id, request.Reason, cancellationToken, User.FindFirst("sub")?.Value);
+            var response = LandlordRegistrationResponse.FromDto(result);
+
+            return Ok(new
+            {
+                data = response,
+                message = $"Đã cấp phép lại quyền chủ trọ cho '{response.UserName}'. Tài khoản đã được kích hoạt."
+            });
+        }
+        catch (BusinessRuleException ex)
+        {
+            _logger.LogWarning(ex, "Vi phạm quy tắc nghiệp vụ cấp phép lại chủ trọ: {Message}", ex.Message);
+            return UnprocessableEntity(ProblemDetailsHelper.Create(
+                StatusCodes.Status422UnprocessableEntity,
+                "Vi phạm quy tắc nghiệp vụ",
+                ex.Message,
+                code: ex.Code ?? "BUSINESS_RULE_VIOLATION"));
+        }
+        catch (AppValidationException ex)
+        {
+            _logger.LogWarning(ex, "Lỗi hợp lệ lý do cấp phép lại: {Message}", ex.Message);
+            return BadRequest(ProblemDetailsHelper.Create(
+                StatusCodes.Status400BadRequest,
+                "Dữ liệu không hợp lệ",
+                ex.Message,
+                code: ex.Code ?? "VALIDATION_FAILED"));
+        }
+        catch (AppNotFoundException ex)
+        {
+            _logger.LogWarning(ex, "Không tìm thấy hồ sơ chủ trọ: {Message}", ex.Message);
+            return NotFound(ProblemDetailsHelper.Create(
+                StatusCodes.Status404NotFound,
+                "Không tìm thấy tài nguyên",
+                ex.Message,
+                code: ex.Code ?? "NOT_FOUND"));
+        }
+        catch (AppConflictException ex)
+        {
+            _logger.LogWarning(ex, "Xung đột trạng thái cấp phép lại: {Message}", ex.Message);
+            return Conflict(ProblemDetailsHelper.Create(
+                StatusCodes.Status409Conflict,
+                "Xung đột dữ liệu",
+                ex.Message,
+                code: ex.Code ?? "APPROVAL_CONFLICT"));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Đã xảy ra lỗi không xác định khi cấp phép lại quyền chủ trọ.");
+            return StatusCode(StatusCodes.Status500InternalServerError, ProblemDetailsHelper.Create(
+                StatusCodes.Status500InternalServerError,
+                "Lỗi máy chủ nội bộ",
+                "Hệ thống gặp sự cố trong quá trình cấp phép lại quyền chủ trọ. Vui lòng thử lại sau.",
+                code: "INTERNAL_SERVER_ERROR"));
+        }
+    }
+
+    /// <summary>
     /// Tìm kiếm / liệt kê danh sách tài khoản người dùng (hỗ trợ lọc theo vai trò, trạng thái khóa, từ khóa).
     /// </summary>
     [HttpGet]

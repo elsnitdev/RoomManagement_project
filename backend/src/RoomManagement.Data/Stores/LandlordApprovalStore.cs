@@ -74,4 +74,36 @@ public sealed class LandlordApprovalStore : ILandlordApprovalStore
         await transaction.CommitAsync(cancellationToken);
         return true;
     }
+
+    /// <summary>
+    /// Cập nhật nguyên tử từ Rejected sang Approved và ghi lịch sử cấp phép lại.
+    /// </summary>
+    public async Task<bool> TryReapproveRejectedAsync(AppUser reviewedUser, string reason, CancellationToken cancellationToken = default, string? actorAdminUserId = null)
+    {
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var affected = await _dbContext.Users
+            .Where(u => u.Id == reviewedUser.Id && u.Role == UserRoles.Landlord &&
+                        u.DeletedAt == null && u.ApprovalStatus == ApprovalStatuses.Rejected &&
+                        u.ReviewVersion == reviewedUser.ReviewVersion)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(u => u.ApprovalStatus, ApprovalStatuses.Approved)
+                .SetProperty(u => u.IsActive, true)
+                .SetProperty(u => u.RejectionReason, (string?)null)
+                .SetProperty(u => u.ReviewedAt, reviewedUser.ReviewedAt), cancellationToken);
+        if (affected != 1) return false;
+
+        _dbContext.Add(new UserReviewHistory
+        {
+            TargetUserId = reviewedUser.Id,
+            ActorAdminUserId = actorAdminUserId,
+            Action = "reapprove",
+            FromStatus = ApprovalStatuses.Rejected,
+            ToStatus = ApprovalStatuses.Approved,
+            Reason = reason,
+            CreatedAt = reviewedUser.ReviewedAt ?? DateTime.UtcNow
+        });
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return true;
+    }
 }

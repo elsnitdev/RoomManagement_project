@@ -108,18 +108,19 @@ public sealed class AdminUserReviewsController(RoomManagementDbContext db) : Con
         var method = request.VerificationMethod?.Trim();
         if (reason?.Length > 500 || method?.Length > 100)
             return Problem(statusCode: 400, detail: "Lý do tối đa 500 ký tự, phương thức tối đa 100 ký tự.");
-        if (request.Action is "reject" or "rejectVerification" or "revoke" && string.IsNullOrWhiteSpace(reason))
+        if (request.Action is "reject" or "reapprove" or "rejectVerification" or "revoke" && string.IsNullOrWhiteSpace(reason))
             return Problem(statusCode: 400, detail: "Vui lòng nhập lý do.");
 
         var now = DateTime.UtcNow;
-        bool approval = request.Action is "approve" or "reject";
+        bool approval = request.Action is "approve" or "reject" or "reapprove";
         var from = approval ? user.ApprovalStatus : user.IdentityVerificationStatus;
         string to;
         if (approval)
         {
             if (user.Role != UserRoles.Landlord) return NotFound();
-            if (from != ApprovalStatuses.Pending) return ReviewConflict();
-            bool approved = request.Action == "approve";
+            var expectedFrom = request.Action == "reapprove" ? ApprovalStatuses.Rejected : ApprovalStatuses.Pending;
+            if (from != expectedFrom) return ReviewConflict();
+            bool approved = request.Action is "approve" or "reapprove";
             if (approved && user.RequiresEmailVerification && user.EmailVerifiedAt is null)
                 return Problem(statusCode: 409, detail: "Chủ trọ cần xác minh email trước khi duyệt hồ sơ.");
             to = approved ? ApprovalStatuses.Approved : ApprovalStatuses.Rejected;

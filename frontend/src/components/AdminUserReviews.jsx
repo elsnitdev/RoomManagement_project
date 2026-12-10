@@ -26,6 +26,7 @@ const labels = {
   Verified: 'Đã xác minh',
   approve: 'Duyệt tài khoản',
   reject: 'Từ chối đăng ký',
+  reapprove: 'Cấp phép lại quyền chủ trọ',
   start: 'Bắt đầu đối chiếu',
   verify: 'Xác nhận đã đối chiếu',
   rejectVerification: 'Đối chiếu không đạt',
@@ -136,13 +137,15 @@ export default function AdminUserReviews({
   const actions = approval
     ? user?.approvalStatus === 'Pending'
       ? ['approve', 'reject']
-      : []
+      : user?.approvalStatus === 'Rejected'
+        ? ['reapprove']
+        : []
     : {
         Unverified: ['start'],
         Pending: ['verify', 'rejectVerification'],
         Verified: ['revoke'],
       }[user?.identityVerificationStatus] || []
-  const needsReason = ['reject', 'verify', 'rejectVerification', 'revoke'].includes(action)
+  const needsReason = ['reject', 'reapprove', 'verify', 'rejectVerification', 'revoke'].includes(action)
 
   useEffect(() => {
     if (!id) return
@@ -187,6 +190,7 @@ export default function AdminUserReviews({
       invalidateApiCache('admin:reviews')
       invalidateApiCache('admin:users')
       invalidateApiCache('admin:pending-landlords')
+      invalidateApiCache('admin:overview')
       list.reload()
       detail.reload()
       setHistoryPage(1)
@@ -534,7 +538,7 @@ export default function AdminUserReviews({
                   <div className="admin-review-actions">
                     {actions.map((value) => {
                       const isApprove =
-                        value === 'approve' || value === 'verify'
+                        value === 'approve' || value === 'reapprove' || value === 'verify'
                       const isReject =
                         value === 'reject' ||
                         value === 'rejectVerification' ||
@@ -550,7 +554,7 @@ export default function AdminUserReviews({
                                 ? 'admin-btn--reject'
                                 : 'admin-btn--edit'
                           }`}
-                          disabled={busy || (value === 'approve' && needsEmailVerification)}
+                          disabled={busy || ((value === 'approve' || value === 'reapprove') && needsEmailVerification)}
                           onClick={() => {
                             setAction(value)
                             setError('')
@@ -586,7 +590,9 @@ export default function AdminUserReviews({
                           <label htmlFor="review-reason">
                             {action === 'verify'
                               ? 'Ghi chú kết quả *'
-                              : 'Lý do *'}
+                              : action === 'reapprove'
+                                ? 'Lý do cấp phép lại *'
+                                : 'Lý do *'}
                           </label>
                           <textarea
                             id="review-reason"
@@ -595,13 +601,22 @@ export default function AdminUserReviews({
                             maxLength={500}
                             value={reason}
                             onChange={(e) => setReason(e.target.value)}
-                            placeholder="Nhập nội dung rõ ràng để lưu vào lịch sử..."
+                            placeholder={
+                              action === 'reapprove'
+                                ? 'Nhập lý do cấp phép lại quyền chủ trọ (ví dụ: đã bổ sung hồ sơ hợp lệ)...'
+                                : 'Nhập nội dung rõ ràng để lưu vào lịch sử...'
+                            }
                           />
                         </div>
                       )}
                       {action === 'approve' && (
                         <p className="admin-decision-box__note">
                           Tài khoản sẽ được phép đăng nhập với vai trò chủ trọ ngay sau khi duyệt.
+                        </p>
+                      )}
+                      {action === 'reapprove' && (
+                        <p className="admin-decision-box__note">
+                          Hồ sơ này trước đó đã bị từ chối. Sau khi xác nhận, tài khoản sẽ được cấp phép lại và đăng nhập ngay với vai trò chủ trọ; lịch sử từ chối trước đó vẫn được giữ nguyên.
                         </p>
                       )}
                       <div className="admin-decision-box__actions">
@@ -624,7 +639,7 @@ export default function AdminUserReviews({
                           }`}
                           disabled={
                             busy ||
-                            (action === 'approve' && needsEmailVerification) ||
+                            ((action === 'approve' || action === 'reapprove') && needsEmailVerification) ||
                             (needsReason && !reason.trim()) ||
                             (action === 'verify' && !method.trim())
                           }

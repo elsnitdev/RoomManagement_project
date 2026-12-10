@@ -502,6 +502,24 @@ public sealed class InvoiceService
         return await _invoices.AttentionAsync(propertyId, owner, ct);
     }
 
+    public async Task<MonthlyRevenueResult> GetMonthlyRevenueAsync(
+        Guid propertyId, short? year, byte? month, CancellationToken ct)
+    {
+        var today = VietnamToday();
+        var y = year ?? (short)today.Year;
+        var m = month ?? (byte)today.Month;
+        if (y is < 2000 or > 2100 || m is < 1 or > 12)
+            throw Validation("INVOICE_PERIOD_INVALID", "Kỳ doanh thu không hợp lệ.");
+
+        var context = await OperatorAsync(ct);
+        var owner = context.OwnerLandlordUserId;
+        if (!await _landlords.HasPropertyAccessAsync(context.ActorUserId, propertyId, ct) ||
+            !await _inputs.PropertyOwnedAsync(propertyId, owner, ct))
+            throw NotFound("PROPERTY_NOT_FOUND", "Không tìm thấy khu trọ.");
+
+        return await _invoices.GetMonthlyRevenueAsync(propertyId, owner, y, m, ct);
+    }
+
     private static IReadOnlyList<EditableInvoiceItem> ValidateEditable(
         IReadOnlyList<EditableInvoiceItem> items, bool allowServicesAndDiscounts)
     {

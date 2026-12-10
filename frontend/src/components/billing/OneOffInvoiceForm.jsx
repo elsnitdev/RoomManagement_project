@@ -4,6 +4,7 @@ import { billingApi } from "../../services/api/billingApi";
 import { listRoomRows } from "../../services/api/RoomRowApi";
 import { useDialogClose } from "./InvoiceActionDialog";
 import MoneyInput from "./MoneyInput";
+import { useConfirmDialog } from "../common/ConfirmDialog";
 
 const money = (value) =>
   new Intl.NumberFormat("vi-VN").format(Number(value || 0)) + " ₫";
@@ -27,6 +28,7 @@ export default function OneOffInvoiceForm({
 }) {
   const dialogClose = useDialogClose();
   const handleCancel = onCancel || dialogClose;
+  const { confirm, confirmDialog } = useConfirmDialog();
 
   const [properties, setProperties] = useState(initialProperties);
   const [selectedPropertyId, setSelectedPropertyId] = useState(
@@ -237,6 +239,14 @@ export default function OneOffInvoiceForm({
       setError("Vui lòng nhập ít nhất một khoản thu hợp lệ.");
       return;
     }
+    const typeText = type === "Damage" ? "sửa chữa / hư hại" : "phát sinh khác";
+    const ok = await confirm({
+      title: "Tạo bản nháp hóa đơn phát sinh",
+      message: `Tạo hóa đơn ${typeText} gồm ${items.length} khoản với tổng dự kiến ${money(total)} (hạn ${dueDate})?`,
+      confirmLabel: "Tạo bản nháp",
+      tone: "primary",
+    });
+    if (!ok) return;
     setBusy(true);
     setError("");
     try {
@@ -560,6 +570,7 @@ export default function OneOffInvoiceForm({
           </button>
         </div>
       </footer>
+      {confirmDialog}
     </form>
   );
 }

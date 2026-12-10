@@ -24,4 +24,12 @@ public interface ILandlordApprovalService
     /// <param name="userId">Id tài khoản chủ trọ cần từ chối.</param>
     /// <param name="reason">Lý do từ chối.</param>
     Task<LandlordRegistrationDto> RejectAsync(string userId, string reason, CancellationToken cancellationToken = default, string? actorAdminUserId = null);
+
+    /// <summary>
+    /// Chủ động cấp phép lại quyền chủ trọ cho tài khoản từng bị từ chối (Rejected -> Approved).
+    /// Bắt buộc kèm lý do để lưu lịch sử kiểm duyệt.
+    /// </summary>
+    /// <param name="userId">Id tài khoản chủ trọ từng bị từ chối.</param>
+    /// <param name="reason">Lý do cấp phép lại.</param>
+    Task<LandlordRegistrationDto> ReapproveAsync(string userId, string reason, CancellationToken cancellationToken = default, string? actorAdminUserId = null);
 }

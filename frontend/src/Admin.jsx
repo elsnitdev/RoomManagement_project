@@ -42,7 +42,9 @@ const todayLabel = new Intl.DateTimeFormat("vi-VN", {
   day: "numeric",
   month: "long",
   year: "numeric",
-}).format(new Date()).toLocaleUpperCase("vi-VN");
+})
+  .format(new Date())
+  .toLocaleUpperCase("vi-VN");
 
 const initials = (name) =>
   name
@@ -50,12 +52,7 @@ const initials = (name) =>
     .slice(-2)
     .map((word) => word[0])
     .join("");
-export default function Admin({
-  page,
-  reviewSummary,
-  navigate,
-  notify,
-}) {
+export default function Admin({ page, reviewSummary, navigate, notify }) {
   const [showCreate, setShowCreate] = useState(false);
   const [draft, setDraft] = useState({
     userName: "",
@@ -130,7 +127,7 @@ export default function Admin({
     });
   }, [apiUsers, userActiveFilter]);
   const hasActiveFilters = Boolean(
-    userRoleFilter || userActiveFilter || userKeyword.trim()
+    userRoleFilter || userActiveFilter || userKeyword.trim(),
   );
   function resetUserFilters() {
     setUserRoleFilter("");
@@ -295,31 +292,45 @@ export default function Admin({
         />
 
         {/* 1. KPI Summary Stat Cards */}
-        <section className="admin-stats-grid" aria-label="Thống kê tài khoản theo vai trò">
+        <section
+          className="admin-stats-grid"
+          aria-label="Thống kê tài khoản theo vai trò"
+        >
           <div
             role="button"
             tabIndex={0}
             className={`admin-stat-card ${userRoleFilter === "" ? "is-active" : ""}`}
-            onClick={() => { setUserRoleFilter(""); setUserPage(1); }}
+            onClick={() => {
+              setUserRoleFilter("");
+              setUserPage(1);
+            }}
             onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") { setUserRoleFilter(""); setUserPage(1); }
+              if (e.key === "Enter" || e.key === " ") {
+                setUserRoleFilter("");
+                setUserPage(1);
+              }
             }}
           >
             <div className="admin-stat-card__top">
-              <span className="admin-stat-card__label">Tổng tài khoản</span>
+              <span className="admin-stat-card__label">Tài khoản</span>
               <div className="admin-stat-icon admin-stat-icon--total">
                 <Users size={19} />
               </div>
             </div>
-            <div className="admin-stat-card__value">{stats.total}</div>
-            <div className="admin-stat-card__footer">Toàn bộ người dùng trong danh sách</div>
+            {/* <div className="admin-stat-card__value">{stats.total}</div> */}
+            <div className="admin-stat-card__footer">
+              Toàn bộ người dùng trong danh sách
+            </div>
           </div>
 
           <div
             role="button"
             tabIndex={0}
             className={`admin-stat-card ${userRoleFilter === "Tenant" ? "is-active" : ""}`}
-            onClick={() => { setUserRoleFilter(userRoleFilter === "Tenant" ? "" : "Tenant"); setUserPage(1); }}
+            onClick={() => {
+              setUserRoleFilter(userRoleFilter === "Tenant" ? "" : "Tenant");
+              setUserPage(1);
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
                 setUserRoleFilter(userRoleFilter === "Tenant" ? "" : "Tenant");
@@ -333,18 +344,27 @@ export default function Admin({
                 <UserCheck size={19} />
               </div>
             </div>
-            <div className="admin-stat-card__value">{stats.tenants}</div>
-            <div className="admin-stat-card__footer">Khách thuê phòng & cư trú</div>
+            {/* <div className="admin-stat-card__value">{stats.tenants}</div> */}
+            <div className="admin-stat-card__footer">
+              Khách thuê phòng & cư trú
+            </div>
           </div>
 
           <div
             role="button"
             tabIndex={0}
             className={`admin-stat-card ${userRoleFilter === "Landlord" ? "is-active" : ""}`}
-            onClick={() => { setUserRoleFilter(userRoleFilter === "Landlord" ? "" : "Landlord"); setUserPage(1); }}
+            onClick={() => {
+              setUserRoleFilter(
+                userRoleFilter === "Landlord" ? "" : "Landlord",
+              );
+              setUserPage(1);
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
-                setUserRoleFilter(userRoleFilter === "Landlord" ? "" : "Landlord");
+                setUserRoleFilter(
+                  userRoleFilter === "Landlord" ? "" : "Landlord",
+                );
                 setUserPage(1);
               }
             }}
@@ -355,18 +375,25 @@ export default function Admin({
                 <Home size={19} />
               </div>
             </div>
-            <div className="admin-stat-card__value">{stats.landlords}</div>
-            <div className="admin-stat-card__footer">Quản lý khu trọ & phòng cho thuê</div>
+            {/* <div className="admin-stat-card__value">{stats.landlords}</div> */}
+            <div className="admin-stat-card__footer">
+              Quản lý khu trọ & phòng cho thuê
+            </div>
           </div>
 
           <div
             role="button"
             tabIndex={0}
             className={`admin-stat-card ${userRoleFilter === "Manager" ? "is-active" : ""}`}
-            onClick={() => { setUserRoleFilter(userRoleFilter === "Manager" ? "" : "Manager"); setUserPage(1); }}
+            onClick={() => {
+              setUserRoleFilter(userRoleFilter === "Manager" ? "" : "Manager");
+              setUserPage(1);
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
-                setUserRoleFilter(userRoleFilter === "Manager" ? "" : "Manager");
+                setUserRoleFilter(
+                  userRoleFilter === "Manager" ? "" : "Manager",
+                );
                 setUserPage(1);
               }
             }}
@@ -377,15 +404,21 @@ export default function Admin({
                 <Shield size={19} />
               </div>
             </div>
-            <div className="admin-stat-card__value">{stats.managers}</div>
-            <div className="admin-stat-card__footer">Nhân viên hỗ trợ vận hành</div>
+            {/* <div className="admin-stat-card__value">{stats.managers}</div> */}
+            <div className="admin-stat-card__footer">
+              Nhân viên hỗ trợ vận hành
+            </div>
           </div>
         </section>
 
         {/* 2. Modern Filter Toolbar */}
         <section className="admin-toolbar-card">
           <div className="admin-toolbar">
-            <div className="admin-role-pills" role="group" aria-label="Lọc theo vai trò người dùng">
+            <div
+              className="admin-role-pills"
+              role="group"
+              aria-label="Lọc theo vai trò người dùng"
+            >
               {[
                 { val: "", label: "Tất cả", count: stats.total },
                 { val: "Tenant", label: "Người thuê", count: stats.tenants },
@@ -396,7 +429,10 @@ export default function Admin({
                   key={val || "all"}
                   type="button"
                   className={`admin-role-pill ${userRoleFilter === val ? "is-active" : ""}`}
-                  onClick={() => { setUserRoleFilter(val); setUserPage(1); }}
+                  onClick={() => {
+                    setUserRoleFilter(val);
+                    setUserPage(1);
+                  }}
                 >
                   <span>{label}</span>
                   <span className="admin-pill-badge">{count}</span>
@@ -412,14 +448,20 @@ export default function Admin({
                   aria-label="Tìm tài khoản người dùng"
                   placeholder="Tìm tên, username, email, CCCD, SĐT..."
                   value={userKeyword}
-                  onChange={(e) => { setUserKeyword(e.target.value); setUserPage(1); }}
+                  onChange={(e) => {
+                    setUserKeyword(e.target.value);
+                    setUserPage(1);
+                  }}
                 />
                 {userKeyword && (
                   <button
                     type="button"
                     className="admin-search-clear"
                     aria-label="Xóa từ khóa tìm kiếm"
-                    onClick={() => { setUserKeyword(""); setUserPage(1); }}
+                    onClick={() => {
+                      setUserKeyword("");
+                      setUserPage(1);
+                    }}
                   >
                     <X size={13} />
                   </button>
@@ -434,18 +476,26 @@ export default function Admin({
                 onClick={() => reloadAdminUsers()}
                 disabled={adminUsersLoading}
               >
-                <RefreshCw size={16} className={adminUsersLoading ? "spin" : ""} />
+                <RefreshCw
+                  size={16}
+                  className={adminUsersLoading ? "spin" : ""}
+                />
               </button>
             </div>
           </div>
           <div className="admin-toolbar-filters">
             <div className="admin-filter-group">
-              <label htmlFor="admin-user-active-filter">Trạng thái tài khoản</label>
+              <label htmlFor="admin-user-active-filter">
+                Trạng thái tài khoản
+              </label>
               <select
                 id="admin-user-active-filter"
                 className="admin-filter-select"
                 value={userActiveFilter}
-                onChange={(e) => { setUserActiveFilter(e.target.value); setUserPage(1); }}
+                onChange={(e) => {
+                  setUserActiveFilter(e.target.value);
+                  setUserPage(1);
+                }}
               >
                 <option value="">Tất cả</option>
                 <option value="active">Đang hoạt động</option>
@@ -469,12 +519,15 @@ export default function Admin({
         <section className="admin-table-card">
           {adminUsersLoading ? (
             <div style={{ padding: "48px 24px", textAlign: "center" }}>
-              <p className="muted-copy">Đang tải danh sách tài khoản người dùng...</p>
+              <p className="muted-copy">
+                Đang tải danh sách tài khoản người dùng...
+              </p>
             </div>
           ) : adminUsersError ? (
             <div style={{ padding: "24px" }}>
               <p className="form-error">
-                {adminUsersError.message || "Không thể tải danh sách tài khoản."}
+                {adminUsersError.message ||
+                  "Không thể tải danh sách tài khoản."}
               </p>
             </div>
           ) : filteredUsers.length ? (
@@ -502,7 +555,9 @@ export default function Admin({
                             <span className="admin-user-name">
                               {u.fullName || u.userName || "Người dùng"}
                             </span>
-                            <span className="admin-user-handle">@{u.userName}</span>
+                            <span className="admin-user-handle">
+                              @{u.userName}
+                            </span>
                             {u.citizenId && (
                               <span
                                 className="admin-cccd-pill"
@@ -538,7 +593,10 @@ export default function Admin({
                             </a>
                           ) : null}
                           {!u.email && !u.phoneNumber && (
-                            <span className="muted-copy" style={{ fontSize: 12 }}>
+                            <span
+                              className="muted-copy"
+                              style={{ fontSize: 12 }}
+                            >
                               Chưa có thông tin
                             </span>
                           )}
@@ -561,8 +619,12 @@ export default function Admin({
                             <Shield size={12} /> Quản lý
                           </span>
                         )}
-                        {!["Landlord", "Tenant", "Manager"].includes(u.role) && (
-                          <span className="admin-badge admin-badge--unverified">{u.role}</span>
+                        {!["Landlord", "Tenant", "Manager"].includes(
+                          u.role,
+                        ) && (
+                          <span className="admin-badge admin-badge--unverified">
+                            {u.role}
+                          </span>
                         )}
                       </td>
 
@@ -604,14 +666,26 @@ export default function Admin({
                           <button
                             type="button"
                             className={`admin-btn ${
-                              u.isActive ? "admin-btn--lock" : "admin-btn--unlock"
+                              u.isActive
+                                ? "admin-btn--lock"
+                                : "admin-btn--unlock"
                             }`}
-                            title={u.isActive ? "Khóa tài khoản" : "Mở khóa tài khoản"}
+                            title={
+                              u.isActive
+                                ? "Khóa tài khoản"
+                                : "Mở khóa tài khoản"
+                            }
                             onClick={() => openLockConfirm(u)}
                             disabled={userBusy}
                           >
-                            {u.isActive ? <Lock size={13} /> : <Unlock size={13} />}
-                            <span>{u.isActive ? "Khóa tài khoản" : "Mở khóa"}</span>
+                            {u.isActive ? (
+                              <Lock size={13} />
+                            ) : (
+                              <Unlock size={13} />
+                            )}
+                            <span>
+                              {u.isActive ? "Khóa tài khoản" : "Mở khóa"}
+                            </span>
                           </button>
 
                           <button
@@ -639,83 +713,102 @@ export default function Admin({
               />
             </div>
           )}
-          {adminUsersMeta && (adminUsersMeta.totalItems ?? 0) > 0 && (() => {
-            const totalItems = adminUsersMeta.totalItems ?? filteredUsers.length;
-            const totalPages = Math.max(1, adminUsersMeta.totalPages || 1);
-            const startIdx = (userPage - 1) * userPageSize + 1;
-            const endIdx = Math.min(userPage * userPageSize, totalItems);
-            const pageNumbers = [];
-            for (let i = 1; i <= totalPages; i += 1) {
-              if (
-                i === 1 ||
-                i === totalPages ||
-                (i >= userPage - 1 && i <= userPage + 1)
-              ) {
-                pageNumbers.push(i);
-              } else if (pageNumbers[pageNumbers.length - 1] !== "...") {
-                pageNumbers.push("...");
+          {adminUsersMeta &&
+            (adminUsersMeta.totalItems ?? 0) > 0 &&
+            (() => {
+              const totalItems =
+                adminUsersMeta.totalItems ?? filteredUsers.length;
+              const totalPages = Math.max(1, adminUsersMeta.totalPages || 1);
+              const startIdx = (userPage - 1) * userPageSize + 1;
+              const endIdx = Math.min(userPage * userPageSize, totalItems);
+              const pageNumbers = [];
+              for (let i = 1; i <= totalPages; i += 1) {
+                if (
+                  i === 1 ||
+                  i === totalPages ||
+                  (i >= userPage - 1 && i <= userPage + 1)
+                ) {
+                  pageNumbers.push(i);
+                } else if (pageNumbers[pageNumbers.length - 1] !== "...") {
+                  pageNumbers.push("...");
+                }
               }
-            }
-            return (
-              <div className="admin-pagination" aria-label="Phân trang tài khoản">
-                <div className="admin-pagination__left">
-                  <span>
-                    Hiển thị <strong>{startIdx}–{endIdx}</strong> / <strong>{totalItems}</strong> tài khoản
-                  </span>
-                  <label className="admin-pagination__size">
-                    <span>Hiển thị</span>
-                    <select
-                      value={userPageSize}
-                      onChange={(e) => {
-                        setUserPageSize(Number(e.target.value));
-                        setUserPage(1);
-                      }}
-                    >
-                      <option value={10}>10 / trang</option>
-                      <option value={20}>20 / trang</option>
-                      <option value={50}>50 / trang</option>
-                    </select>
-                  </label>
-                </div>
-                <div className="admin-pagination__controls">
-                  <button
-                    type="button"
-                    className="admin-pagination__btn"
-                    disabled={adminUsersLoading || userPage <= 1}
-                    onClick={() => setUserPage((p) => Math.max(1, p - 1))}
-                  >
-                    Trang trước
-                  </button>
-                  <div className="admin-pagination__pages">
-                    {pageNumbers.map((item, idx) =>
-                      item === "..." ? (
-                        <span key={`dots-${idx}`} className="admin-pagination__ellipsis">…</span>
-                      ) : (
-                        <button
-                          key={item}
-                          type="button"
-                          className={`admin-pagination__num${userPage === item ? " is-active" : ""}`}
-                          disabled={adminUsersLoading}
-                          aria-current={userPage === item ? "page" : undefined}
-                          onClick={() => setUserPage(item)}
-                        >
-                          {item}
-                        </button>
-                      )
-                    )}
+              return (
+                <div
+                  className="admin-pagination"
+                  aria-label="Phân trang tài khoản"
+                >
+                  <div className="admin-pagination__left">
+                    <span>
+                      Hiển thị{" "}
+                      <strong>
+                        {startIdx}–{endIdx}
+                      </strong>{" "}
+                      / <strong>{totalItems}</strong> tài khoản
+                    </span>
+                    <label className="admin-pagination__size">
+                      <span>Hiển thị</span>
+                      <select
+                        value={userPageSize}
+                        onChange={(e) => {
+                          setUserPageSize(Number(e.target.value));
+                          setUserPage(1);
+                        }}
+                      >
+                        <option value={10}>10 / trang</option>
+                        <option value={20}>20 / trang</option>
+                        <option value={50}>50 / trang</option>
+                      </select>
+                    </label>
                   </div>
-                  <button
-                    type="button"
-                    className="admin-pagination__btn"
-                    disabled={adminUsersLoading || userPage >= totalPages}
-                    onClick={() => setUserPage((p) => Math.min(totalPages, p + 1))}
-                  >
-                    Trang sau
-                  </button>
+                  <div className="admin-pagination__controls">
+                    <button
+                      type="button"
+                      className="admin-pagination__btn"
+                      disabled={adminUsersLoading || userPage <= 1}
+                      onClick={() => setUserPage((p) => Math.max(1, p - 1))}
+                    >
+                      Trang trước
+                    </button>
+                    <div className="admin-pagination__pages">
+                      {pageNumbers.map((item, idx) =>
+                        item === "..." ? (
+                          <span
+                            key={`dots-${idx}`}
+                            className="admin-pagination__ellipsis"
+                          >
+                            …
+                          </span>
+                        ) : (
+                          <button
+                            key={item}
+                            type="button"
+                            className={`admin-pagination__num${userPage === item ? " is-active" : ""}`}
+                            disabled={adminUsersLoading}
+                            aria-current={
+                              userPage === item ? "page" : undefined
+                            }
+                            onClick={() => setUserPage(item)}
+                          >
+                            {item}
+                          </button>
+                        ),
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      className="admin-pagination__btn"
+                      disabled={adminUsersLoading || userPage >= totalPages}
+                      onClick={() =>
+                        setUserPage((p) => Math.min(totalPages, p + 1))
+                      }
+                    >
+                      Trang sau
+                    </button>
+                  </div>
                 </div>
-              </div>
-            );
-          })()}
+              );
+            })()}
         </section>
 
         {/* 4. Edit User Modal */}
@@ -738,10 +831,12 @@ export default function Admin({
                     <Edit3 size={20} />
                   </div>
                   <div>
-                    <h2 id="modal-edit-title">Chỉnh sửa thông tin người dùng</h2>
+                    <h2 id="modal-edit-title">
+                      Chỉnh sửa thông tin người dùng
+                    </h2>
                     <p>
-                      Tài khoản: <strong>@{editingUser.userName}</strong> • Vai trò:{" "}
-                      <strong>{editingUser.role}</strong>
+                      Tài khoản: <strong>@{editingUser.userName}</strong> • Vai
+                      trò: <strong>{editingUser.role}</strong>
                     </p>
                   </div>
                 </div>
@@ -756,7 +851,10 @@ export default function Admin({
                 </button>
               </div>
 
-              <form onSubmit={handleSaveEditUser} style={{ display: "contents" }}>
+              <form
+                onSubmit={handleSaveEditUser}
+                style={{ display: "contents" }}
+              >
                 <div className="admin-modal__body">
                   <div className="admin-form-grid">
                     <div className="admin-field">
@@ -767,14 +865,22 @@ export default function Admin({
                         id="edit-fullname"
                         required
                         value={editForm.fullName}
-                        onChange={(e) => setEditForm({ ...editForm, fullName: e.target.value })}
+                        onChange={(e) =>
+                          setEditForm({ ...editForm, fullName: e.target.value })
+                        }
                         placeholder="Nguyễn Văn A"
                       />
                     </div>
 
                     <div className="admin-field">
-                      <label htmlFor="edit-username">Tên đăng nhập (Chỉ xem)</label>
-                      <input id="edit-username" disabled value={editingUser.userName} />
+                      <label htmlFor="edit-username">
+                        Tên đăng nhập (Chỉ xem)
+                      </label>
+                      <input
+                        id="edit-username"
+                        disabled
+                        value={editingUser.userName}
+                      />
                     </div>
 
                     <div className="admin-field">
@@ -784,7 +890,10 @@ export default function Admin({
                         type="tel"
                         value={editForm.phoneNumber}
                         onChange={(e) =>
-                          setEditForm({ ...editForm, phoneNumber: e.target.value })
+                          setEditForm({
+                            ...editForm,
+                            phoneNumber: e.target.value,
+                          })
                         }
                         placeholder="0912345678"
                       />
@@ -796,7 +905,9 @@ export default function Admin({
                         id="edit-email"
                         type="email"
                         value={editForm.email}
-                        onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
+                        onChange={(e) =>
+                          setEditForm({ ...editForm, email: e.target.value })
+                        }
                         placeholder="user@example.com"
                       />
                     </div>
@@ -807,7 +918,12 @@ export default function Admin({
                         id="edit-citizen"
                         maxLength={12}
                         value={editForm.citizenId}
-                        onChange={(e) => setEditForm({ ...editForm, citizenId: e.target.value })}
+                        onChange={(e) =>
+                          setEditForm({
+                            ...editForm,
+                            citizenId: e.target.value,
+                          })
+                        }
                         placeholder="12 chữ số CCCD"
                       />
                     </div>
@@ -819,28 +935,38 @@ export default function Admin({
                         type="date"
                         value={editForm.dateOfBirth}
                         onChange={(e) =>
-                          setEditForm({ ...editForm, dateOfBirth: e.target.value })
+                          setEditForm({
+                            ...editForm,
+                            dateOfBirth: e.target.value,
+                          })
                         }
                       />
                     </div>
 
                     <div className="admin-field admin-field--wide">
-                      <label htmlFor="edit-address">Địa chỉ thường trú / liên hệ</label>
+                      <label htmlFor="edit-address">
+                        Địa chỉ thường trú / liên hệ
+                      </label>
                       <input
                         id="edit-address"
                         value={editForm.address}
-                        onChange={(e) => setEditForm({ ...editForm, address: e.target.value })}
+                        onChange={(e) =>
+                          setEditForm({ ...editForm, address: e.target.value })
+                        }
                         placeholder="Số nhà, đường, phường/xã, quận/huyện, tỉnh/thành phố"
                       />
                     </div>
-
                   </div>
 
                   <div className="admin-modal-note">
-                    <CheckCircle2 size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+                    <CheckCircle2
+                      size={16}
+                      style={{ flexShrink: 0, marginTop: 2 }}
+                    />
                     <span>
-                      Dữ liệu người dùng sẽ được tự động đồng bộ sang hồ sơ người thuê (Tenant
-                      Profile), thông tin hợp đồng và các chứng từ liên quan trong toàn hệ thống.
+                      Dữ liệu người dùng sẽ được tự động đồng bộ sang hồ sơ
+                      người thuê (Tenant Profile), thông tin hợp đồng và các
+                      chứng từ liên quan trong toàn hệ thống.
                     </span>
                   </div>
 
@@ -880,7 +1006,8 @@ export default function Admin({
           <div
             className="admin-modal-backdrop"
             onClick={(e) => {
-              if (e.target === e.currentTarget && !userBusy) setShowCreate(false);
+              if (e.target === e.currentTarget && !userBusy)
+                setShowCreate(false);
             }}
           >
             <div
@@ -895,8 +1022,13 @@ export default function Admin({
                     <UserPlus size={20} />
                   </div>
                   <div>
-                    <h2 id="modal-create-title">Tạo tài khoản người dùng mới</h2>
-                    <p>Khởi tạo tài khoản trực tiếp cho Chủ trọ, Người thuê hoặc Quản lý</p>
+                    <h2 id="modal-create-title">
+                      Tạo tài khoản người dùng mới
+                    </h2>
+                    <p>
+                      Khởi tạo tài khoản trực tiếp cho Chủ trọ, Người thuê hoặc
+                      Quản lý
+                    </p>
                   </div>
                 </div>
                 <button
@@ -915,14 +1047,17 @@ export default function Admin({
                   <div className="admin-form-grid">
                     <div className="admin-field">
                       <label htmlFor="create-username">
-                        Tên đăng nhập <span style={{ color: "#e11d48" }}>*</span>
+                        Tên đăng nhập{" "}
+                        <span style={{ color: "#e11d48" }}>*</span>
                       </label>
                       <input
                         id="create-username"
                         required
                         minLength={3}
                         value={draft.userName}
-                        onChange={(e) => setDraft({ ...draft, userName: e.target.value })}
+                        onChange={(e) =>
+                          setDraft({ ...draft, userName: e.target.value })
+                        }
                         placeholder="nguyenvana"
                       />
                     </div>
@@ -936,14 +1071,17 @@ export default function Admin({
                         required
                         type="email"
                         value={draft.email}
-                        onChange={(e) => setDraft({ ...draft, email: e.target.value })}
+                        onChange={(e) =>
+                          setDraft({ ...draft, email: e.target.value })
+                        }
                         placeholder="email@example.com"
                       />
                     </div>
 
                     <div className="admin-field">
                       <label htmlFor="create-pass">
-                        Mật khẩu ban đầu <span style={{ color: "#e11d48" }}>*</span>
+                        Mật khẩu ban đầu{" "}
+                        <span style={{ color: "#e11d48" }}>*</span>
                       </label>
                       <input
                         id="create-pass"
@@ -951,19 +1089,24 @@ export default function Admin({
                         type="password"
                         minLength={6}
                         value={draft.password}
-                        onChange={(e) => setDraft({ ...draft, password: e.target.value })}
+                        onChange={(e) =>
+                          setDraft({ ...draft, password: e.target.value })
+                        }
                         placeholder="Tối thiểu 6 ký tự"
                       />
                     </div>
 
                     <div className="admin-field">
                       <label htmlFor="create-role">
-                        Vai trò tài khoản <span style={{ color: "#e11d48" }}>*</span>
+                        Vai trò tài khoản{" "}
+                        <span style={{ color: "#e11d48" }}>*</span>
                       </label>
                       <select
                         id="create-role"
                         value={draft.role}
-                        onChange={(e) => setDraft({ ...draft, role: e.target.value })}
+                        onChange={(e) =>
+                          setDraft({ ...draft, role: e.target.value })
+                        }
                       >
                         <option value="Landlord">Chủ trọ (Landlord)</option>
                         <option value="Tenant">Người thuê (Tenant)</option>
@@ -1021,15 +1164,23 @@ export default function Admin({
               <div className="admin-modal__header">
                 <div className="admin-modal__title-wrap">
                   <div className="admin-modal__icon">
-                    {lockTargetUser.isActive ? <Lock size={20} /> : <Unlock size={20} />}
+                    {lockTargetUser.isActive ? (
+                      <Lock size={20} />
+                    ) : (
+                      <Unlock size={20} />
+                    )}
                   </div>
                   <div>
                     <h2 id="modal-lock-title">
-                      {lockTargetUser.isActive ? "Xác nhận khóa tài khoản" : "Xác nhận mở khóa tài khoản"}
+                      {lockTargetUser.isActive
+                        ? "Xác nhận khóa tài khoản"
+                        : "Xác nhận mở khóa tài khoản"}
                     </h2>
                     <p>
                       Tài khoản: <strong>@{lockTargetUser.userName}</strong>
-                      {lockTargetUser.fullName ? ` • ${lockTargetUser.fullName}` : ""}
+                      {lockTargetUser.fullName
+                        ? ` • ${lockTargetUser.fullName}`
+                        : ""}
                     </p>
                   </div>
                 </div>
@@ -1047,14 +1198,24 @@ export default function Admin({
               <div className="admin-modal__body">
                 {lockTargetUser.isActive ? (
                   <p style={{ margin: 0, lineHeight: 1.6, color: "#334155" }}>
-                    Tài khoản <strong>{lockTargetUser.fullName || lockTargetUser.userName}</strong> sẽ bị khóa ngay lập tức và không thể đăng nhập hay sử dụng hệ thống cho đến khi được quản trị viên mở khóa.
+                    Tài khoản{" "}
+                    <strong>
+                      {lockTargetUser.fullName || lockTargetUser.userName}
+                    </strong>{" "}
+                    sẽ bị khóa ngay lập tức và không thể đăng nhập hay sử dụng
+                    hệ thống cho đến khi được quản trị viên mở khóa.
                     {lockTargetUser.role === "Landlord"
                       ? " Các tài khoản quản lý trực thuộc chủ trọ này cũng sẽ tạm thời không thể đăng nhập."
                       : ""}
                   </p>
                 ) : (
                   <p style={{ margin: 0, lineHeight: 1.6, color: "#334155" }}>
-                    Tài khoản <strong>{lockTargetUser.fullName || lockTargetUser.userName}</strong> sẽ được mở khóa và có thể đăng nhập lại vào hệ thống bình thường.
+                    Tài khoản{" "}
+                    <strong>
+                      {lockTargetUser.fullName || lockTargetUser.userName}
+                    </strong>{" "}
+                    sẽ được mở khóa và có thể đăng nhập lại vào hệ thống bình
+                    thường.
                   </p>
                 )}
               </div>
@@ -1075,7 +1236,11 @@ export default function Admin({
                   disabled={userBusy}
                   style={{ minHeight: 38, padding: "0 16px" }}
                 >
-                  {lockTargetUser.isActive ? <Lock size={14} /> : <Unlock size={14} />}
+                  {lockTargetUser.isActive ? (
+                    <Lock size={14} />
+                  ) : (
+                    <Unlock size={14} />
+                  )}
                   <span>
                     {userBusy
                       ? "Đang xử lý..."
@@ -1142,7 +1307,10 @@ export default function Admin({
         </div>
       )}
 
-      <section className="admin-ov-kpi-grid" aria-label="Chỉ số tổng quan hệ thống">
+      <section
+        className="admin-ov-kpi-grid"
+        aria-label="Chỉ số tổng quan hệ thống"
+      >
         <div
           role="button"
           tabIndex={0}
@@ -1161,7 +1329,7 @@ export default function Admin({
           <div className="admin-ov-kpi-value">
             {overviewLoading && pendingLandlords === null
               ? "…"
-              : pendingLandlords ?? "—"}
+              : (pendingLandlords ?? "—")}
           </div>
           <div className="admin-ov-kpi-sub">
             Đã duyệt: {approvedLandlords} · Từ chối: {rejectedLandlords}
@@ -1184,7 +1352,7 @@ export default function Admin({
             </span>
           </div>
           <div className="admin-ov-kpi-value">
-            {overviewLoading && totalUsers === null ? "…" : totalUsers ?? "—"}
+            {overviewLoading && totalUsers === null ? "…" : (totalUsers ?? "—")}
           </div>
           <div className="admin-ov-kpi-sub">
             {overview
@@ -1203,7 +1371,7 @@ export default function Admin({
           <div className="admin-ov-kpi-value">
             {overviewLoading && totalProperties === null
               ? "…"
-              : totalProperties ?? "—"}
+              : (totalProperties ?? "—")}
           </div>
           <div className="admin-ov-kpi-sub">
             {overview
@@ -1214,7 +1382,9 @@ export default function Admin({
 
         <div className="admin-ov-kpi-card admin-ov-kpi-card--static">
           <div className="admin-ov-kpi-top">
-            <span className="admin-ov-kpi-label">Phòng đang thuê hoạt động</span>
+            <span className="admin-ov-kpi-label">
+              Phòng đang thuê hoạt động
+            </span>
             <span className="admin-ov-kpi-icon admin-ov-kpi-icon--green">
               <DoorOpen size={19} />
             </span>
@@ -1222,7 +1392,7 @@ export default function Admin({
           <div className="admin-ov-kpi-value">
             {overviewLoading && occupiedActiveRooms === null
               ? "…"
-              : occupiedActiveRooms ?? "—"}
+              : (occupiedActiveRooms ?? "—")}
           </div>
           <div className="admin-ov-kpi-sub">
             {overview
@@ -1249,7 +1419,9 @@ export default function Admin({
           </div>
 
           {overviewLoading && !overview ? (
-            <p className="admin-ov-empty">Đang tải danh sách hồ sơ chờ duyệt…</p>
+            <p className="admin-ov-empty">
+              Đang tải danh sách hồ sơ chờ duyệt…
+            </p>
           ) : recentPending.length > 0 ? (
             <ul className="admin-ov-pending-list">
               {recentPending.map((item) => (

@@ -32,4 +32,10 @@ public interface ILandlordApprovalStore
     /// </summary>
     /// <param name="cancellationToken">Token hủy thao tác không đồng bộ.</param>
     Task<bool> TryReviewPendingAsync(AppUser reviewedUser, CancellationToken cancellationToken = default, string? actorAdminUserId = null);
+
+    /// <summary>
+    /// Chỉ cập nhật cấp phép lại (Rejected -> Approved) nếu trạng thái lưu trữ vẫn là Rejected và khớp ReviewVersion.
+    /// Trả về false nếu một request khác đã thay đổi tài khoản.
+    /// </summary>
+    Task<bool> TryReapproveRejectedAsync(AppUser reviewedUser, string reason, CancellationToken cancellationToken = default, string? actorAdminUserId = null);
 }

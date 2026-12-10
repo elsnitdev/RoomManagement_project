@@ -112,6 +112,51 @@ public sealed class LandlordApprovalService : ILandlordApprovalService
     }
 
     /// <summary>
+    /// Admin chủ động cấp phép lại quyền chủ trọ cho tài khoản đã từng bị từ chối (Rejected -> Approved).
+    /// Bắt buộc nhập lý do cấp phép lại để ghi lịch sử kiểm duyệt.
+    /// </summary>
+    public async Task<LandlordRegistrationDto> ReapproveAsync(string userId, string reason, CancellationToken cancellationToken = default, string? actorAdminUserId = null)
+    {
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            throw new AppValidationException("Vui lòng nhập lý do cấp phép lại.");
+        }
+
+        var trimmedReason = reason.Trim();
+        if (trimmedReason.Length > MaxRejectionReasonLength)
+        {
+            throw new AppValidationException($"Lý do cấp phép lại không được vượt quá {MaxRejectionReasonLength} ký tự.");
+        }
+
+        var landlord = await _approvalStore.FindLandlordByIdAsync(userId, cancellationToken)
+            ?? throw new AppNotFoundException($"Không tìm thấy hồ sơ chủ trọ của tài khoản có Id '{userId}'.");
+
+        if (landlord.ApprovalStatus != ApprovalStatuses.Rejected)
+        {
+            throw new AppConflictException(
+                $"Chỉ có thể cấp phép lại cho tài khoản đang ở trạng thái bị từ chối (trạng thái hiện tại: {landlord.ApprovalStatus}).");
+        }
+
+        if (landlord.RequiresEmailVerification && landlord.EmailVerifiedAt is null)
+            throw new AppConflictException("Chủ trọ cần xác minh email trước khi duyệt hồ sơ.", "EMAIL_VERIFICATION_REQUIRED");
+
+        landlord.ApprovalStatus = ApprovalStatuses.Approved;
+        landlord.IsActive = true;
+        landlord.RejectionReason = null;
+        landlord.ReviewedAt = DateTime.UtcNow;
+
+        if (!await _approvalStore.TryReapproveRejectedAsync(landlord, trimmedReason, cancellationToken, actorAdminUserId))
+        {
+            throw new AppConflictException("Hồ sơ đã được thay đổi bởi một thao tác khác.");
+        }
+
+        _logger.LogInformation("Admin đã CẤP PHÉP LẠI quyền chủ trọ cho {UserName} (ID: {UserId}). Lý do: {Reason}",
+            landlord.UserName, landlord.Id, trimmedReason);
+
+        return landlord.ToLandlordRegistrationDto();
+    }
+
+    /// <summary>
     /// Chặn ghi đè khi một request khác đã xử lý yêu cầu sau bước đọc dữ liệu.
     /// </summary>
     private async Task SaveReviewAsync(AppUser landlord, CancellationToken cancellationToken, string? actorAdminUserId)

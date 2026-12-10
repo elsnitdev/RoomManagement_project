@@ -124,13 +124,16 @@ export default function BillingInputs({
     setAssignmentLoading(!!propertyId && !!roomId);
     if (!propertyId || !roomId) return;
     const controller = new AbortController();
-    billingApi.roomServices(propertyId, roomId, controller.signal)
+    billingApi
+      .roomServices(propertyId, roomId, controller.signal)
       .then((data) => {
         if (!controller.signal.aborted) setAssignments(data || []);
       })
       .catch((cause) => {
         if (!controller.signal.aborted)
-          setAssignmentError(cause.message || "Không tải được dịch vụ của phòng.");
+          setAssignmentError(
+            cause.message || "Không tải được dịch vụ của phòng.",
+          );
       })
       .finally(() => {
         if (!controller.signal.aborted) setAssignmentLoading(false);
@@ -196,10 +199,14 @@ export default function BillingInputs({
   async function deleteUpcomingRate(rate) {
     setBusy(true);
     setError("");
+    setSuccess("");
     try {
       await billingApi.deleteRate(propertyId, rate.id);
       setConfirmDeleteRateId("");
-      onNotify?.(`Đã xóa đợt giá ${nameOf(rate.type).toLowerCase()} từ ${rate.effectiveFrom}.`);
+      setRates((current) => current.filter((item) => item.id !== rate.id));
+      setSuccess(
+        `Đã xóa đợt giá ${nameOf(rate.type).toLowerCase()} từ ${rate.effectiveFrom}.`,
+      );
       setRevision((v) => v + 1);
     } catch (e) {
       setError(e.message || "Không thể xóa đợt giá này.");
@@ -399,9 +406,7 @@ export default function BillingInputs({
                       ? `${money(current.unitPrice)}/${current.unit}`
                       : "Chưa có đơn giá hiện hành"}
                   </strong>
-                  {current && (
-                    <small>Áp dụng từ {current.effectiveFrom}</small>
-                  )}
+                  {current && <small>Áp dụng từ {current.effectiveFrom}</small>}
                   {upcoming && (
                     <div className="bill-rate-card__upcoming-box">
                       <small className="bill-rate-card__upcoming">
@@ -549,7 +554,7 @@ export default function BillingInputs({
           )}
         </section>
 
-        <section className="bill-card bill-inputs-card">
+        {/* <section className="bill-card bill-inputs-card">
           <div className="bill-section-head bill-section-head--room">
             <div>
               <h2>Dịch vụ của phòng</h2>
@@ -626,7 +631,7 @@ export default function BillingInputs({
           ) : (
             <p className="bill-empty">Phòng chưa được gán dịch vụ.</p>
           )}
-        </section>
+        </section> */}
       </div>
 
       {loading && <p role="status">Đang tải dữ liệu...</p>}

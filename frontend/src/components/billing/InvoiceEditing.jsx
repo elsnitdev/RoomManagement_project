@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { billingApi } from "../../services/api/billingApi";
 import MoneyInput from "./MoneyInput";
+import { useConfirmDialog } from "../common/ConfirmDialog";
 
 const money = (value) =>
   new Intl.NumberFormat("vi-VN").format(Number(value || 0)) + " ₫";
@@ -51,6 +52,7 @@ export function DraftItemsEditor({
         unitPrice: String(item.unitPrice),
       })),
   );
+  const { confirm, confirmDialog } = useConfirmDialog();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const fixedTotal = items
@@ -81,6 +83,13 @@ export function DraftItemsEditor({
       setError("Kiểm tra mô tả, số lượng, đơn giá và tổng hóa đơn.");
       return;
     }
+    const ok = await confirm({
+      title: "Lưu thay đổi hóa đơn nháp",
+      message: `Lưu cập nhật các khoản mục với tổng mới ${money(proposedTotal)}?`,
+      confirmLabel: "Lưu thay đổi",
+      tone: "primary",
+    });
+    if (!ok) return;
     setBusy(true);
     setError("");
     try {
@@ -212,6 +221,7 @@ export function DraftItemsEditor({
           </button>
         </form>
       )}
+      {confirmDialog}
     </div>
   );
 }
@@ -231,20 +241,20 @@ const adjustmentOptions = [
     sign: "−",
     tone: "decrease",
   },
-  {
-    value: "Correction",
-    label: "Điều chỉnh giảm",
-    badge: "Điều chỉnh giảm",
-    sign: "−",
-    tone: "decrease",
-  },
-  {
-    value: "WriteOff",
-    label: "Xóa nợ",
-    badge: "Xóa nợ",
-    sign: "−",
-    tone: "decrease",
-  },
+  // {
+  //   value: "Correction",
+  //   label: "Điều chỉnh giảm",
+  //   badge: "Điều chỉnh giảm",
+  //   sign: "−",
+  //   tone: "decrease",
+  // },
+  // {
+  //   value: "WriteOff",
+  //   label: "Xóa nợ",
+  //   badge: "Xóa nợ",
+  //   sign: "−",
+  //   tone: "decrease",
+  // },
 ];
 
 export function InvoiceAdjustmentHistory({ adjustments = [] }) {
@@ -298,6 +308,7 @@ export function InvoiceAdjustmentEditor({
   summary,
   onChanged,
 }) {
+  const { confirm, confirmDialog } = useConfirmDialog();
   const [type, setType] = useState("AdditionalCharge");
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
@@ -324,6 +335,14 @@ export function InvoiceAdjustmentEditor({
       setError("Nhập số tiền hợp lệ và lý do; tổng phải thu không được âm.");
       return;
     }
+    const actionLabel = typeLabel[type] || type;
+    const ok = await confirm({
+      title: `Xác nhận ghi khoản ${actionLabel.toLowerCase()}`,
+      message: `Ghi khoản ${actionLabel.toLowerCase()} ${isIncrease ? "+" : "−"}${money(numericAmount)}?\nTổng sau điều chỉnh: ${money(newEffective)}.`,
+      confirmLabel: "Ghi khoản điều chỉnh",
+      tone: type === "WriteOff" ? "warning" : "primary",
+    });
+    if (!ok) return;
     setBusy(true);
     setError("");
     try {
@@ -359,7 +378,11 @@ export function InvoiceAdjustmentEditor({
       <form className="bill-editor bill-editor--adjustment" onSubmit={submit}>
         <div className="bill-adj-type-wrap">
           <span className="bill-adj-label">Loại điều chỉnh *</span>
-          <div className="bill-adj-type-group" role="radiogroup" aria-label="Loại điều chỉnh">
+          <div
+            className="bill-adj-type-group"
+            role="radiogroup"
+            aria-label="Loại điều chỉnh"
+          >
             {adjustmentOptions.map((option) => {
               const active = type === option.value;
               return (
@@ -464,6 +487,7 @@ export function InvoiceAdjustmentEditor({
         )}
       </div>
       <InvoiceAdjustmentHistory adjustments={adjustments} />
+      {confirmDialog}
     </section>
   );
 }

@@ -3,6 +3,7 @@ import { billingApi } from "../../services/api/billingApi";
 import { formatPaymentActor, formatVietnamDate } from "./paymentDate";
 import { EvidenceManager, EvidenceSelector } from "./PaymentEvidence";
 import MoneyInput from "./MoneyInput";
+import { useConfirmDialog } from "../common/ConfirmDialog";
 
 const money = (value) =>
   new Intl.NumberFormat("vi-VN").format(Number(value || 0)) + " ₫";
@@ -21,6 +22,7 @@ const statusText = {
 };
 
 function ReviewPayment({ payment, amountDue, busy, onReview }) {
+  const { confirm, confirmDialog } = useConfirmDialog();
   const [amount, setAmount] = useState(String(payment.claimedAmount));
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
@@ -30,7 +32,7 @@ function ReviewPayment({ payment, amountDue, busy, onReview }) {
     event.preventDefault();
     decide("Success");
   }
-  function decide(status) {
+  async function decide(status) {
     if (!reason.trim()) {
       setError("Hãy nhập lý do xác nhận hoặc từ chối.");
       return;
@@ -39,14 +41,31 @@ function ReviewPayment({ payment, amountDue, busy, onReview }) {
       setError("Số tiền thực nhận phải lớn hơn 0.");
       return;
     }
-    if (
-      status === "Success" &&
-      Number(amount) > Number(amountDue) &&
-      !window.confirm(
-        `Số thực nhận ${money(amount)} vượt số còn phải thu ${money(amountDue)}. Bạn đã đối chiếu và xác nhận số tiền thực nhận này? Phần dư cần được hoàn cho người thuê.`,
-      )
-    )
-      return;
+    if (status === "Success" && Number(amount) > Number(amountDue)) {
+      const ok = await confirm({
+        title: "Xác nhận số tiền vượt mức phải thu",
+        message: `Số thực nhận ${money(amount)} vượt số còn phải thu ${money(amountDue)}. Bạn đã đối chiếu và xác nhận số tiền thực nhận này? Phần dư cần được hoàn cho người thuê.`,
+        confirmLabel: "Xác nhận thực nhận",
+        tone: "warning",
+      });
+      if (!ok) return;
+    } else if (status === "Success") {
+      const ok = await confirm({
+        title: "Xác nhận thực nhận thanh toán",
+        message: `Xác nhận đã thực nhận ${money(amount)} cho khoản khai báo này?`,
+        confirmLabel: "Xác nhận thực nhận",
+        tone: "primary",
+      });
+      if (!ok) return;
+    } else if (status === "Failed") {
+      const ok = await confirm({
+        title: "Từ chối xác nhận thanh toán",
+        message: `Bạn có chắc chắn muốn từ chối yêu cầu thanh toán ${money(payment.claimedAmount)} này không?`,
+        confirmLabel: "Từ chối",
+        tone: "danger",
+      });
+      if (!ok) return;
+    }
     setError("");
     onReview(
       payment.id,
@@ -125,6 +144,7 @@ function ReviewPayment({ payment, amountDue, busy, onReview }) {
           </button>
         </div>
       </form>
+      {confirmDialog}
     </li>
   );
 }
@@ -137,6 +157,7 @@ export default function LandlordPaymentPanel({
   onRefresh,
   mode = "all",
 }) {
+  const { confirm, confirmDialog } = useConfirmDialog();
   const [payments, setPayments] = useState([]);
   const [receipt, setReceipt] = useState(newReceipt);
   const [busy, setBusy] = useState(false);
@@ -233,13 +254,25 @@ export default function LandlordPaymentPanel({
       onRefresh?.();
       return;
     }
-    if (
-      Number(receipt.amount) > Number(amountDue) &&
-      !window.confirm(
-        `Số thực nhận ${money(receipt.amount)} vượt số còn phải thu ${money(amountDue)}. Bạn đã đối chiếu số tiền thực nhận? Phần dư cần được hoàn cho người thuê.`,
-      )
-    )
-      return;
+    if (Number(receipt.amount) > Number(amountDue)) {
+      const ok = await confirm({
+        title: "Xác nhận số tiền vượt mức phải thu",
+        message: `Số thực nhận ${money(receipt.amount)} vượt số còn phải thu ${money(amountDue)}. Bạn đã đối chiếu số tiền thực nhận? Phần dư cần được hoàn cho người thuê.`,
+        confirmLabel: "Xác nhận ghi nhận",
+        tone: "warning",
+      });
+      if (!ok) return;
+    } else {
+      const methodLabel =
+        receipt.method === "Cash" ? "Tiền mặt" : "Chuyển khoản";
+      const ok = await confirm({
+        title: "Xác nhận ghi nhận thanh toán thủ công",
+        message: `Ghi nhận đã thực nhận ${money(receipt.amount)} (${methodLabel}) cho hóa đơn này?`,
+        confirmLabel: "Ghi nhận thanh toán",
+        tone: "primary",
+      });
+      if (!ok) return;
+    }
     const body = {
       ...receipt,
       amount: Number(receipt.amount),
@@ -521,6 +554,7 @@ export default function LandlordPaymentPanel({
           <p className="bill-empty">Chưa có khoản thanh toán.</p>
         )}
       </section>}
+      {confirmDialog}
     </div>
   );
 }

@@ -314,6 +314,8 @@ public sealed class UserService : IUserService
         if (user.Role == UserRoles.Tenant && user.RequiresEmailVerification &&
             user.ApprovalStatus == ApprovalStatuses.Pending)
             throw new BusinessRuleException("Người thuê cần hoàn tất xác minh email trước khi đổi trạng thái khóa.", "EMAIL_VERIFICATION_REQUIRED");
+        if (user.Role == UserRoles.Landlord && user.ApprovalStatus != ApprovalStatuses.Approved)
+            throw new BusinessRuleException("Tài khoản chủ trọ chưa được phê duyệt. Vui lòng xử lý tại mục Duyệt hồ sơ chủ trọ.", "LANDLORD_NOT_APPROVED");
 
         user.IsActive = !isLocked;
         await _userStore.SaveChangesAsync(cancellationToken);

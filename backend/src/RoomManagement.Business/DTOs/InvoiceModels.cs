@@ -107,3 +107,14 @@ public sealed record PendingInvoicePayment(Guid InvoiceId, string InvoiceCode, G
     Guid PaymentId, decimal ClaimedAmount, string? SubmittedByName, DateTime? PaidAt);
 public sealed record InvoiceAttention(IReadOnlyList<InvoiceSummaryResult> Unpaid,
     IReadOnlyList<PendingInvoicePayment> PendingPayments);
+public sealed record MonthlyRevenueResult(
+    short Year,
+    byte Month,
+    decimal ExpectedRevenue,
+    decimal CollectedRevenue,
+    decimal RemainingAmount,
+    decimal MonthlyInvoiceCollected,
+    decimal OtherInvoiceCollected,
+    int InvoiceCount,
+    int PaidCount,
+    int UnpaidCount);

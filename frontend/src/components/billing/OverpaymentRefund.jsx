@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { billingApi } from "../../services/api/billingApi";
 import { formatVietnamDate } from "./paymentDate";
 import MoneyInput from "./MoneyInput";
+import { useConfirmDialog } from "../common/ConfirmDialog";
 
 const money = (value) =>
   new Intl.NumberFormat("vi-VN").format(Number(value || 0)) + " ₫";
@@ -16,6 +17,7 @@ export default function OverpaymentRefund({
   creditToRefund,
   onChanged,
 }) {
+  const { confirm, confirmDialog } = useConfirmDialog();
   const [form, setForm] = useState(newForm);
   const [refunds, setRefunds] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -60,12 +62,13 @@ export default function OverpaymentRefund({
       );
       return;
     }
-    if (
-      !window.confirm(
-        `Bạn xác nhận đã hoàn ${money(amount)} cho người thuê bên ngoài hệ thống?`,
-      )
-    )
-      return;
+    const ok = await confirm({
+      title: "Xác nhận hoàn tiền thu vượt",
+      message: `Bạn xác nhận đã hoàn ${money(amount)} cho người thuê bên ngoài hệ thống?`,
+      confirmLabel: "Xác nhận đã hoàn",
+      tone: "primary",
+    });
+    if (!ok) return;
     setBusy(true);
     try {
       await billingApi.recordOverpaymentRefund(invoiceId, {
@@ -153,6 +156,7 @@ export default function OverpaymentRefund({
           </ul>
         )
       )}
+      {confirmDialog}
     </section>
   );
 }

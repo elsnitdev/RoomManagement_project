@@ -3,6 +3,7 @@ ai-feature-workflow-guide.md
 backend/tests/RoomManagement.Tests/CrudIntegration.Local.cs
 # Các test và kết quả kiểm thử cọc chỉ dùng trên máy local
 backend/tests
+backend/docs
 docs/deposit-api-review.json
 docs/deposit-task1-local.json
 docs/overpayment-review.local.json

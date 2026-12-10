@@ -26,6 +26,18 @@ export async function rejectLandlord(id, reason) {
   return result
 }
 
+export async function reapproveLandlord(id, reason) {
+  const result = await apiRequest(`/api/admin/users/landlords/${encodeURIComponent(id)}/reapprove`, {
+    method: 'POST',
+    body: { reason },
+  })
+  invalidateApiCache('admin:reviews')
+  invalidateApiCache('admin:users')
+  invalidateApiCache('admin:pending-landlords')
+  invalidateApiCache('admin:overview')
+  return result
+}
+
 export async function createUser(data) {
   const result = await apiRequest('/api/admin/users', {
     method: 'POST',

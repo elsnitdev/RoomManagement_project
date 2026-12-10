@@ -38,6 +38,7 @@ public interface IInvoiceStore
     /// <summary>Hủy hóa đơn nếu chưa phát sinh giao dịch tài chính.</summary>
     Task<Invoice> CancelAsync(Guid invoiceId, string ownerId, CancellationToken ct);
     Task<InvoiceAttention> AttentionAsync(Guid propertyId, string ownerId, CancellationToken ct);
+    Task<MonthlyRevenueResult> GetMonthlyRevenueAsync(Guid propertyId, string ownerId, short year, byte month, CancellationToken ct);
     Task<Invoice> ReplaceDraftItemsAsync(Guid invoiceId, string ownerId,
         IReadOnlyList<EditableInvoiceItem> items, CancellationToken ct);
     Task<InvoiceAdjustment> AddAdjustmentAsync(Guid invoiceId, string ownerId,

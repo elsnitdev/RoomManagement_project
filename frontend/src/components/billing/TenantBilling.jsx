@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { billingApi } from "../../services/api/billingApi";
 import { useNotFound } from "../../contexts/NotFoundContext";
+import { useConfirmDialog } from "../common/ConfirmDialog";
 import { isNotFoundError } from "../../utils/isNotFoundError";
 import InvoiceCodeBox, {
   invoiceTablePeriodLabel,
@@ -657,6 +658,7 @@ function TenantInvoiceDetailPage({ invoiceId, navigate }) {
   const [detailError, setDetailError] = useState("");
   const [historyError, setHistoryError] = useState("");
   const [accountError, setAccountError] = useState("");
+  const { confirm, confirmDialog } = useConfirmDialog();
   const [submitError, setSubmitError] = useState("");
   const [success, setSuccess] = useState("");
   const [busy, setBusy] = useState(false);
@@ -835,12 +837,13 @@ function TenantInvoiceDetailPage({ invoiceId, navigate }) {
       );
       return;
     }
-    if (
-      !window.confirm(
-        `Bạn xác nhận đã ${form.method === "Cash" ? "giao tiền mặt" : "chuyển khoản"} ${money(amount)}? Hãy kiểm tra đúng số tiền thực tế trước khi gửi.`,
-      )
-    )
-      return;
+    const ok = await confirm({
+      title: "Gửi xác nhận thanh toán",
+      message: `Bạn xác nhận đã ${form.method === "Cash" ? "giao tiền mặt" : "chuyển khoản"} ${money(amount)}? Hãy kiểm tra đúng số tiền thực tế trước khi gửi.`,
+      confirmLabel: "Gửi xác nhận",
+      tone: "primary",
+    });
+    if (!ok) return;
     setBusy(true);
     try {
       const payment = await billingApi.submitPayment(invoiceId, {
@@ -1485,12 +1488,18 @@ function TenantInvoiceDetailPage({ invoiceId, navigate }) {
                 ) : payments.length ? (
                   <ul className="bill-payment-list">
                     {payments.map((item) => {
+                      const isOperatorRecorded =
+                        item.submittedByRole === "Landlord" ||
+                        item.submittedByRole === "Manager" ||
+                        (!item.submittedByName &&
+                          !item.submittedByRole &&
+                          item.status === "Success");
                       const submitter =
                         item.submittedByName || item.submittedByRole
                           ? formatPaymentActor(
                               item.submittedByName,
                               item.submittedByRole,
-                              "Người thuê",
+                              isOperatorRecorded ? "Chủ trọ / Quản lý" : "Người thuê",
                             )
                           : "";
                       const reviewer =
@@ -1502,6 +1511,11 @@ function TenantInvoiceDetailPage({ invoiceId, navigate }) {
                             )
                           : "";
                       const reviewedAt = item.reviewedAt || item.verifiedAt;
+                      const sameOperator =
+                        isOperatorRecorded &&
+                        submitter &&
+                        reviewer &&
+                        submitter === reviewer;
                       return (
                         <li key={item.id}>
                           <div className="tb-payment-row-top">
@@ -1524,12 +1538,22 @@ function TenantInvoiceDetailPage({ invoiceId, navigate }) {
                               <strong>{money(item.verifiedAmount)}</strong>
                             </span>
                           )}
-                          {submitter && (
+                          {isOperatorRecorded ? (
                             <small>
-                              Người gửi yêu cầu: <strong>{submitter}</strong>
+                              Người ghi nhận:{" "}
+                              <strong>{submitter || reviewer || "Chủ trọ / Quản lý"}</strong>
+                              {reviewedAt
+                                ? ` · ${formatVietnamDate(reviewedAt, true)}`
+                                : ""}
                             </small>
+                          ) : (
+                            submitter && (
+                              <small>
+                                Người gửi yêu cầu: <strong>{submitter}</strong>
+                              </small>
+                            )
                           )}
-                          {reviewer && (
+                          {reviewer && !sameOperator && (!isOperatorRecorded || submitter) && (
                             <small>
                               {item.status === "Failed"
                                 ? "Người từ chối"
@@ -1597,6 +1621,7 @@ function TenantInvoiceDetailPage({ invoiceId, navigate }) {
           </section>
         </>
       ) : null}
+      {confirmDialog}
     </div>
   );
 }

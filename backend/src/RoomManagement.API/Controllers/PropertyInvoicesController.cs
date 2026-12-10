@@ -34,6 +34,12 @@ public sealed class PropertyInvoicesController : ControllerBase
         }));
     }
 
+    [HttpGet("revenue")]
+    public async Task<IActionResult> MonthlyRevenue(Guid propertyId,
+        [FromQuery] short? year = null, [FromQuery] byte? month = null, CancellationToken ct = default) =>
+        Ok(new ApiResponse<MonthlyRevenueResult>(
+            await _service.GetMonthlyRevenueAsync(propertyId, year, month, ct)));
+
     [HttpPost("one-off")]
     public async Task<IActionResult> CreateOneOff(Guid propertyId,
         [FromBody] OneOffInvoiceRequest request, CancellationToken ct) =>

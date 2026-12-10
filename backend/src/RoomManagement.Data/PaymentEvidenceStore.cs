@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using RoomManagement.Business.Errors;
 using RoomManagement.Business.Interfaces;
 using RoomManagement.Business.Services;
+using RoomManagement.Domain;
 using RoomManagement.Domain.Entities;
 using RoomManagement.Domain.Enums;
 
@@ -20,6 +21,16 @@ public sealed class PaymentEvidenceStore(RoomManagementDbContext db) : IPaymentE
         (from payment in db.Payments.AsNoTracking()
          join invoice in InvoiceAccessQueries.TenantInvoices(db, tenantUserId) on payment.InvoiceId equals invoice.Id
          where payment.Id == paymentId && payment.SubmittedByUserId == tenantUserId
+         select payment.Id).AnyAsync(ct);
+
+    public Task<bool> TenantCanViewPaymentAsync(Guid paymentId, string tenantUserId, CancellationToken ct) =>
+        (from payment in db.Payments.AsNoTracking()
+         join invoice in InvoiceAccessQueries.TenantInvoices(db, tenantUserId) on payment.InvoiceId equals invoice.Id
+         where payment.Id == paymentId &&
+             (payment.SubmittedByUserId == tenantUserId ||
+              payment.SubmittedByUserId == null ||
+              db.Users.Any(u => u.Id == payment.SubmittedByUserId &&
+                  (u.Role == UserRoles.Landlord || u.Role == UserRoles.Manager)))
          select payment.Id).AnyAsync(ct);
 
     public async Task<IReadOnlyList<PaymentEvidence>> ListAsync(Guid paymentId, CancellationToken ct) =>

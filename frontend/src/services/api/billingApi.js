@@ -59,6 +59,7 @@ export const billingApi = {
   reviseRoomService: (propertyId, roomId, assignmentId, body) => apiRequest(`${room(propertyId, roomId)}/services/${id(assignmentId)}`, { method: 'PUT', body }).then(data),
   invoices: (propertyId, page = 1, signal, roomId, filters = {}) => apiRequest(`${property(propertyId)}/invoices?${params({ page, pageSize: 20, roomId, ...filters })}`, { signal }),
   invoiceAttention: (propertyId, signal) => apiRequest(`${property(propertyId)}/invoices/attention`, { signal }).then(data),
+  monthlyRevenue: (propertyId, year, month, signal) => apiRequest(`${property(propertyId)}/invoices/revenue?${params({ year, month })}`, { signal }).then(data),
   periodInvoices: async (propertyId, roomId, year, month, signal) => {
     const items = []
     for (let page = 1; ; page += 1) {
